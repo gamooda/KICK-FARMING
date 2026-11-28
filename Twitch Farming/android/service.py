@@ -66,14 +66,17 @@ def initialize_storage():
     try:
         from jnius import autoclass
         service = autoclass("org.kivy.android.PythonService").mService
-        if service:
-            base = str(service.getApplicationContext().getFilesDir().getAbsolutePath())
+        context = service
+        if context is None:
+            context = autoclass("org.kivy.android.PythonActivity").mActivity
+        if context is not None:
+            base = str(context.getApplicationContext().getFilesDir().getAbsolutePath())
             root = Path(base) / "twitch_farming"
             root.mkdir(parents=True, exist_ok=True)
             os.environ["APPDATA"] = str(root)
-            log_event("SERVICE_STORAGE_READY", "APPDATA=" + str(root) + " log=" + get_log_path())
+            log_event("SERVICE_STORAGE_READY", "APPDATA=" + str(root) + " context=" + ("PythonService" if service is not None else "PythonActivity") + " log=" + get_log_path())
             return
-        log_event("SERVICE_STORAGE_CONTEXT_EMPTY", "PythonService.mService is None")
+        log_event("SERVICE_STORAGE_CONTEXT_EMPTY", "PythonService.mService and PythonActivity.mActivity are None")
     except BaseException as error:
         log_exception("SERVICE_STORAGE_JNI_FAILED", error)
     root = Path.home() / ".twitch_farming_android"
