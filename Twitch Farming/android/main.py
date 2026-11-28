@@ -691,6 +691,7 @@ class TwitchMobileApp(App):
         self.local_service_api = None
         self.local_service_module = None
         self.local_auth_fallback_started = False
+        self.local_auth_sync_requested = False
         self.root_box = BoxLayout(orientation="vertical", spacing=0)
         self.header = self._build_header()
         self.root_box.add_widget(self.header)
@@ -834,6 +835,14 @@ class TwitchMobileApp(App):
         log_event("LOCAL_AUTH_FALLBACK_LOGIN_STARTED", "api.login returned: " + str(result))
         return result
 
+    def _handoff_local_auth_to_service(self):
+        try:
+            result = self.rpc.call("restore_auth_session", timeout=8)
+            log_event("LOCAL_AUTH_SESSION_HANDOFF_SENT", "service response=" + str(result))
+        except BaseException as error:
+            self.local_auth_sync_requested = False
+            log_exception("LOCAL_AUTH_SESSION_HANDOFF_FAILED", error)
+
     def rpc_async(self, method, args=None, kwargs=None, callback=None, timeout=12):
         if self.busy and method != "snapshot":
             self.show_toast("Предыдущее действие ещё выполняется.")
@@ -910,7 +919,30 @@ class TwitchMobileApp(App):
             try:
                 result = self.rpc.call("snapshot", kwargs={"after_log_id": self.last_log_id, "screen": self.screen_manager.current}, timeout=7)
                 error = ""
-                log_event("STATE_POLL_OK", "elapsed=" + str(round(time.monotonic() - started, 3)) + " screen=" + str(self.screen_manager.current))
+                remote_authenticated = bool((result.get("auth") or {}).get("authenticated"))
+                local_authenticated = bool(
+                    self.local_service_api is not None
+                    and self.local_service_api.get_auth_state().get("authenticated")
+                )
+                if remote_authenticated:
+                    self.local_auth_sync_requested = False
+                    log_event("STATE_POLL_OK", "remote service reports authenticated session")
+                elif local_authenticated and self.local_service_module is not None:
+                    if not self.local_auth_sync_requested:
+                        self.local_auth_sync_requested = True
+                        threading.Thread(
+                            target=self._handoff_local_auth_to_service,
+                            name="MobileAuthSessionHandoff",
+                            daemon=True
+                        ).start()
+                    result = self.local_service_module.build_snapshot(
+                        self.local_service_api,
+                        self.last_log_id,
+                        self.screen_manager.current
+                    )
+                    log_event("STATE_POLL_LOCAL_AUTH_ACTIVE", "UI session remains visible while foreground service restores the shared session")
+                else:
+                    log_event("STATE_POLL_OK", "elapsed=" + str(round(time.monotonic() - started, 3)) + " screen=" + str(self.screen_manager.current))
             except BaseException as exc:
                 result = None
                 error = str(exc)
