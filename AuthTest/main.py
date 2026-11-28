@@ -292,6 +292,24 @@ class AuthTestApp(App):
                     daemon=True
                 ).start()
             code = str(state.get("user_code") or "")
+            if code and code != self.last_code:
+                self.last_code = code
+                self.code_label.text = code
+                self.copy_code_button.disabled = False
+            status = str(state.get("status") or "")
+            if not self.request_pending and status.startswith("SUCCESS"):
+                self.start_button.disabled = False
+                self.start_button.text = "Получить новый код"
+            elif not self.request_pending and any(word in status.lower() for word in ("failed", "error", "expired")):
+                self.start_button.disabled = False
+                self.start_button.text = "Повторить запрос кода"
+            elif not self.request_pending and code:
+                self.start_button.disabled = False
+                self.start_button.text = "Получить новый код"
+            self.read_new_log_data()
+        except BaseException:
+            self.append_local_note("UI diagnostics refresh failed:\\n" + traceback.format_exc())
+
     def read_new_log_data(self):
         if not self.log_path.is_file():
             return
