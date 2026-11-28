@@ -34,11 +34,10 @@ jobs:
       - name: Update existing AuthTest release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: authtest-build-9
+          tag_name: authtest-download-build-9
           name: AuthTest - Twitch Auth Test build 9
           prerelease: true
           draft: false
-          overwrite_files: true
           files: |
             artifacts/Twitch-Auth-Test-Android-armeabi-v7a.apk
             artifacts/SHA256SUMS.txt
