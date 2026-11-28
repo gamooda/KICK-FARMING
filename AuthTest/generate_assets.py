@@ -44,3 +44,4 @@ def create_image(size, target, presplash=False):
 
 create_image(512, ROOT / "icon.png")
 create_image(512, ROOT / "presplash.png", presplash=True)
+create_image(96, ROOT / "notification.png")
