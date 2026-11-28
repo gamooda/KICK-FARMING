@@ -186,7 +186,8 @@ def set_android_notification():
         from jnius import autoclass
         service = autoclass("org.kivy.android.PythonService").mService
         if service is None:
-            return
+            log_event("ANDROID_NOTIFICATION_CONTEXT_EMPTY", "PythonService.mService is None")
+            return False
         Context = autoclass("android.content.Context")
         BuildVersion = autoclass("android.os.Build$VERSION")
         NotificationBuilder = autoclass("android.app.Notification$Builder")
@@ -234,7 +235,7 @@ def set_android_notification():
                 icon_id = 0
         if icon_id == 0:
             log_event("ANDROID_NOTIFICATION_NO_ICON", "no launcher icon resource found")
-            return
+            return False
         PendingIntent = autoclass("android.app.PendingIntent")
         launch = service.getPackageManager().getLaunchIntentForPackage(package)
         pending = PendingIntent.getActivity(service, 0, launch, 0x0C000000)
@@ -257,8 +258,10 @@ def set_android_notification():
         elif not running:
             log_event("ANDROID_SERVICE_IDLE_FOREGROUND", "RPC service kept alive with minimum-importance notification")
         FOREGROUND_NOTIFICATION_ACTIVE = running
+        return True
     except BaseException as error:
         log_exception("ANDROID_NOTIFICATION_FAILED", error)
+        return False
 
 def manage_wakelock():
     lock = None
@@ -303,8 +306,10 @@ def main():
                 log_event("SERVICE_CONTEXT_EMPTY", "PythonService.mService is None")
         except BaseException as error:
             log_exception("SERVICE_JAVA_INIT_FAILED", error)
-        set_android_notification()
-        log_event("SERVICE_EARLY_FOREGROUND_READY", "startForeground called before backend import and API initialization")
+        foreground_started = set_android_notification()
+        if not foreground_started:
+            raise RuntimeError("Android foreground notification could not be activated before backend initialization.")
+        log_event("SERVICE_EARLY_FOREGROUND_READY", "startForeground succeeded before backend import and API initialization")
         service_api()
         set_android_notification()
         log_event("SERVICE_API_READY", "API ready; starting wakelock thread")
