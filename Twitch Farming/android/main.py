@@ -688,6 +688,9 @@ class TwitchMobileApp(App):
         self.auth_false_snapshot_since = 0.0
         self.auth_logout_requested = False
         self.last_service_start_at = 0.0
+        self.local_service_api = None
+        self.local_service_module = None
+        self.local_auth_fallback_started = False
         self.root_box = BoxLayout(orientation="vertical", spacing=0)
         self.header = self._build_header()
         self.root_box.add_widget(self.header)
@@ -804,6 +807,33 @@ class TwitchMobileApp(App):
 
 
 
+    def _local_auth_fallback(self, username):
+        import service as android_service
+        self.local_service_module = android_service
+        api = android_service.service_api()
+        self.local_service_api = api
+        log_event("LOCAL_AUTH_FALLBACK_API_READY", "TwitchFarmingApi created inside the UI process")
+        startup_deadline = time.monotonic() + 25.0
+        while not api.get_startup_status().get("ready"):
+            if time.monotonic() >= startup_deadline:
+                raise RuntimeError("UI-process Twitch backend did not finish initialization within 25 seconds.")
+            time.sleep(0.2)
+        restore_deadline = time.monotonic() + 30.0
+        while True:
+            auth_state = api.get_auth_state()
+            worker = getattr(api, "auth_worker", None)
+            if worker is None or not worker.is_alive():
+                break
+            if time.monotonic() >= restore_deadline:
+                raise RuntimeError("Existing Twitch session restore is still running; UI fallback will not start a duplicate login.")
+            time.sleep(0.25)
+        if auth_state.get("authenticated"):
+            log_event("LOCAL_AUTH_FALLBACK_ALREADY_AUTHENTICATED", "Twitch session is already active in the UI process")
+            return {"ok": True, "message": "Сессия Twitch уже подключена."}
+        result = api.login(str(username or "").strip())
+        log_event("LOCAL_AUTH_FALLBACK_LOGIN_STARTED", "api.login returned: " + str(result))
+        return result
+
     def rpc_async(self, method, args=None, kwargs=None, callback=None, timeout=12):
         if self.busy and method != "snapshot":
             self.show_toast("Предыдущее действие ещё выполняется.")
@@ -817,13 +847,25 @@ class TwitchMobileApp(App):
             started = time.monotonic()
             log_event("RPC_BEGIN", "method=" + str(method))
             try:
-                result = self.rpc.call(method, args, kwargs, timeout=timeout)
+                rpc_timeout = min(float(timeout), 5.0) if method == "login" and platform == "android" else timeout
+                result = self.rpc.call(method, args, kwargs, timeout=rpc_timeout)
                 error = ""
                 log_event("RPC_OK", "method=" + str(method) + " elapsed=" + str(round(time.monotonic() - started, 3)))
             except BaseException as exc:
                 result = None
                 error = str(exc)
-                log_exception("RPC_FAILED method=" + str(method), exc)
+                if method == "login" and platform == "android":
+                    log_exception("RPC_LOGIN_NO_RESPONSE_STARTING_UI_FALLBACK", exc)
+                    try:
+                        username = (args or [""])[0]
+                        result = self._local_auth_fallback(username)
+                        error = ""
+                        log_event("LOCAL_AUTH_FALLBACK_REQUEST_ACCEPTED", "device authorization is now handled inside the UI process")
+                    except BaseException as fallback_error:
+                        error = str(fallback_error)
+                        log_exception("LOCAL_AUTH_FALLBACK_FAILED", fallback_error)
+                else:
+                    log_exception("RPC_FAILED method=" + str(method), exc)
 
             def complete(_dt):
                 if method != "snapshot":
@@ -867,7 +909,20 @@ class TwitchMobileApp(App):
             except BaseException as exc:
                 result = None
                 error = str(exc)
-                log_exception("STATE_POLL_FAILED", exc)
+                if self.local_service_api is not None and self.local_service_module is not None:
+                    try:
+                        result = self.local_service_module.build_snapshot(
+                            self.local_service_api,
+                            self.last_log_id,
+                            self.screen_manager.current
+                        )
+                        error = ""
+                        log_event("STATE_POLL_LOCAL_FALLBACK", "snapshot read from UI-process TwitchFarmingApi")
+                    except BaseException as local_error:
+                        error = str(local_error)
+                        log_exception("STATE_POLL_LOCAL_FALLBACK_FAILED", local_error)
+                else:
+                    log_exception("STATE_POLL_FAILED", exc)
 
             def complete(_dt):
                 self.polling = False
