@@ -6,9 +6,44 @@ import time
 import traceback
 from pathlib import Path
 
+
+def bootstrap_service_log(message):
+    directories = []
+    try:
+        from jnius import autoclass
+        service = autoclass("org.kivy.android.PythonService").mService
+        context = service
+        if context is None:
+            context = autoclass("org.kivy.android.PythonActivity").mActivity
+        if context is not None:
+            external = context.getExternalFilesDir("logs")
+            if external is not None:
+                directories.append(Path(str(external.getAbsolutePath())))
+            internal = context.getFilesDir()
+            if internal is not None:
+                directories.append(Path(str(internal.getAbsolutePath())) / "logs")
+    except BaseException:
+        pass
+    directories.append(Path.home() / ".twitch_farming_android" / "logs")
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    line = "%s [SERVICE BOOTSTRAP] [PID %s] %s\\n" % (stamp, os.getpid(), str(message))
+    for directory in directories:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            with (directory / "twitch-farming-android.log").open("a", encoding="utf-8") as output:
+                output.write(line)
+                output.flush()
+        except BaseException:
+            pass
+
+
+if __name__ == "__main__":
+    bootstrap_service_log("SERVICE: process started")
+
 from android_diagnostics import get_log_path, initialize_android_logging, log_event, log_exception
 
 initialize_android_logging("service-module-import")
+log_event("SERVICE_PROCESS_STARTED", "SERVICE: process started")
 
 HOST = "127.0.0.1"
 PORT = 43771
@@ -250,9 +285,10 @@ def manage_wakelock():
 
 
 def main():
-    initialize_android_logging("service-main")
-    log_event("SERVICE_MAIN_BEGIN", "foreground service process entered")
     try:
+        bootstrap_service_log("SERVICE: process started")
+        initialize_android_logging("service-main")
+        log_event("SERVICE_MAIN_BEGIN", "foreground service process entered")
         service = None
         try:
             from jnius import autoclass
@@ -264,6 +300,8 @@ def main():
                 log_event("SERVICE_CONTEXT_EMPTY", "PythonService.mService is None")
         except BaseException as error:
             log_exception("SERVICE_JAVA_INIT_FAILED", error)
+        set_android_notification()
+        log_event("SERVICE_EARLY_FOREGROUND_READY", "startForeground called before backend import and API initialization")
         service_api()
         set_android_notification()
         log_event("SERVICE_API_READY", "API ready; starting wakelock thread")
@@ -279,7 +317,12 @@ def main():
                 log_exception("RPC_SERVER_RESTART", error)
                 time.sleep(2)
     except BaseException as error:
-        log_exception("SERVICE_MAIN_CRASH", error)
+        details = traceback.format_exc()
+        bootstrap_service_log("SERVICE: startup traceback\\n" + details)
+        try:
+            log_exception("SERVICE_MAIN_CRASH", error)
+        except BaseException:
+            pass
         raise
 
 
