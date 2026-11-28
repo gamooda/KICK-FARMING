@@ -1,6 +1,8 @@
 import json
 import os
+import threading
 import time
+import traceback
 import uuid
 import webbrowser
 from pathlib import Path
@@ -24,6 +26,14 @@ def app_root(app):
     private = os.environ.get("ANDROID_PRIVATE")
     if private:
         return Path(private) / "auth_test"
+    try:
+        from jnius import autoclass
+        activity = autoclass("org.kivy.android.PythonActivity").mActivity
+        if activity is not None:
+            base = Path(str(activity.getApplicationContext().getFilesDir().getAbsolutePath())) / "app"
+            return base / "auth_test"
+    except Exception:
+        pass
     return Path(app.user_data_dir) / "auth_test"
 
 
@@ -54,6 +64,9 @@ class AuthTestApp(App):
         self.last_log_text = ""
         self.request_pending = False
         self.request_submitted_at = 0.0
+        self.current_request_id = ""
+        self.fallback_started_for_request = ""
+        self.service_start_attempts = 0
 
         self.root_layout = BoxLayout(orientation="vertical", spacing=dp(6), padding=[dp(10), dp(8)])
         self.top_panel = BoxLayout(orientation="vertical", size_hint_y=0.35, spacing=dp(6))
@@ -126,6 +139,7 @@ class AuthTestApp(App):
         Clock.schedule_interval(self.refresh_diagnostics, 0.25)
         self.write_app_state(True)
         self.append_local_note("UI started. Private data directory: " + str(self.data_dir))
+        Clock.schedule_once(lambda _dt: self.start_android_service(), 0.2)
         return self.root_layout
 
     def make_button(self, title, color, height):
@@ -167,6 +181,23 @@ class AuthTestApp(App):
         except Exception as error:
             self.append_local_note("Could not update foreground state: " + repr(error))
 
+    def start_android_service(self):
+        if platform != "android":
+            return False
+        try:
+            from jnius import autoclass
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            if activity is None:
+                raise RuntimeError("PythonActivity.mActivity is None")
+            service_class = autoclass("org.gamooda.twitchauthtest.ServiceAuthworker")
+            service_class.start(activity, "notification", "Twitch Auth Test", "Диагностика авторизации Twitch", "")
+            self.service_start_attempts += 1
+            self.append_local_note("Android foreground service start requested; class=org.gamooda.twitchauthtest.ServiceAuthworker")
+            return True
+        except BaseException:
+            self.append_local_note("Android foreground service start failed:\\n" + traceback.format_exc())
+            return False
+
     def start_authorization(self, *_):
         request_id = uuid.uuid4().hex
         try:
@@ -174,46 +205,93 @@ class AuthTestApp(App):
             write_json(self.request_path, {"action": "start", "request_id": request_id, "created_at": time.time()})
             self.request_pending = True
             self.request_submitted_at = time.time()
+            self.current_request_id = request_id
+            self.fallback_started_for_request = ""
             self.start_button.disabled = True
             self.start_button.text = "Запрос отправлен..."
             self.code_label.text = "ОЖИДАНИЕ КОДА TWITCH"
             self.last_code = ""
             self.copy_code_button.disabled = True
             self.append_local_note("Authorization request queued id=" + request_id)
-        except Exception as error:
-            self.append_local_note("Could not queue authorization request: " + repr(error))
+            self.start_android_service()
+        except Exception:
+            self.append_local_note("Could not queue authorization request:\\n" + traceback.format_exc())
             self.start_button.disabled = False
             self.start_button.text = "Получить код авторизации"
+
+    def _start_ui_process_fallback(self, request_id):
+        claim_path = self.data_dir / ("request.ui." + request_id + ".json")
+        try:
+            os.replace(str(self.request_path), str(claim_path))
+        except FileNotFoundError:
+            state = {}
+            try:
+                state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+            if str(state.get("acknowledged_request_id") or "") == request_id:
+                self.append_local_note("Service acknowledged the request before UI fallback could claim it.")
+                return
+            self.append_local_note("UI fallback could not claim the pending request; request file is missing.")
+            return
+        except BaseException:
+            self.append_local_note("UI fallback request claim failed:\\n" + traceback.format_exc())
+            return
+
+        try:
+            request = json.loads(claim_path.read_text(encoding="utf-8"))
+            if str(request.get("request_id") or "") != request_id:
+                raise RuntimeError("Claimed request ID does not match the active authorization attempt.")
+            import service as auth_service
+            auth_service.initialize_paths()
+            auth_service.log("SERVICE FALLBACK: authorization handled inside the UI process")
+            auth_service.update_state(
+                service_running=True,
+                acknowledged_request_id=request_id,
+                service_mode="ui-process-fallback",
+                status="UI process fallback started"
+            )
+            auth_service.run_device_authorization()
+        except BaseException:
+            details = traceback.format_exc()
+            self.append_local_note("UI process authorization fallback failed:\\n" + details)
+            try:
+                import service as auth_service
+                auth_service.initialize_paths()
+                auth_service.log("UI PROCESS FALLBACK CRASH\\n" + details)
+                auth_service.update_state(status="UI process fallback failed", error=details)
+            except BaseException:
+                self.append_local_note("Could not write fallback failure to shared service log:\\n" + traceback.format_exc())
+        finally:
+            try:
+                claim_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def refresh_diagnostics(self, _dt):
         try:
             state = json.loads(self.state_path.read_text(encoding="utf-8")) if self.state_path.is_file() else {}
-            if self.request_pending and float(state.get("updated_at") or 0) >= self.request_submitted_at:
+            acknowledged_id = str(state.get("acknowledged_request_id") or "")
+            if self.request_pending and acknowledged_id == self.current_request_id:
                 self.request_pending = False
-            if self.request_pending and time.time() - self.request_submitted_at > 25:
-                self.request_pending = False
-                self.start_button.disabled = False
-                self.start_button.text = "Повторить запрос кода"
-                self.append_local_note("No service response after 25 seconds. Check whether the Android foreground service started.")
+                self.append_local_note("Android service acknowledged authorization request id=" + acknowledged_id)
+            if (
+                self.request_pending
+                and self.current_request_id
+                and time.time() - self.request_submitted_at >= 5
+                and self.fallback_started_for_request != self.current_request_id
+            ):
+                self.fallback_started_for_request = self.current_request_id
+                self.append_local_note("No service acknowledgement after 5 seconds. Starting authorization directly in a UI-process background thread.")
+                self.start_button.disabled = True
+                self.start_button.text = "Вход без фонового сервиса..."
+                threading.Thread(
+                    target=self._start_ui_process_fallback,
+                    args=(self.current_request_id,),
+                    name="AuthTest-UI-AuthFallback",
+                    daemon=True
+                ).start()
             code = str(state.get("user_code") or "")
-            if code and code != self.last_code:
-                self.last_code = code
-                self.code_label.text = code
-                self.copy_code_button.disabled = False
-            status = str(state.get("status") or "")
-            if not self.request_pending and status.startswith("SUCCESS"):
-                self.start_button.disabled = False
-                self.start_button.text = "Получить новый код"
-            elif not self.request_pending and any(word in status.lower() for word in ("failed", "error", "expired")):
-                self.start_button.disabled = False
-                self.start_button.text = "Повторить запрос кода"
-            elif not self.request_pending and code:
-                self.start_button.disabled = False
-                self.start_button.text = "Получить новый код"
-            self.read_new_log_data()
-        except Exception as error:
-            self.append_local_note("UI refresh exception: " + repr(error))
-
     def read_new_log_data(self):
         if not self.log_path.is_file():
             return
@@ -266,14 +344,18 @@ class AuthTestApp(App):
         except Exception as error:
             self.append_local_note("Log clear failed: " + repr(error))
 
+    def on_start(self):
+        self.start_android_service()
+
     def on_pause(self):
         self.write_app_state(False)
-        self.append_local_note("APP PAUSED: UI backgrounded; diagnostic service should continue polling.")
+        self.append_local_note("APP PAUSED: UI backgrounded; foreground service should continue polling.")
         return True
 
     def on_resume(self):
         self.write_app_state(True)
         self.append_local_note("APP RESUMED: foreground UI restored.")
+        self.start_android_service()
         return True
 
     def on_stop(self):
