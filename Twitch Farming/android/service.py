@@ -56,7 +56,7 @@ ALLOWED_METHODS = {
     "refresh_followed_channels", "add_followed_channel", "refresh_drops_inventory",
     "set_drops_campaign_focus", "clear_drops_campaign_focus",
     "add_drop_channel_to_farm", "apply_bet_settings", "save_preset",
-    "delete_preset", "finish_tutorial", "clear_logs",
+    "delete_preset", "finish_tutorial", "clear_logs", "restore_auth_session",
 }
 
 
@@ -156,6 +156,27 @@ class RequestHandler(socketserver.StreamRequestHandler):
             api = service_api()
             if method == "snapshot":
                 result = build_snapshot(api, kwargs.get("after_log_id", 0), str(kwargs.get("screen") or "channels"))
+            elif method == "restore_auth_session":
+                def restore_saved_session():
+                    try:
+                        while True:
+                            with api.lock:
+                                worker = api.auth_worker
+                                authenticated = bool(api.authenticated and api.api_client is not None)
+                            if authenticated:
+                                return
+                            if worker is None or not worker.is_alive():
+                                break
+                            time.sleep(0.25)
+                        with api.lock:
+                            api._load_config()
+                            api.restore_pending = bool(api.username)
+                        api.begin_session_restore()
+                        log_event("SERVICE_AUTH_SESSION_RESTORE_REQUESTED", "saved UI-process authentication loaded from shared private storage")
+                    except BaseException as restore_error:
+                        log_exception("SERVICE_AUTH_SESSION_RESTORE_FAILED", restore_error)
+                threading.Thread(target=restore_saved_session, name="AndroidAuthSessionHandoff", daemon=True).start()
+                result = {"ok": True, "message": "Сохранённая сессия передана фоновому сервису."}
             elif method in ALLOWED_METHODS:
                 result = getattr(api, method)(*args, **kwargs)
                 if method in ("start_farm", "stop_farm"):
