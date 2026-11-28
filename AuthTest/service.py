@@ -8,7 +8,6 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-import requests
 
 CLIENT_ID = "ue6666qo983tsx6so1t0vnawi233wa"
 SCOPES = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows"
@@ -24,6 +23,7 @@ STATE_PATH = None
 REQUEST_PATH = None
 APP_STATE_PATH = None
 LOG_LOCK = threading.RLock()
+STATE_LOCK = threading.RLock()
 
 
 def app_data_root():
@@ -33,12 +33,67 @@ def app_data_root():
     try:
         from jnius import autoclass
         service = autoclass("org.kivy.android.PythonService").mService
-        if service is not None:
-            base = Path(str(service.getApplicationContext().getFilesDir().getAbsolutePath())) / "app"
+        context = service
+        if context is None:
+            context = autoclass("org.kivy.android.PythonActivity").mActivity
+        if context is not None:
+            base = Path(str(context.getApplicationContext().getFilesDir().getAbsolutePath())) / "app"
             return base / "auth_test"
     except Exception:
         pass
     return Path.home() / ".auth_test"
+
+
+def bootstrap_log(message):
+    try:
+        root = app_data_root()
+        root.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        line = "[%s] %s\\n" % (stamp, str(message))
+        with (root / "events.log").open("a", encoding="utf-8") as output:
+            output.write(line)
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
+        pass
+
+
+def ensure_foreground_notification():
+    from jnius import autoclass
+    service = autoclass("org.kivy.android.PythonService").mService
+    if service is None:
+        raise RuntimeError("PythonService.mService is None during foreground initialization")
+    BuildVersion = autoclass("android.os.Build$VERSION")
+    Context = autoclass("android.content.Context")
+    NotificationBuilder = autoclass("android.app.Notification$Builder")
+    manager = service.getSystemService(Context.NOTIFICATION_SERVICE)
+    channel_id = "twitch_auth_test_service"
+    if int(BuildVersion.SDK_INT) >= 26:
+        NotificationChannel = autoclass("android.app.NotificationChannel")
+        channel = NotificationChannel(channel_id, "Twitch Auth Test", 2)
+        channel.setDescription("Фоновая диагностика авторизации Twitch")
+        channel.setShowBadge(False)
+        manager.createNotificationChannel(channel)
+        builder = NotificationBuilder(service, channel_id)
+    else:
+        builder = NotificationBuilder(service)
+    package = service.getPackageName()
+    icon_id = service.getResources().getIdentifier("notification", "drawable", package)
+    if not icon_id:
+        icon_id = service.getPackageManager().getApplicationInfo(package, 0).icon
+    if not icon_id:
+        raise RuntimeError("Android notification small icon resource was not found")
+    notification = (
+        builder.setSmallIcon(icon_id)
+        .setContentTitle("Twitch Auth Test")
+        .setContentText("Диагностика авторизации Twitch активна")
+        .setOngoing(True)
+        .setOnlyAlertOnce(True)
+        .setShowWhen(False)
+        .build()
+    )
+    service.startForeground(101, notification)
+    return service
 
 
 def initialize_paths():
@@ -89,10 +144,11 @@ def write_json(path, payload):
 
 
 def update_state(**values):
-    state = read_json(STATE_PATH, {}) or {}
-    state.update(values)
-    state["updated_at"] = time.time()
-    write_json(STATE_PATH, state)
+    with STATE_LOCK:
+        state = read_json(STATE_PATH, {}) or {}
+        state.update(values)
+        state["updated_at"] = time.time()
+        write_json(STATE_PATH, state)
 
 
 def mask_secret(value):
@@ -293,6 +349,7 @@ def run_storage_test(access_token, refresh_token, username, user_id, scopes):
 
 
 def run_device_authorization():
+    import requests
     attempt_started = time.monotonic()
     log("=" * 72)
     log("AUTHORIZATION RUN BEGIN")
@@ -459,30 +516,83 @@ def run_device_authorization():
     update_state(status="SUCCESS: Twitch account validated and session read-back tested", login=username, user_id=user_id, scopes=scopes)
 
 
+def authorization_worker(request_id):
+    try:
+        log("SERVICE AUTHORIZATION THREAD STARTED id=%s thread=%s" % (request_id, threading.current_thread().name))
+        run_device_authorization()
+    except BaseException:
+        details = traceback.format_exc()
+        log("AUTHORIZATION THREAD CRASH id=%s\\n%s" % (request_id, details))
+        update_state(status="Authorization thread crashed", error=details)
+
+
 def main():
-    initialize_paths()
-    log("AUTH TEST SERVICE STARTED")
-    log("service_process=%s python=%s user_data_dir=%s" % (os.getpid(), os.sys.version, ROOT))
-    update_state(service_running=True, status="Diagnostic service ready")
-    while True:
+    bootstrap_log("SERVICE: process started")
+    try:
+        initialize_paths()
+        log("SERVICE: process started")
+        log("service_process=%s python=%s user_data_dir=%s" % (os.getpid(), os.sys.version, ROOT))
+        service = None
         try:
-            if REQUEST_PATH.is_file():
-                request = read_json(REQUEST_PATH, {}) or {}
-                try:
-                    REQUEST_PATH.unlink(missing_ok=True)
-                except OSError:
-                    pass
-                if request.get("action") == "start":
-                    log("SERVICE RECEIVED AUTHORIZATION REQUEST id=%s" % request.get("request_id"))
+            from jnius import autoclass
+            service = autoclass("org.kivy.android.PythonService").mService
+            if service is None:
+                raise RuntimeError("PythonService.mService is None")
+            try:
+                service.setAutoRestartService(True)
+                log("SERVICE auto-restart enabled")
+            except BaseException:
+                log_exception("SERVICE AUTO-RESTART CONFIGURATION FAILED; FULL TRACEBACK:")
+            ensure_foreground_notification()
+            log("SERVICE foreground notification active via startForeground(101, notification)")
+        except BaseException:
+            log_exception("SERVICE EARLY FOREGROUND INITIALIZATION FAILED; FULL TRACEBACK:")
+            if service is None:
+                raise
+        update_state(service_running=True, status="Diagnostic service ready", service_pid=os.getpid())
+        while True:
+            try:
+                if REQUEST_PATH.is_file():
+                    request_probe = read_json(REQUEST_PATH, {}) or {}
+                    request_id = str(request_probe.get("request_id") or uuid.uuid4().hex)
+                    claim_path = REQUEST_PATH.with_name("request.service." + request_id + ".json")
                     try:
-                        run_device_authorization()
-                    except Exception:
-                        log_exception("UNHANDLED AUTHORIZATION FLOW ERROR; FULL TRACEBACK:")
-                        update_state(status="Unhandled diagnostic error", error=traceback.format_exc())
-            time.sleep(0.25)
-        except Exception:
-            log_exception("SERVICE LOOP ERROR; FULL TRACEBACK:")
-            time.sleep(1)
+                        os.replace(str(REQUEST_PATH), str(claim_path))
+                    except FileNotFoundError:
+                        claim_path = None
+                    if claim_path is not None:
+                        request = read_json(claim_path, {}) or {}
+                        if request.get("action") == "start":
+                            log("SERVICE RECEIVED AUTHORIZATION REQUEST id=%s" % request.get("request_id"))
+                            update_state(
+                                service_running=True,
+                                acknowledged_request_id=str(request.get("request_id") or request_id),
+                                status="Authorization request accepted"
+                            )
+                            threading.Thread(
+                                target=authorization_worker,
+                                args=(str(request.get("request_id") or request_id),),
+                                name="AuthTest-Authorization",
+                                daemon=True
+                            ).start()
+                        try:
+                            claim_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                time.sleep(0.25)
+            except BaseException:
+                log_exception("SERVICE LOOP ERROR; FULL TRACEBACK:")
+                time.sleep(1)
+    except BaseException:
+        details = traceback.format_exc()
+        bootstrap_log("SERVICE STARTUP CRASH; FULL TRACEBACK:\\n" + details)
+        try:
+            if LOG_PATH is not None:
+                log("SERVICE STARTUP CRASH; FULL TRACEBACK:\\n" + details)
+                update_state(service_running=False, status="Service startup failed", error=details)
+        except BaseException:
+            bootstrap_log("SERVICE STARTUP LOGGING FAILED; FULL TRACEBACK:\\n" + traceback.format_exc())
+        raise
 
 
 if __name__ == "__main__":
