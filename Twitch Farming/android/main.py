@@ -847,25 +847,30 @@ class TwitchMobileApp(App):
             started = time.monotonic()
             log_event("RPC_BEGIN", "method=" + str(method))
             try:
-                rpc_timeout = min(float(timeout), 5.0) if method == "login" and platform == "android" else timeout
-                result = self.rpc.call(method, args, kwargs, timeout=rpc_timeout)
-                error = ""
+                if method == "login" and platform == "android":
+                    try:
+                        self.rpc.call(
+                            "snapshot",
+                            kwargs={"after_log_id": 0, "screen": self.screen_manager.current},
+                            timeout=5
+                        )
+                        log_event("RPC_LOGIN_HEALTHCHECK_OK", "background service answered before login request")
+                    except BaseException as service_error:
+                        log_exception("RPC_LOGIN_HEALTHCHECK_FAILED_STARTING_UI_FALLBACK", service_error)
+                        result = self._local_auth_fallback((args or [""])[0])
+                        error = ""
+                        log_event("LOCAL_AUTH_FALLBACK_REQUEST_ACCEPTED", "device authorization is now handled inside the UI process")
+                    else:
+                        result = self.rpc.call(method, args, kwargs, timeout=timeout)
+                        error = ""
+                else:
+                    result = self.rpc.call(method, args, kwargs, timeout=timeout)
+                    error = ""
                 log_event("RPC_OK", "method=" + str(method) + " elapsed=" + str(round(time.monotonic() - started, 3)))
             except BaseException as exc:
                 result = None
                 error = str(exc)
-                if method == "login" and platform == "android":
-                    log_exception("RPC_LOGIN_NO_RESPONSE_STARTING_UI_FALLBACK", exc)
-                    try:
-                        username = (args or [""])[0]
-                        result = self._local_auth_fallback(username)
-                        error = ""
-                        log_event("LOCAL_AUTH_FALLBACK_REQUEST_ACCEPTED", "device authorization is now handled inside the UI process")
-                    except BaseException as fallback_error:
-                        error = str(fallback_error)
-                        log_exception("LOCAL_AUTH_FALLBACK_FAILED", fallback_error)
-                else:
-                    log_exception("RPC_FAILED method=" + str(method), exc)
+                log_exception("RPC_FAILED method=" + str(method), exc)
 
             def complete(_dt):
                 if method != "snapshot":
