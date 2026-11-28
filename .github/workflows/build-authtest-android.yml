@@ -110,7 +110,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: authtest-build-${{ github.run_number }}
-          name: Twitch Auth Test build ${{ github.run_number }}
+          name: AuthTest - Twitch Auth Test build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           draft: false
@@ -118,7 +118,7 @@ jobs:
             artifacts/Twitch-Auth-Test-Android-armeabi-v7a.apk
             artifacts/SHA256SUMS.txt
           body: |
-            Standalone Twitch Device Authorization diagnostic app.
+            AuthTest is a standalone Twitch Device Authorization diagnostic app.
             This APK is separate from the main Twitch Farming application.
             Target architecture: ARMv7 (`armeabi-v7a`).
         env:
