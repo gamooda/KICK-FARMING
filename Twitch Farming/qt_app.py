@@ -3495,7 +3495,7 @@ class MainWindow(QMainWindow):
         app_grid = QGridLayout()
         app_grid.setHorizontalSpacing(10)
         for index, (key, default) in enumerate(DEFAULT_APP_SETTINGS.items()):
-            check = SwitchCheckBox(app_labels.get(key, key))
+            check = SwitchCheckBox(translate_text(app_labels.get(key, key)))
             self.app_setting_checks[key] = check
             check.toggled.connect(lambda value, target=check: target.setProperty("dirty", True))
             app_grid.addWidget(check, index // 2, index % 2)
@@ -4225,9 +4225,11 @@ class MainWindow(QMainWindow):
         elif self._rotation_mode == "all":
             text = "Все онлайн-каналы в слотах"
         elif self._rotation_mode == "pinned":
-            text = "Слоты закреплены за Drops"
+            text = translate_text("Слоты закреплены за Drops")
+        elif self._rotation_mode == "kick":
+            text = translate_text("Экспериментальный фарм Kick") + " · " + str(self.latest_state.get("kick_farm_status") or translate_text("Ожидание эфиров"))
         else:
-            text = "Ожидание онлайна"
+            text = translate_text("Ожидание онлайна")
         if self.active_rotation_label.text() != text:
             self.active_rotation_label.setText(text)
 
@@ -4262,6 +4264,8 @@ class MainWindow(QMainWindow):
             self._rotation_mode = "all"
         elif int(rotation.get("online_count") or 0) > 0:
             self._rotation_mode = "pinned"
+        elif state.get("kick_farm_running"):
+            self._rotation_mode = "kick"
         else:
             self._rotation_mode = "waiting"
         self._update_rotation_timer()
