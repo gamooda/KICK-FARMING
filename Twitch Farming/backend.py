@@ -1606,10 +1606,14 @@ class TwitchFarmingApi:
 
     def normalize_channel(self, value):
         value = str(value or "").strip()
-        value = re.sub(r"^(?:https?://)?(?:www\.)?twitch\.tv/", "", value, flags=re.IGNORECASE)
+        kick = bool(re.match(r"^(?:kick:|https?://(?:www\\.)?kick\\.com/)", value, flags=re.IGNORECASE))
+        value = re.sub(r"^(?:kick:|https?://(?:www\\.)?kick\\.com/)", "", value, flags=re.IGNORECASE)
+        value = re.sub(r"^(?:https?://)?(?:www\\.)?twitch\\.tv/", "", value, flags=re.IGNORECASE)
         value = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
         value = value.lstrip("@").strip().lower()
-        return value if re.fullmatch(r"[a-z0-9_]{1,25}", value) else ""
+        if not re.fullmatch(r"[a-z0-9_]{1,25}", value):
+            return ""
+        return "kick:" + value if kick else value
 
     def save_settings(self, payload):
         payload = payload if isinstance(payload, dict) else {}
@@ -1919,20 +1923,27 @@ class TwitchFarmingApi:
 
     def refresh_channel_profiles(self, logins=None):
         with self.lock:
-            if not self.authenticated or self.api_client is None:
+            if (not self.authenticated or self.api_client is None) and (not self.kick_authenticated or self.kick_client is None):
                 return
             targets = list(logins if logins is not None else self.channels)
             account_login = self.authenticated_username or self.username
             self.pending_profile_logins.update(x for x in targets if x in self.channels)
-            if account_login and account_login not in self.pending_profile_logins:
+            if self.authenticated and account_login and account_login not in self.pending_profile_logins:
                 self.pending_profile_logins.add(account_login)
             if self.profile_worker is not None and self.profile_worker.is_alive():
                 return
             batch = sorted(self.pending_profile_logins)
             self.pending_profile_logins.clear()
+            twitch_client = self.api_client if self.authenticated else None
+            kick_client = self.kick_client if self.kick_authenticated else None
+            batch = [
+                item for item in batch
+                if (str(item).startswith("kick:") and kick_client is not None)
+                or (not str(item).startswith("kick:") and twitch_client is not None)
+            ]
             if not batch:
                 return
-            worker = ChannelProfileWorker(self, self.api_client, batch)
+            worker = ChannelProfileWorker(self, twitch_client, batch, kick_client)
             self.profile_worker = worker
             self.last_profile_refresh_at = time.monotonic()
         worker.start()
@@ -2818,8 +2829,9 @@ class TwitchFarmingApi:
                 start_auth = False
             if self.engine_worker is not None and self.engine_worker.is_alive():
                 return {"ok": False, "message": "Сбор уже запущен."}
-            if not self.channels:
-                return {"ok": False, "message": "Добавь хотя бы один канал."}
+            twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
+            if not twitch_channels:
+                return {"ok": False, "message": "В списке есть только Kick-каналы. Сейчас Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр. Добавь Twitch-канал для запуска фарма."}
             if start_auth:
                 pass
             else:
@@ -2832,7 +2844,7 @@ class TwitchFarmingApi:
                 options = dict(self.options)
                 options["bet_settings"] = dict(self.bet_settings)
                 self._set_status_locked("●  ЗАПУСК", "#F0B65A")
-                self.engine_worker = EngineWorker(self, username, self.channels, options, self.api_client)
+                self.engine_worker = EngineWorker(self, username, twitch_channels, options, self.api_client)
                 worker = self.engine_worker
                 worker.start()
         if start_auth:
@@ -3354,8 +3366,7 @@ class TwitchFarmingApi:
             ui_events = self._apply_ui_state_queue_locked()
             profile_worker_alive = bool(self.profile_worker is not None and self.profile_worker.is_alive())
             if (
-                self.authenticated
-                and self.api_client is not None
+                (self.authenticated or self.kick_authenticated)
                 and self.channels
                 and not profile_worker_alive
                 and time.monotonic() - self.last_profile_refresh_at >= 45
@@ -3413,6 +3424,11 @@ class TwitchFarmingApi:
                 "authenticated": self.authenticated,
                 "authenticated_username": self.authenticated_username,
                 "auth_status": self.auth_status,
+                "kick_authenticated": bool(self.kick_authenticated and self.kick_client is not None),
+                "kick_username": self.kick_username,
+                "kick_status": self.kick_status,
+                "kick_error": self.kick_error,
+                "kick_client_id": str(self.kick_credentials.get("client_id") or ""),
                 "auth_code": self.auth_code,
                 "auth_error": self.auth_error,
                 "auth_worker_state": self.auth_worker_state,
