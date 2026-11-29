@@ -4013,8 +4013,11 @@ class MainWindow(QMainWindow):
                     kick_status = translate_text(raw_kick_status)
                 self.kick_account_status.setText(kick_status)
                 self.kick_account_error.setText(str(state.get("kick_error") or ""))
-                self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")))
-                self.kick_logout_button.setEnabled(bool(state.get("kick_authenticated")))
+                kick_authenticated = bool(state.get("kick_authenticated"))
+                self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
+                self.kick_logout_button.setEnabled(kick_authenticated)
+                if kick_authenticated and self.kick_client_secret_input.text():
+                    self.kick_client_secret_input.clear()
                 saved_kick_client_id = str(state.get("kick_client_id") or "")
                 if saved_kick_client_id and not self._kick_client_id_loaded:
                     self.kick_client_id_input.setText(saved_kick_client_id)
@@ -4628,7 +4631,6 @@ class MainWindow(QMainWindow):
             if error or not isinstance(result, dict) or not result.get("ok"):
                 self._notify(str(error or (result or {}).get("message") or "Не удалось подключить Kick."))
             else:
-                self.kick_client_secret_input.clear()
                 self._notify(str(result.get("message") or "Подключение Kick запущено."))
         self._run_task("kick-login", self.api.login_kick, (client_id, client_secret), completed)
 
