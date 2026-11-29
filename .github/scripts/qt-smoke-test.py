@@ -196,7 +196,7 @@ check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 
 check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 'box.setSpacing(4 if input_mode == "multiline" else 7)' in qt and "self.editor.setMinimumHeight(145)" in qt, "The Add Channels dialog must have compact spacing, an enlarged text field, and Cancel/Add buttons.")
 
 check("def install_update(self):" in backend and 'phase="downloaded"' in backend and 'phase == "downloaded"' in qt, "Updater must split download preparation from applying the update.")
-check('Остановите фарм, чтобы применить обновление.' in qt and 'phase="downloaded"' in backend, "Applying the update must require a stopped farm while downloading can proceed.")
+check('self.update_install_requested = True' in backend and 'self.stop_farm()' in backend and '_prepare_update_install_worker' in backend and 'deadline = time.monotonic() + 120.0' in backend and 'phase="stopping"' in backend, "Applying an update must stop the active farm safely, wait for the engine, and then restart the app.")
 stop_method = backend[backend.index("    def stop_farm(self):"):backend.index("    def enqueue_ui_state(", backend.index("    def stop_farm(self):"))]
 engine_worker_source = backend[backend.index("class EngineWorker"):backend.index("class ChannelProfileWorker")]
 check("worker.request_stop()" in stop_method and "_refresh_channel_balances_locked" not in stop_method, "Stop must request shutdown without synchronous balance refresh.")
