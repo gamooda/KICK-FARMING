@@ -16,6 +16,39 @@ def check(condition, message):
         raise AssertionError(message)
 
 
+from backend import TwitchFarmingApi
+from kick_api import KICK_REDIRECT_URI, KICK_SCOPES, KickClient
+
+
+channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
+check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs must retain their platform identity.")
+check(channel_api.normalize_channel("kick:SomeChannel") == "kick:somechannel", "Explicit Kick channel IDs must normalize consistently.")
+check(channel_api.normalize_channel("https://www.twitch.tv/SomeChannel") == "somechannel", "Existing Twitch channel URLs must remain unchanged.")
+check(KICK_REDIRECT_URI == "http://localhost:8765/callback", "Kick OAuth must use the documented local callback configured in app settings.")
+check("user:read" in KICK_SCOPES and "channel:read" in KICK_SCOPES, "Kick OAuth must request only user and channel read scopes.")
+
+
+class FakeKickClient(KickClient):
+    def request(self, method, path, params=None):
+        if path == "/public/v1/channels":
+            return [{
+                "slug": "testkick",
+                "broadcaster_user_id": "42",
+                "stream_title": "Kick test stream",
+                "stream": {"is_live": True, "viewer_count": 123},
+                "category": {"name": "Test category"},
+            }]
+        if path == "/public/v1/users":
+            return [{"user_id": "42", "name": "TestKick", "profile_picture": "https://example.test/kick.png"}]
+        raise AssertionError("Unexpected Kick API endpoint: " + path)
+
+
+kick_profile = FakeKickClient("client-id", "client-secret").get_channel_profile("testkick")
+check(kick_profile["platform"] == "kick" and kick_profile["is_live"] and kick_profile["viewer_count"] == 123, "Kick profiles must expose platform and live viewer state.")
+check(kick_profile["display_name"] == "TestKick" and kick_profile["avatar_url"] == "https://example.test/kick.png", "Kick profiles must resolve broadcaster name and avatar.")
+check(kick_profile["game_name"] == "Test category", "Kick profiles must expose the current category.")
+
+
 check(_campaign_game_art_url({"game": "Fortnite", "game_id": "33214"}) == "https://static-cdn.jtvnw.net/ttv-boxart/33214-144x192.jpg", "Flattened campaign data must derive game cover from game_id when backend replaces the nested game object.")
 check(_campaign_game_art_url({"game": {"boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/123-{width}x{height}.jpg", "id": "123"}}) == "https://static-cdn.jtvnw.net/ttv-boxart/123-144x192.jpg", "Nested Twitch game boxArtURL templates must render at 144x192.")
 check(_campaign_game_art_url({"game_box_art_url": {"url": "//static-cdn.jtvnw.net/ttv-boxart/456-{width}x{height}.jpg"}}) == "https://static-cdn.jtvnw.net/ttv-boxart/456-144x192.jpg", "Protocol-relative nested game art URLs must be normalized.")
