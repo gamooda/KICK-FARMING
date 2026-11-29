@@ -4004,7 +4004,12 @@ class MainWindow(QMainWindow):
             self.title_bar.set_status(status, color)
             self.farm_status.setText(status)
             if hasattr(self, "kick_account_status"):
-                self.kick_account_status.setText(str(state.get("kick_status") or translate_text("KICK НЕ ПОДКЛЮЧЁН")))
+                raw_kick_status = str(state.get("kick_status") or "KICK НЕ ПОДКЛЮЧЁН")
+                if raw_kick_status.startswith("KICK ПОДКЛЮЧЁН · "):
+                    kick_status = translate_text("KICK ПОДКЛЮЧЁН") + raw_kick_status[len("KICK ПОДКЛЮЧЁН"):]
+                else:
+                    kick_status = translate_text(raw_kick_status)
+                self.kick_account_status.setText(kick_status)
                 self.kick_account_error.setText(str(state.get("kick_error") or ""))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")))
                 self.kick_logout_button.setEnabled(bool(state.get("kick_authenticated")))
