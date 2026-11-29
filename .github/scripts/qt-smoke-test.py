@@ -34,11 +34,12 @@ check(channel_api.normalize_channel("kick.com/SomeChannel") == "kick:somechannel
 check(channel_api.normalize_channel("kick:SomeChannel") == "kick:somechannel", "Explicit Kick channel IDs must normalize consistently.")
 check(channel_api.normalize_channel("https://www.twitch.tv/SomeChannel") == "somechannel", "Existing Twitch channel URLs must remain unchanged.")
 check(KICK_REDIRECT_URI == "http://localhost:8765/callback", "Kick OAuth must use the documented local callback configured in app settings.")
-check("user:read" in KICK_SCOPES and "channel:read" in KICK_SCOPES, "Kick OAuth must request only user and channel read scopes.")
+check(KICK_SCOPES == "user:read", "Kick OAuth must request only the user profile scope; public channel data uses an app token.")
 
 
 class FakeKickClient(KickClient):
-    def request(self, method, path, params=None):
+    def request(self, method, path, params=None, use_app_token=False):
+        check(use_app_token, "Public Kick channel and user lookups must use an app access token.")
         if path == "/public/v1/channels":
             return [{
                 "slug": "testkick",
