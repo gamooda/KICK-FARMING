@@ -13,6 +13,11 @@ import weakref
 from datetime import datetime
 from pathlib import Path
 
+try:
+    import winsound
+except ImportError:
+    winsound = None
+
 from PySide6.QtCore import QByteArray, QEvent, QEasingCurve, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, Property, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, QObject, QUrl
 from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF, QPixmap, QIcon, QIconEngine
 from PySide6.QtSvg import QSvgRenderer
@@ -29,7 +34,41 @@ RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_ICON_ATLAS = RESOURCE_ROOT / "assets" / "ui_icons.png"
 UI_ICON_CELLS = {"logo": 0, "channels": 1, "drops": 2, "bonuses": 3, "rewards": 4, "predictions": 5, "irc": 6, "events": 7, "settings": 8}
 APP_ICON_FILE = RESOURCE_ROOT / "assets" / "app.ico"
+UI_PREFERENCES_FILE = APP_DIR / "ui_preferences.json"
+UI_SOUND_FILES = {
+    "click": "click_001.wav",
+    "toggle": "toggle_001.wav",
+    "notification": "bong_001.wav",
+    "success": "confirmation_001.wav",
+    "error": "error_001.wav",
+}
 _INSTANCE_MUTEX_HANDLE = None
+_UI_SOUND_PLAYER = None
+
+
+class UISoundPlayer:
+    def __init__(self, enabled=True):
+        self.enabled = bool(enabled)
+        self.directory = RESOURCE_ROOT / "assets" / "sounds"
+
+    def play(self, name):
+        if not self.enabled or winsound is None:
+            return
+        filename = UI_SOUND_FILES.get(str(name or ""))
+        if not filename:
+            return
+        path = self.directory / filename
+        if not path.is_file():
+            return
+        try:
+            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except (RuntimeError, OSError):
+            pass
+
+
+def _play_ui_sound(name):
+    if _UI_SOUND_PLAYER is not None:
+        _UI_SOUND_PLAYER.play(name)
 
 
 class QLabel(QtLabel):
@@ -335,6 +374,7 @@ def _svg_icon_pixmap(name, color, size, device_pixel_ratio=1.0):
 class QPushButton(QtPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.clicked.connect(lambda checked=False: _play_ui_sound("click"))
         self._i18n_source_text = None
         if args and isinstance(args[0], str):
             self._i18n_source_text = args[0]
@@ -921,6 +961,7 @@ class SwitchCheckBox(QCheckBox):
     def __init__(self, text="", parent=None):
         self._i18n_source_text = str(text or "")
         super().__init__(translate_text(self._i18n_source_text), parent)
+        self.clicked.connect(lambda checked=False: _play_ui_sound("toggle"))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(28)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -1934,6 +1975,9 @@ class MainWindow(QMainWindow):
         self.resize(1140, 760)
         self._primary_screen_centered = False
         self._initial_show_center_pending = True
+        global _UI_SOUND_PLAYER
+        self.ui_sounds_enabled = self._load_ui_sound_preference()
+        _UI_SOUND_PLAYER = UISoundPlayer(self.ui_sounds_enabled)
         self.api = TwitchFarmingApi()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(8)
@@ -1994,6 +2038,30 @@ class MainWindow(QMainWindow):
         self._setup_timers()
         self._setup_tray()
         self._run_task("startup", self.api._startup_tasks, (), self._startup_finished)
+
+    def _load_ui_sound_preference(self):
+        try:
+            data = json.loads(UI_PREFERENCES_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return bool(data.get("sounds_enabled", True))
+        except (OSError, json.JSONDecodeError, TypeError):
+            pass
+        return True
+
+    def _save_ui_sound_preference(self):
+        try:
+            APP_DIR.mkdir(parents=True, exist_ok=True)
+            temporary = UI_PREFERENCES_FILE.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"sounds_enabled": self.ui_sounds_enabled}, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(UI_PREFERENCES_FILE)
+        except (OSError, TypeError, ValueError):
+            logging.getLogger("twitch_farming.ui").exception("Не удалось сохранить настройку звуков интерфейса")
+
+    def _set_ui_sounds_enabled(self, enabled):
+        self.ui_sounds_enabled = bool(enabled)
+        if _UI_SOUND_PLAYER is not None:
+            _UI_SOUND_PLAYER.enabled = self.ui_sounds_enabled
+        self._save_ui_sound_preference()
 
     def _load_drop_reward_cache(self):
         try:
@@ -3293,6 +3361,10 @@ class MainWindow(QMainWindow):
         self.settings_language_combo.setMinimumWidth(110)
         language_row.addWidget(self.settings_language_combo)
         app_settings.layout().addLayout(language_row)
+        self.ui_sounds_check = SwitchCheckBox("Звуки интерфейса")
+        self.ui_sounds_check.setChecked(self.ui_sounds_enabled)
+        self.ui_sounds_check.toggled.connect(self._set_ui_sounds_enabled)
+        app_settings.layout().addWidget(self.ui_sounds_check)
         self.app_setting_checks = {}
         app_labels = {
             "minimize_to_tray": "Сворачивать в трей",
@@ -4959,6 +5031,13 @@ class MainWindow(QMainWindow):
         self.toast.show()
         self._position_toast()
         self.toast.raise_()
+        message = self._toast_current_text.casefold()
+        if any(value in message for value in ("ошиб", "не удалось", "не получилось", "сбой", "error")):
+            _play_ui_sound("error")
+        elif any(value in message for value in ("получен", "сохран", "добавлен", "запущен", "завершен", "успеш", "подключен", "обновлен", "установлен", "награда", "готово")):
+            _play_ui_sound("success")
+        else:
+            _play_ui_sound("notification")
         duration = min(10000, max(4000, 3000 + len(self._toast_current_text) * 18))
         self.toast_timer.start(duration)
 
