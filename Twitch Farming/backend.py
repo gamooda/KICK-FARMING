@@ -1581,7 +1581,11 @@ class TwitchFarmingApi:
         try:
             from TwitchChannelPointsMiner.storage import load_secure_json
             data = load_secure_json(KICK_CREDENTIALS_FILE)
-            self.kick_credentials = data if isinstance(data, dict) else {}
+            if isinstance(data, dict) and str(data.get("session_token") or "").strip():
+                self.kick_credentials = data
+            else:
+                self.kick_credentials = {}
+                KICK_CREDENTIALS_FILE.unlink(missing_ok=True)
         except Exception as error:
             self.kick_credentials = {}
             logging.getLogger("twitch_farming.kick").warning("Не удалось прочитать защищённые данные Kick: %s", error)
@@ -3719,6 +3723,7 @@ class TwitchFarmingApi:
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
+                "kick_token_saved": bool(self.kick_credentials.get("session_token")),
                 "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
                 "kick_farm_status": self.kick_farm_status,
                 "kick_watch_slots": kick_watch_slots,
