@@ -128,6 +128,9 @@ def generate_sounds(destination):
     roles = ("click", "toggle", "notification", "success", "error")
     for index, role in enumerate(roles, start=1):
         write_wav(root / (role + ".wav"), render(make_layers(role), 2400 + index * 101))
+    license_source = Path(__file__).resolve().with_name("QUIET-FX-LICENSE.txt")
+    if license_source.is_file():
+        (root / license_source.name).write_text(license_source.read_text(encoding="utf-8"), encoding="utf-8")
 
 
 if __name__ == "__main__":
