@@ -4005,8 +4005,9 @@ class MainWindow(QMainWindow):
                 self.kick_account_error.setText(str(state.get("kick_error") or ""))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")))
                 self.kick_logout_button.setEnabled(bool(state.get("kick_authenticated")))
-                if not self._kick_client_id_loaded:
-                    self.kick_client_id_input.setText(str(state.get("kick_client_id") or ""))
+                saved_kick_client_id = str(state.get("kick_client_id") or "")
+                if saved_kick_client_id and not self._kick_client_id_loaded:
+                    self.kick_client_id_input.setText(saved_kick_client_id)
                     self._kick_client_id_loaded = True
             self.farm_status.setStyleSheet("color:" + color + ";")
             running = bool(state.get("session_running"))
@@ -4529,7 +4530,7 @@ class MainWindow(QMainWindow):
             return
         if not self.selected_channel:
             self.selected_channel = login
-            self.selection_hint.setText(translate_text("Выбран @{login}. Теперь выбери вторую карточку.").format(login=login))
+            self.selection_hint.setText(translate_text("Выбран @{login}. Теперь выбери вторую карточку.").format(login=str(login).split(":", 1)[-1]))
             self._render_channels()
             return
         if self.selected_channel == login:
@@ -4552,7 +4553,7 @@ class MainWindow(QMainWindow):
             return
         self._show_dialog(
             "Удалить канал",
-            translate_text("Удалить @{login} из списка?").format(login=login),
+            translate_text("Удалить @{login} из списка?").format(login=str(login).split(":", 1)[-1]),
             buttons=[("Отмена", False), ("Удалить", True)],
             danger=True,
             callback=lambda accepted, value: self._call("remove_channel", login, message="Канал удалён.") if accepted else None
@@ -4610,6 +4611,7 @@ class MainWindow(QMainWindow):
             if error or not isinstance(result, dict) or not result.get("ok"):
                 self._notify(str(error or (result or {}).get("message") or "Не удалось подключить Kick."))
             else:
+                self.kick_client_secret_input.clear()
                 self._notify(str(result.get("message") or "Подключение Kick запущено."))
         self._run_task("kick-login", self.api.login_kick, (client_id, client_secret), completed)
 
