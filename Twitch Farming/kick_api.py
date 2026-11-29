@@ -13,7 +13,7 @@ import requests
 KICK_API = "https://api.kick.com"
 KICK_OAUTH = "https://id.kick.com"
 KICK_REDIRECT_URI = "http://localhost:8765/callback"
-KICK_SCOPES = "user:read channel:read"
+KICK_SCOPES = "user:read"
 
 
 class KickApiError(RuntimeError):
@@ -68,12 +68,16 @@ class KickClient:
         self.access_token = ""
         self.refresh_token = ""
         self.expires_at = 0.0
+        self.app_access_token = ""
+        self.app_expires_at = 0.0
         self.username = ""
         self.user_id = ""
         if isinstance(token_data, dict):
             self.access_token = str(token_data.get("access_token") or "")
             self.refresh_token = str(token_data.get("refresh_token") or "")
             self.expires_at = float(token_data.get("expires_at") or 0)
+            self.app_access_token = str(token_data.get("app_access_token") or "")
+            self.app_expires_at = float(token_data.get("app_expires_at") or 0)
             self.username = str(token_data.get("username") or "")
             self.user_id = str(token_data.get("user_id") or "")
 
@@ -84,6 +88,8 @@ class KickClient:
             "access_token": self.access_token,
             "refresh_token": self.refresh_token,
             "expires_at": self.expires_at,
+            "app_access_token": self.app_access_token,
+            "app_expires_at": self.app_expires_at,
             "username": self.username,
             "user_id": self.user_id,
         }
@@ -173,9 +179,39 @@ class KickClient:
         if not self.access_token or self.expires_at <= time.time() + 60:
             self.refresh()
 
-    def request(self, method, path, params=None):
-        self._ensure_token()
-        headers = {"Authorization": "Bearer " + self.access_token}
+    def _ensure_app_token(self):
+        if not self.app_access_token or self.app_expires_at <= time.time() + 60:
+            try:
+                response = requests.post(
+                    KICK_OAUTH + "/oauth/token",
+                    data={
+                        "grant_type": "client_credentials",
+                        "client_id": self.client_id,
+                        "client_secret": self.client_secret,
+                    },
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    timeout=25,
+                )
+            except requests.RequestException as error:
+                raise KickApiError("Не удалось получить публичный токен Kick: " + str(error)[:220]) from error
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            if response.status_code != 200 or not payload.get("access_token"):
+                detail = str(payload.get("message") or payload.get("error_description") or payload.get("error") or response.text[:200])
+                raise KickApiError("Kick не выдал публичный токен: HTTP %s · %s" % (response.status_code, detail))
+            self.app_access_token = str(payload.get("access_token") or "")
+            self.app_expires_at = time.time() + max(60, int(payload.get("expires_in") or 3600))
+
+    def request(self, method, path, params=None, use_app_token=False):
+        if use_app_token:
+            self._ensure_app_token()
+            token = self.app_access_token
+        else:
+            self._ensure_token()
+            token = self.access_token
+        headers = {"Authorization": "Bearer " + token}
         try:
             response = self.session.request(
                 method,
@@ -186,9 +222,15 @@ class KickClient:
             )
         except requests.RequestException as error:
             raise KickApiError("Ошибка связи с Kick API: " + str(error)[:250]) from error
-        if response.status_code == 401 and self.refresh_token:
-            self.refresh()
-            headers["Authorization"] = "Bearer " + self.access_token
+        if response.status_code == 401:
+            if use_app_token:
+                self.app_access_token = ""
+                self.app_expires_at = 0.0
+                self._ensure_app_token()
+                headers["Authorization"] = "Bearer " + self.app_access_token
+            elif self.refresh_token:
+                self.refresh()
+                headers["Authorization"] = "Bearer " + self.access_token
             try:
                 response = self.session.request(method, KICK_API + path, params=params, headers=headers, timeout=20)
             except requests.RequestException as error:
@@ -228,7 +270,7 @@ class KickClient:
         slug = str(slug or "").strip().lower()
         if not slug:
             raise KickApiError("Пустой Kick slug.")
-        channels = self.request("GET", "/public/v1/channels", params={"slug": slug})
+        channels = self.request("GET", "/public/v1/channels", params={"slug": slug}, use_app_token=True)
         if isinstance(channels, dict):
             channels = [channels]
         if not isinstance(channels, list) or not channels:
@@ -240,7 +282,7 @@ class KickClient:
         user = {}
         if broadcaster_id:
             try:
-                users = self.request("GET", "/public/v1/users", params={"id": broadcaster_id})
+                users = self.request("GET", "/public/v1/users", params={"id": broadcaster_id}, use_app_token=True)
             except KickApiError:
                 users = []
             if isinstance(users, list) and users:
