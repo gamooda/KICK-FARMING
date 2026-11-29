@@ -3344,7 +3344,7 @@ class MainWindow(QMainWindow):
         layout.addStretch()
 
     def _build_settings_page(self):
-        layout = self._page("Настройки", "Аккаунт Twitch, поведение фарма и обслуживание приложения.")
+        layout = self._page("Настройки", "Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.")
         grid_wrap = QWidget()
         grid = QGridLayout(grid_wrap)
         grid.setContentsMargins(0, 0, 0, 0)
