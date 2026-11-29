@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/kick-platform-support
     paths:
       - "Twitch Farming/**"
       - ".github/workflows/build-twitch-exe.yml"
