@@ -173,6 +173,7 @@ DEFAULT_OPTIONS = {
 DEFAULT_APP_SETTINGS = {
     "minimize_to_tray": False,
     "auto_start_farm": False,
+    "kick_experimental_farm": False,
 }
 OPTION_NAMES = [
     ("claim_drops", "Twitch Drops"),
@@ -1567,32 +1568,32 @@ class TwitchFarmingApi:
 
     def _restore_kick_session(self):
         credentials = dict(self.kick_credentials)
-        if not credentials.get("client_id") or not credentials.get("client_secret") or not credentials.get("refresh_token"):
+        session_token = str(credentials.get("session_token") or "")
+        if len(session_token) < 20:
             return
         with self.lock:
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return
             self.kick_status = "ВОССТАНОВЛЕНИЕ KICK…"
             self.kick_error = ""
-            self.kick_auth_worker = KickAuthWorker(self, credentials, True)
+            self.kick_auth_worker = KickAuthWorker(self, session_token, True)
             worker = self.kick_auth_worker
         worker.start()
 
-    def login_kick(self, client_id, client_secret):
-        client_id = str(client_id or "").strip()
-        client_secret = str(client_secret or "").strip()
+    def login_kick(self, session_token):
+        session_token = str(session_token or "").strip()
+        if len(session_token) < 20:
+            return {"ok": False, "message": "Вставь полное значение cookie session_token из Kick."}
         with self.lock:
-            if not client_secret and client_id == str(self.kick_credentials.get("client_id") or ""):
-                client_secret = str(self.kick_credentials.get("client_secret") or "")
-            if not client_id or not client_secret:
-                return {"ok": False, "message": "Укажи Client ID и Client Secret приложения Kick."}
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return {"ok": False, "message": "Уже выполняется подключение Kick."}
-            credentials = {"client_id": client_id, "client_secret": client_secret}
+            if self.kick_farm_worker is not None and self.kick_farm_worker.is_alive():
+                return {"ok": False, "message": "Останови фарм Kick перед сменой сессии."}
+            credentials = {"session_token": session_token}
             self.kick_credentials = credentials
-            self.kick_status = "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK…"
+            self.kick_status = "ПРОВЕРКА СЕССИИ KICK…"
             self.kick_error = ""
-            self.kick_auth_worker = KickAuthWorker(self, credentials, False)
+            self.kick_auth_worker = KickAuthWorker(self, session_token, False)
             worker = self.kick_auth_worker
         try:
             self._save_kick_credentials(credentials)
@@ -1600,9 +1601,9 @@ class TwitchFarmingApi:
             with self.lock:
                 self.kick_status = "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ"
                 self.kick_error = str(error)[:300]
-            return {"ok": False, "message": "Не удалось безопасно сохранить Client Secret Kick: " + str(error)[:180]}
+            return {"ok": False, "message": "Не удалось зашифровать session_token Kick через DPAPI: " + str(error)[:180]}
         worker.start()
-        return {"ok": True, "message": "Открылся вход Kick. Подтверди доступ в браузере."}
+        return {"ok": True, "message": "Проверяю session_token Kick."}
 
     def kick_auth_result(self, client, success, restoring, error):
         with self.lock:
@@ -1615,8 +1616,8 @@ class TwitchFarmingApi:
                 self.kick_error = ""
                 self._append_event_locked("Аккаунт Kick подключён · " + client.username)
             else:
-                self.kick_error = str(error or "Kick не подтвердил авторизацию.")[:500]
-                self.kick_status = "ОШИБКА ПОДКЛЮЧЕНИЯ KICK"
+                self.kick_error = str(error or "Kick не подтвердил session_token.")[:500]
+                self.kick_status = "ОШИБКА СЕССИИ KICK"
                 if restoring:
                     self.kick_authenticated = False
                     self.kick_client = None
@@ -1625,35 +1626,58 @@ class TwitchFarmingApi:
             try:
                 self._save_kick_credentials(client.token_data())
             except Exception:
-                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить сессию Kick")
+                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить session_token Kick")
             try:
                 self.refresh_channel_profiles()
             except Exception:
                 logging.getLogger("twitch_farming.kick").exception("Не удалось обновить каналы Kick")
-        elif not restoring:
-            try:
-                self._save_kick_credentials(self.kick_credentials)
-            except Exception:
-                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить параметры приложения Kick")
 
-    def persist_kick_session(self, client):
+    def kick_farm_log(self, message):
         with self.lock:
-            if client is not self.kick_client or not self.kick_authenticated:
+            self._append_event_locked(str(message or "")[:240])
+
+    def kick_farm_update(self, worker, slots, points, status):
+        with self.lock:
+            if worker is not self.kick_farm_worker:
                 return
-            credentials = client.token_data()
-            if credentials == self.kick_credentials:
+            self.kick_watch_slots = [dict(item) for item in (slots or [])]
+            for login, value in (points or {}).items():
+                try:
+                    self.kick_points[str(login)] = max(0, int(value))
+                    profile = dict(self.channel_profiles.get(str(login), {}))
+                    profile["points"] = self.kick_points[str(login)]
+                    self.channel_profiles[str(login)] = profile
+                except (TypeError, ValueError):
+                    continue
+            self.kick_farm_status = str(status or "")
+            self.kick_status = "KICK ПОДКЛЮЧЁН · " + self.kick_username
+            self._set_status_locked("●  ФАРМ TWITCH + KICK" if self.engine_worker is not None and self.engine_worker.is_alive() else "●  ФАРМ KICK", "#35D49A")
+            for item in self.kick_watch_slots:
+                login = str(item.get("login") or "")
+                if login:
+                    self.online_channels.add(login)
+
+    def kick_farm_finished(self, worker):
+        with self.lock:
+            if self.kick_farm_worker is not worker:
                 return
-            self.kick_credentials = credentials
-        try:
-            self._save_kick_credentials(credentials)
-        except Exception:
-            logging.getLogger("twitch_farming.kick").exception("Не удалось обновить сохранённую сессию Kick")
+            self.kick_farm_worker = None
+            self.kick_watch_slots = []
+            twitch_running = bool(self.engine_worker is not None and self.engine_worker.is_alive())
+            self.session_running = twitch_running
+            if not twitch_running:
+                self.session_started_at = 0.0
+                self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+            self._append_event_locked("Фарм Kick остановлен.")
 
     def logout_kick(self):
         with self.lock:
             worker = self.kick_auth_worker
+            farm_worker = self.kick_farm_worker
             if worker is not None and worker.is_alive():
                 return {"ok": False, "message": "Дождись завершения подключения Kick."}
+            if farm_worker is not None and farm_worker.is_alive():
+                return {"ok": False, "message": "Сначала останови фарм."}
             client = self.kick_client
             self.kick_client = None
             self.kick_authenticated = False
@@ -1661,13 +1685,14 @@ class TwitchFarmingApi:
             self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
             self.kick_error = ""
             self.kick_credentials = {}
+            self.kick_points = {}
+            self.kick_watch_slots = []
+            self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
             for channel_id in [item for item in self.channels if str(item).startswith("kick:")]:
                 self.channel_profiles.pop(channel_id, None)
+                self.online_channels.discard(channel_id)
         if client is not None:
-            try:
-                client.revoke()
-            except Exception:
-                pass
+            client.close()
         try:
             KICK_CREDENTIALS_FILE.unlink(missing_ok=True)
         except OSError as error:
