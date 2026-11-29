@@ -2677,10 +2677,10 @@ class TwitchFarmingApi:
                 self._set_status_locked("●  ЗАПУСК", "#F0B65A")
                 self.engine_worker = EngineWorker(self, username, self.channels, options, self.api_client)
                 worker = self.engine_worker
+                worker.start()
         if start_auth:
             self.login(username)
             return {"ok": True, "message": "Сначала подтверди вход в Twitch, затем нажми «Запустить» ещё раз."}
-        worker.start()
         return {"ok": True, "message": "Фарм запущен."}
 
     def stop_farm(self):
