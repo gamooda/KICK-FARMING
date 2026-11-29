@@ -151,6 +151,8 @@ check(format_duration(0) == "0 мин", "Zero uptime must be formatted.")
 set_language("en", persist=False)
 check(translate_text("Каналы") == "Channels", "English translations must load from the external locale file.")
 check(translate_text("Добавить канал") == "Add channel", "English button labels must be translated.")
+check(translate_text("Подключить Kick") == "Connect Kick", "Kick account controls must be translated.")
+check(translate_text("• НЕ ПОДКЛЮЧЁН") == "• NOT CONNECTED", "Kick connection states must be translated.")
 set_language("ru", persist=False)
 check(translate_text("Каналы") == "Каналы", "Russian translations must load from the external locale file.")
 
