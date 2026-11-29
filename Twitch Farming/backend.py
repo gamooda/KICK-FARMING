@@ -2701,9 +2701,18 @@ class TwitchFarmingApi:
             self.profile_worker = None
             batch = sorted(self.pending_profile_logins)
             self.pending_profile_logins.clear()
-            if not batch or not self.authenticated or self.api_client is None:
+            if not batch:
                 return
-            next_worker = ChannelProfileWorker(self, self.api_client, batch)
+            twitch_client = self.api_client if self.authenticated else None
+            kick_client = self.kick_client if self.kick_authenticated else None
+            batch = [
+                item for item in batch
+                if (str(item).startswith("kick:") and kick_client is not None)
+                or (not str(item).startswith("kick:") and twitch_client is not None)
+            ]
+            if not batch:
+                return
+            next_worker = ChannelProfileWorker(self, twitch_client, batch, kick_client)
             self.profile_worker = next_worker
             self.last_profile_refresh_at = time.monotonic()
         next_worker.start()
