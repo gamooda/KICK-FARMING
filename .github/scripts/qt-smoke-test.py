@@ -323,4 +323,13 @@ check('QComboBox::down-arrow { image: url("@COMBO_ARROW@");' in qt and (APP / "a
 check("combo_chevron.svg;assets" in workflow and "combo_chevron.svg" in workflow, "The combo chevron SVG must be bundled and verified.")
 
 
+sound_source = qt[qt.index("UI_SOUND_FILES ="):qt.index("_INSTANCE_MUTEX_HANDLE", qt.index("UI_SOUND_FILES ="))]
+sound_names = ("tap.wav", "nav.wav", "card.wav", "action.wav", "toggle_on.wav", "toggle_off.wav", "select.wav", "notification.wav", "success.wav", "error.wav")
+sound_paths = [APP / "assets" / "sounds" / name for name in sound_names]
+check(all(path.is_file() for path in sound_paths), "Every distinct UI sound must be generated before the smoke test.")
+check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "UI sound roles must not share identical audio files.")
+check("UI_BUTTON_SOUND_MAP" in sound_source and '"primaryButton": "action"' in sound_source and '"navButton": "nav"' in sound_source and '"cardAction": "card"' in sound_source, "Button categories must use different soft sound cues.")
+check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and '"toggle_on" if checked else "toggle_off"' in qt, "Combo selection and switch directions must have distinct cues.")
+check("self.queue" in qt and "self._play_next" in qt and "self.timer.setSingleShot(True)" in qt, "UI sounds must queue cleanly instead of cutting each other off.")
+
 print("Native Qt smoke tests passed.")

@@ -37,11 +37,41 @@ UI_ICON_CELLS = {"logo": 0, "channels": 1, "drops": 2, "bonuses": 3, "rewards": 
 APP_ICON_FILE = RESOURCE_ROOT / "assets" / "app.ico"
 UI_PREFERENCES_FILE = APP_DIR / "ui_preferences.json"
 UI_SOUND_FILES = {
-    "click": "click.wav",
-    "toggle": "toggle.wav",
+    "tap": "tap.wav",
+    "nav": "nav.wav",
+    "card": "card.wav",
+    "action": "action.wav",
+    "toggle_on": "toggle_on.wav",
+    "toggle_off": "toggle_off.wav",
+    "select": "select.wav",
     "notification": "notification.wav",
     "success": "success.wav",
     "error": "error.wav",
+}
+UI_SOUND_DURATIONS = {
+    "tap": 190,
+    "nav": 285,
+    "card": 260,
+    "action": 430,
+    "toggle_on": 270,
+    "toggle_off": 270,
+    "select": 245,
+    "notification": 670,
+    "success": 610,
+    "error": 460,
+}
+UI_BUTTON_SOUND_MAP = {
+    "navButton": "nav",
+    "primaryButton": "action",
+    "secondaryButton": "tap",
+    "dangerButton": "tap",
+    "cardAction": "card",
+    "dropAddButton": "action",
+    "followerAddButton": "action",
+    "followerAddedButton": "tap",
+    "softButton": "card",
+    "windowControl": "nav",
+    "dropsFocusClearButton": "card",
 }
 _INSTANCE_MUTEX_HANDLE = None
 _UI_SOUND_PLAYER = None
@@ -51,22 +81,44 @@ class UISoundPlayer:
     def __init__(self, enabled=True):
         self.enabled = bool(enabled)
         self.directory = RESOURCE_ROOT / "assets" / "sounds"
+        self.queue = []
+        self.current_name = ""
+        self.timer = QTimer()
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self._play_next)
 
     def play(self, name):
+        sound = str(name or "")
+        if not self.enabled or winsound is None or sound not in UI_SOUND_FILES:
+            return
+        if self.timer.isActive() and sound == self.current_name and sound in ("tap", "nav", "card"):
+            return
+        if len(self.queue) >= 6:
+            self.queue.pop(0)
+        self.queue.append(sound)
+        if not self.timer.isActive():
+            self._play_next()
+
+    def _play_next(self):
         if not self.enabled or winsound is None:
+            self.queue.clear()
+            self.current_name = ""
             return
-        filename = UI_SOUND_FILES.get(str(name or ""))
-        if not filename:
-            return
-        path = self.directory / filename
-        if not path.is_file():
-            return
-        try:
-            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
-            flags |= getattr(winsound, "SND_NOSTOP", 0)
-            winsound.PlaySound(str(path), flags)
-        except (RuntimeError, OSError):
-            pass
+        while self.queue:
+            sound = self.queue.pop(0)
+            path = self.directory / UI_SOUND_FILES[sound]
+            if not path.is_file():
+                continue
+            try:
+                flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+                flags |= getattr(winsound, "SND_NOSTOP", 0)
+                winsound.PlaySound(str(path), flags)
+                self.current_name = sound
+                self.timer.start(UI_SOUND_DURATIONS.get(sound, 200) + 20)
+                return
+            except (RuntimeError, OSError):
+                continue
+        self.current_name = ""
 
 
 def _play_ui_sound(name):
@@ -116,6 +168,7 @@ class QComboBox(QtComboBox):
     def __init__(self, *args, **kwargs):
         self._i18n_item_sources = []
         super().__init__(*args, **kwargs)
+        self.activated.connect(lambda index: _play_ui_sound("select"))
 
     def addItem(self, *args, **kwargs):
         values = list(args)
@@ -377,7 +430,7 @@ def _svg_icon_pixmap(name, color, size, device_pixel_ratio=1.0):
 class QPushButton(QtPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.clicked.connect(lambda checked=False: _play_ui_sound("click"))
+        self.clicked.connect(lambda checked=False: self._play_button_sound(checked))
         self._i18n_source_text = None
         if args and isinstance(args[0], str):
             self._i18n_source_text = args[0]
@@ -392,6 +445,12 @@ class QPushButton(QtPushButton):
         self._icon_animation_started = 0.0
         self._icon_animation_duration = 0.28
         self._ripple_waves = []
+
+    def _play_button_sound(self, checked=False):
+        if self.isCheckable():
+            _play_ui_sound("toggle_on" if checked else "toggle_off")
+            return
+        _play_ui_sound(UI_BUTTON_SOUND_MAP.get(self.objectName(), "tap"))
 
     def setText(self, value):
         self._i18n_source_text = str(value or "")
@@ -964,7 +1023,7 @@ class SwitchCheckBox(QCheckBox):
     def __init__(self, text="", parent=None):
         self._i18n_source_text = str(text or "")
         super().__init__(translate_text(self._i18n_source_text), parent)
-        self.clicked.connect(lambda checked=False: _play_ui_sound("toggle"))
+        self.clicked.connect(lambda checked=False: _play_ui_sound("toggle_on" if checked else "toggle_off"))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(28)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
