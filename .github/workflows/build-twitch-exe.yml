@@ -54,7 +54,7 @@ jobs:
       - name: Validate Python and Qt files
         shell: pwsh
         run: |
-          python -m compileall "Twitch Farming/app.py" "Twitch Farming/backend.py" "Twitch Farming/qt_app.py" "Twitch Farming/i18n.py" "Twitch Farming/version_info.py" "Twitch Farming/generate_ui_sounds.py" "Twitch Farming/engine"
+          python -m compileall "Twitch Farming/app.py" "Twitch Farming/backend.py" "Twitch Farming/qt_app.py" "Twitch Farming/kick_api.py" "Twitch Farming/i18n.py" "Twitch Farming/version_info.py" "Twitch Farming/generate_ui_sounds.py" "Twitch Farming/engine"
           if ($LASTEXITCODE -ne 0) { throw "Python compile validation failed." }
           python ".github/scripts/qt-smoke-test.py"
           if ($LASTEXITCODE -ne 0) { throw "Qt smoke tests failed." }
