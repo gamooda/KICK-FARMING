@@ -405,6 +405,26 @@
     "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK…": "WAITING FOR KICK AUTHORIZATION…",
     "ОШИБКА ПОДКЛЮЧЕНИЯ KICK": "KICK CONNECTION ERROR",
     "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ": "SECURE STORAGE ERROR",
-    "• ОШИБКА API": "• API ERROR"
+    "• ОШИБКА API": "• API ERROR",
+    "Kick session_token cookie": "Kick session_token cookie",
+    "Получение токена: войди на kick.com → F12 → Application → Cookies → https://kick.com → session_token. Скопируй значение cookie целиком.": "To get the token: sign in to kick.com → press F12 → Application → Cookies → https://kick.com → session_token. Copy the full cookie value.",
+    "Kick-фарм использует внутренний WebSocket веб-плеера, а не официальный API. Это экспериментальная функция: Kick может изменить её или ограничить аккаунт.": "Kick farming uses the web player's internal WebSocket, not the official API. This is experimental and may stop working or put your Kick account at risk.",
+    "Экспериментальный фарм Kick (до 2 эфиров)": "Experimental Kick farming (up to 2 streams)",
+    "Экспериментальный фарм Kick": "Experimental Kick farming",
+    "Ожидание эфиров": "Waiting for live streams",
+    "СЕССИЯ KICK ИСТЕКЛА": "KICK SESSION EXPIRED",
+    "ОШИБКА СЕССИИ KICK": "KICK SESSION ERROR",
+    "ПРОВЕРКА СЕССИИ KICK…": "CHECKING KICK SESSION…",
+    "ФАРМ KICK НЕ ЗАПУЩЕН": "KICK FARM NOT RUNNING",
+    "ЗАПУСК KICK…": "STARTING KICK…",
+    "АКТИВНО: ": "ACTIVE: ",
+    "ОЖИДАНИЕ ЭФИРОВ KICK": "WAITING FOR KICK STREAMS",
+    "ПЕРЕПОДКЛЮЧЕНИЕ KICK": "RECONNECTING KICK",
+    "●  ФАРМ KICK": "●  KICK FARMING",
+    "●  ФАРМ TWITCH + KICK": "●  TWITCH + KICK FARMING",
+    "●  ОШИБКА СЕССИИ KICK": "●  KICK SESSION ERROR",
+    "Для Kick включи экспериментальный фарм и подключи аккаунт в настройках.": "Enable experimental Kick farming and connect your account in Settings.",
+    "Twitch: официальный фарм. Kick: отдельный экспериментальный фарм через веб-плеер.": "Twitch: official farming. Kick: separate experimental web-player farming.",
+    "Сначала подключи Kick через session_token в настройках.": "Connect Kick with a session_token in Settings first."
   }
 }
