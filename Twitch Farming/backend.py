@@ -323,6 +323,8 @@ class KickFarmWorker(threading.Thread):
                     candidates.append(profile)
             except Exception as error:
                 message = str(error)[:180]
+                if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                    raise RuntimeError(message) from error
                 self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": message})
                 logging.getLogger("twitch_farming.kick").warning("Channel refresh failed for %s: %s", slug, message)
         selected = candidates[:2]
@@ -340,6 +342,13 @@ class KickFarmWorker(threading.Thread):
             socket.send(self.client.watch_event(item))
             time.sleep(0.15)
 
+    def _send_handshakes(self, socket, slots):
+        for item in slots:
+            if self.stop_event.is_set():
+                return
+            socket.send(self.client.handshake(item.get("channel_id")))
+            time.sleep(0.1)
+
     def _watch_round(self, slots, interval):
         import websocket
 
@@ -349,13 +358,15 @@ class KickFarmWorker(threading.Thread):
         socket.settimeout(1)
         now = time.monotonic()
         next_event = now + interval
-        next_ping = now + 25
+        next_ping = now + 30
+        next_handshake = now + 15
         next_scan = now + 45
         session_started = now
         last_received = now
         heard_from_server = False
         active = {item["login"]: item for item in slots}
         self._send_watch_events(socket, slots)
+        self._send_handshakes(socket, slots)
         while not self.stop_event.is_set():
             now = time.monotonic()
             if now - session_started >= 2400:
@@ -365,7 +376,10 @@ class KickFarmWorker(threading.Thread):
                 next_event = time.monotonic() + interval + 0.5
             if now >= next_ping:
                 socket.send(json.dumps({"type": "ping"}))
-                next_ping = now + 25
+                next_ping = now + 30
+            if now >= next_handshake:
+                self._send_handshakes(socket, list(active.values()))
+                next_handshake = time.monotonic() + 15
             try:
                 incoming = socket.recv()
                 if incoming:
@@ -388,6 +402,7 @@ class KickFarmWorker(threading.Thread):
                 for login in added:
                     channel = desired[login]
                     socket.send(self.client.watch_event(channel))
+                    socket.send(self.client.handshake(channel.get("channel_id")))
                 active = desired
                 interval = new_interval
                 next_scan = time.monotonic() + 45
@@ -421,13 +436,19 @@ class KickFarmWorker(threading.Thread):
                     if self.stop_event.is_set():
                         break
                     message = str(error)[:220]
+                    if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                        raise RuntimeError(message) from error
                     self._publish(slots, {}, "ПЕРЕПОДКЛЮЧЕНИЕ KICK")
                     self.app.kick_farm_log("Kick WebSocket: " + message)
                     self.stop_event.wait(backoff)
                     backoff = min(60, int(backoff * 1.7))
         except BaseException as error:
             logging.getLogger("twitch_farming.kick").exception("Kick farm worker failed")
-            self.app.kick_farm_log("Ошибка Kick-фарма: " + str(error)[:220])
+            message = str(error)[:220]
+            if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                self.app.kick_session_invalid(self, message)
+            else:
+                self.app.kick_farm_log("Ошибка Kick-фарма: " + message)
         finally:
             with self.socket_lock:
                 socket = self.socket
@@ -1638,6 +1659,16 @@ class TwitchFarmingApi:
     def kick_farm_log(self, message):
         with self.lock:
             self._append_event_locked(str(message or "")[:240])
+
+    def kick_session_invalid(self, worker, message):
+        with self.lock:
+            if worker is not self.kick_farm_worker:
+                return
+            self.kick_authenticated = False
+            self.kick_error = str(message or "Сессия Kick истекла.")[:400]
+            self.kick_status = "СЕССИЯ KICK ИСТЕКЛА"
+            self._append_event_locked("Сессия Kick истекла. Подключи аккаунт заново.")
+            self._set_status_locked("●  ОШИБКА СЕССИИ KICK", "#FF6B78")
 
     def kick_farm_update(self, worker, slots, points, status):
         with self.lock:
