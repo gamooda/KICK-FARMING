@@ -399,6 +399,11 @@
     "Список каналов пуст. Добавь Twitch- или Kick-канал.": "The channel list is empty. Add a Twitch or Kick channel.",
     "Вставь Twitch-логины или ссылки twitch.tv и kick.com, по одной на строку:": "Paste Twitch usernames or twitch.tv and kick.com links, one per line:",
     "Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.": "Twitch and Kick accounts, farming behavior and app maintenance.",
-    "Укажи новый логин или ссылку Twitch/Kick для @{login}:": "Enter a new username or Twitch/Kick URL for @{login}:"
+    "Укажи новый логин или ссылку Twitch/Kick для @{login}:": "Enter a new username or Twitch/Kick URL for @{login}:",
+    "KICK ПОДКЛЮЧЁН": "KICK CONNECTED",
+    "ВОССТАНОВЛЕНИЕ KICK…": "RESTORING KICK SESSION…",
+    "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK…": "WAITING FOR KICK AUTHORIZATION…",
+    "ОШИБКА ПОДКЛЮЧЕНИЯ KICK": "KICK CONNECTION ERROR",
+    "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ": "SECURE STORAGE ERROR"
   }
 }
