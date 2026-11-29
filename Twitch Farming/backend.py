@@ -3718,7 +3718,6 @@ class TwitchFarmingApi:
                 "kick_username": self.kick_username,
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
-                "kick_client_id": str(self.kick_credentials.get("client_id") or ""),
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
                 "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
                 "kick_farm_status": self.kick_farm_status,
