@@ -469,6 +469,7 @@ class ChannelProfileWorker(threading.Thread):
                         self.app.update_channel_profile(channel_id, self.kick_client.get_channel_profile(slug))
                     except Exception as error:
                         self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": str(error)[:180]})
+                self.app.persist_kick_session(self.kick_client)
             if self.client is not None:
                 for offset in range(0, len(twitch_targets), 100):
                     batch = twitch_targets[offset:offset + 100]
@@ -1473,6 +1474,19 @@ class TwitchFarmingApi:
                 self._save_kick_credentials(self.kick_credentials)
             except Exception:
                 logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить параметры приложения Kick")
+
+    def persist_kick_session(self, client):
+        with self.lock:
+            if client is not self.kick_client or not self.kick_authenticated:
+                return
+            credentials = client.token_data()
+            if credentials == self.kick_credentials:
+                return
+            self.kick_credentials = credentials
+        try:
+            self._save_kick_credentials(credentials)
+        except Exception:
+            logging.getLogger("twitch_farming.kick").exception("Не удалось обновить сохранённую сессию Kick")
 
     def logout_kick(self):
         with self.lock:
