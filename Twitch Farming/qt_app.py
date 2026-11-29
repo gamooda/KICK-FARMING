@@ -3085,7 +3085,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Каналы")
         title.setObjectName("pageTitle")
         header.addWidget(title)
-        subtitle = QLabel("Управление каналами, двумя активными слотами просмотра и сбором наград.")
+        subtitle = QLabel("Twitch: фарм и два активных слота просмотра. Kick: мониторинг эфиров в общем списке.")
         subtitle.setObjectName("pageSubtitle")
         subtitle.setWordWrap(True)
         header.addWidget(subtitle)
@@ -4013,6 +4013,10 @@ class MainWindow(QMainWindow):
             running = bool(state.get("session_running"))
             self.farm_button.setText("Остановить фарм" if running else "Запустить фарм")
             self.farm_button.setSvgIcon("stop" if running else "play", 15)
+            channels = state.get("channels") or []
+            has_twitch_channels = any(not str(item).startswith("kick:") for item in channels)
+            self.farm_button.setEnabled(running or has_twitch_channels)
+            self.farm_button.setToolTip("" if running or has_twitch_channels else "Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр.")
             self.add_channel_button.setEnabled(not running)
             self.add_channel_button.setToolTip("Остановите фарм, чтобы изменить список каналов." if running else "")
             self.username_input.setEnabled(not running)
@@ -4462,7 +4466,7 @@ class MainWindow(QMainWindow):
                         self._select_channel,
                         actions_enabled,
                         loading=(login == loading_login),
-                        queued=(session_running and login in online_channels and login not in watch and login != loading_login)
+                        queued=(session_running and not login.startswith("kick:") and login in online_channels and login not in watch and login != loading_login)
                     )
                     card.selected.connect(self._select_channel)
                     card.setProperty("selected", login == self.selected_channel)
