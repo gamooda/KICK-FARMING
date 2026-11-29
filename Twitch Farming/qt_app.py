@@ -1223,33 +1223,27 @@ class ChannelCard(QFrame):
         self.login_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.login_label)
 
-        if self.is_kick:
-            platform_info = QLabel(str(profile.get("game_name") or translate_text("Канал Kick")))
-            platform_info.setObjectName("channelCurrencyName")
-            platform_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            root.addWidget(platform_info)
-        else:
-            balance_row = QHBoxLayout()
-            balance_row.setContentsMargins(0, 0, 0, 0)
-            balance_row.setSpacing(4)
-            balance_row.addStretch(1)
-            self.currency_icon = QLabel()
-            self.currency_icon.setFixedSize(18, 18)
-            self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.currency_icon.setObjectName("channelCurrencyIcon")
-            self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
-            balance_row.addWidget(self.currency_icon)
-            points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
-            points.setObjectName("channelBalance")
-            balance_row.addWidget(points)
-            currency_name = QLabel(str(currency.get("name") or "Channel Points"))
-            currency_name.setObjectName("channelCurrencyName")
-            currency_name.setMaximumWidth(66)
-            currency_name.setMinimumWidth(0)
-            currency_name.setWordWrap(False)
-            balance_row.addWidget(currency_name)
-            balance_row.addStretch(1)
-            root.addLayout(balance_row)
+        balance_row = QHBoxLayout()
+        balance_row.setContentsMargins(0, 0, 0, 0)
+        balance_row.setSpacing(4)
+        balance_row.addStretch(1)
+        self.currency_icon = QLabel()
+        self.currency_icon.setFixedSize(18, 18)
+        self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.currency_icon.setObjectName("channelCurrencyIcon")
+        self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
+        balance_row.addWidget(self.currency_icon)
+        points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
+        points.setObjectName("channelBalance")
+        balance_row.addWidget(points)
+        currency_name = QLabel(str(currency.get("name") or "Channel Points"))
+        currency_name.setObjectName("channelCurrencyName")
+        currency_name.setMaximumWidth(66)
+        currency_name.setMinimumWidth(0)
+        currency_name.setWordWrap(False)
+        balance_row.addWidget(currency_name)
+        balance_row.addStretch(1)
+        root.addLayout(balance_row)
 
         if is_live:
             viewers = int(profile.get("viewer_count") or 0)
@@ -4434,6 +4428,11 @@ class MainWindow(QMainWindow):
             if focus_login:
                 temporary.add(focus_login)
             watch = self._watch_slot_map()
+            kick_watch = state.get("kick_watch_slots") or []
+            for slot_number, item in enumerate(kick_watch[:2], 1):
+                kick_login = str(item.get("login") or "").strip().lower() if isinstance(item, dict) else ""
+                if kick_login:
+                    watch[kick_login] = slot_number
             online_channels = {
                 str(item).strip().lower()
                 for item in (state.get("online_channels") or [])
