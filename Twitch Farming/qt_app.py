@@ -1268,7 +1268,8 @@ class ChannelCard(QFrame):
 
         if image_cache:
             image_cache.request(self.avatar, profile.get("avatar_url", ""), True)
-            image_cache.request(self.currency_icon, currency.get("icon_url", ""), False)
+            if not self.is_kick:
+                image_cache.request(self.currency_icon, currency.get("icon_url", ""), False)
 
     def _pulse_loading_border(self):
         if not self.property("loading"):
