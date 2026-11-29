@@ -2648,6 +2648,8 @@ class TwitchFarmingApi:
         if not saved.get("ok"):
             return saved
         with self.lock:
+            if self.update_install_requested:
+                return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
             username = self.username
             if not username:
                 return {"ok": False, "message": "Укажи логин Twitch."}
