@@ -49,16 +49,16 @@ UI_SOUND_FILES = {
     "error": "error.wav",
 }
 UI_SOUND_DURATIONS = {
-    "tap": 190,
-    "nav": 285,
-    "card": 260,
-    "action": 430,
-    "toggle_on": 270,
-    "toggle_off": 270,
+    "tap": 160,
+    "nav": 290,
+    "card": 210,
+    "action": 450,
+    "toggle_on": 245,
+    "toggle_off": 250,
     "select": 245,
-    "notification": 670,
-    "success": 610,
-    "error": 460,
+    "notification": 780,
+    "success": 620,
+    "error": 440,
 }
 UI_BUTTON_SOUND_MAP = {
     "navButton": "nav",
