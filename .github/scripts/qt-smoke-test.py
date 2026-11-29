@@ -16,6 +16,49 @@ def check(condition, message):
         raise AssertionError(message)
 
 
+from backend import TwitchFarmingApi
+from kick_api import KICK_REDIRECT_URI, KICK_SCOPES, KickClient
+
+
+backend_source = (APP / "backend.py").read_text(encoding="utf-8")
+profile_finish_source = backend_source[backend_source.index("def profile_worker_finished"):backend_source.index("def preview_channels", backend_source.index("def profile_worker_finished"))]
+check("ChannelProfileWorker(self, twitch_client, batch, kick_client)" in profile_finish_source, "Queued profile refreshes must preserve both Twitch and Kick clients.")
+check('if str(login).startswith("kick:") and not self.kick_authenticated:' in backend_source, "Late Kick profile responses must be ignored after Kick logout.")
+check("self.app.persist_kick_session(self.kick_client)" in backend_source and "def persist_kick_session(self, client):" in backend_source, "Rotated Kick OAuth tokens must be saved securely after API refresh.")
+check('twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]' in backend_source and "EngineWorker(self, username, twitch_channels" in backend_source, "Kick channels must never be passed into the Twitch farming engine.")
+
+
+channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
+check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs must retain their platform identity.")
+check(channel_api.normalize_channel("kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs without a scheme must be accepted.")
+check(channel_api.normalize_channel("kick:SomeChannel") == "kick:somechannel", "Explicit Kick channel IDs must normalize consistently.")
+check(channel_api.normalize_channel("https://www.twitch.tv/SomeChannel") == "somechannel", "Existing Twitch channel URLs must remain unchanged.")
+check(KICK_REDIRECT_URI == "http://localhost:8765/callback", "Kick OAuth must use the documented local callback configured in app settings.")
+check(KICK_SCOPES == "user:read", "Kick OAuth must request only the user profile scope; public channel data uses an app token.")
+
+
+class FakeKickClient(KickClient):
+    def request(self, method, path, params=None, use_app_token=False):
+        check(use_app_token, "Public Kick channel and user lookups must use an app access token.")
+        if path == "/public/v1/channels":
+            return [{
+                "slug": "testkick",
+                "broadcaster_user_id": "42",
+                "stream_title": "Kick test stream",
+                "stream": {"is_live": True, "viewer_count": 123},
+                "category": {"name": "Test category"},
+            }]
+        if path == "/public/v1/users":
+            return [{"user_id": "42", "name": "TestKick", "profile_picture": "https://example.test/kick.png"}]
+        raise AssertionError("Unexpected Kick API endpoint: " + path)
+
+
+kick_profile = FakeKickClient("client-id", "client-secret").get_channel_profile("testkick")
+check(kick_profile["platform"] == "kick" and kick_profile["is_live"] and kick_profile["viewer_count"] == 123, "Kick profiles must expose platform and live viewer state.")
+check(kick_profile["display_name"] == "TestKick" and kick_profile["avatar_url"] == "https://example.test/kick.png", "Kick profiles must resolve broadcaster name and avatar.")
+check(kick_profile["game_name"] == "Test category", "Kick profiles must expose the current category.")
+
+
 check(_campaign_game_art_url({"game": "Fortnite", "game_id": "33214"}) == "https://static-cdn.jtvnw.net/ttv-boxart/33214-144x192.jpg", "Flattened campaign data must derive game cover from game_id when backend replaces the nested game object.")
 check(_campaign_game_art_url({"game": {"boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/123-{width}x{height}.jpg", "id": "123"}}) == "https://static-cdn.jtvnw.net/ttv-boxart/123-144x192.jpg", "Nested Twitch game boxArtURL templates must render at 144x192.")
 check(_campaign_game_art_url({"game_box_art_url": {"url": "//static-cdn.jtvnw.net/ttv-boxart/456-{width}x{height}.jpg"}}) == "https://static-cdn.jtvnw.net/ttv-boxart/456-144x192.jpg", "Protocol-relative nested game art URLs must be normalized.")
@@ -110,6 +153,9 @@ check(format_duration(0) == "0 мин", "Zero uptime must be formatted.")
 set_language("en", persist=False)
 check(translate_text("Каналы") == "Channels", "English translations must load from the external locale file.")
 check(translate_text("Добавить канал") == "Add channel", "English button labels must be translated.")
+check(translate_text("Подключить Kick") == "Connect Kick", "Kick account controls must be translated.")
+check(translate_text("• НЕ ПОДКЛЮЧЁН") == "• NOT CONNECTED", "Kick connection states must be translated.")
+check(translate_text("• ОШИБКА API") == "• API ERROR", "Kick API error states must be translated.")
 set_language("ru", persist=False)
 check(translate_text("Каналы") == "Каналы", "Russian translations must load from the external locale file.")
 
@@ -150,7 +196,7 @@ check("QLabel#rewardCurrencyIcon { background:transparent; border:0;" in qt and 
 check("details.setSpacing(2)" in qt and "details.setAlignment(Qt.AlignmentFlag.AlignVCenter)" in qt, "Reward text must be vertically compact and centered.")
 check("QLabel#sidebarAccount { color:#E8E2F2; font-size:14px; font-weight:700;" in qt, "The sidebar username must be larger.")
 check("def _animate_actions(self, visible)" in qt and "self.actions_opacity_animation" in qt, "Channel card actions must fade in and out on hover.")
-check("QDesktopServices.openUrl(QUrl(\"https://www.twitch.tv/\" + value))" in qt and "Открыть на Twitch" in qt, "Channel cards must open their Twitch page in the system browser.")
+check('open_url = "https://kick.com/" + login if self.is_kick else "https://www.twitch.tv/" + login' in qt and 'QDesktopServices.openUrl(QUrl(value))' in qt and 'Открыть на Kick" if self.is_kick else "Открыть на Twitch' in qt, "Channel cards must open the correct Twitch or Kick page in the system browser.")
 check('QLabel("МЕНЮ")' not in qt, "The redundant sidebar menu heading must be removed.")
 check("self.sidebar.setFixedWidth(238)" in qt, "The redesigned sidebar must fit all navigation labels.")
 check("self.farm_status.hide()" in qt and "self.session_label.hide()" in qt, "The duplicate channel-page session status must be hidden.")
@@ -286,11 +332,11 @@ check("self.setMinimumWidth(190)" in qt and "self.setMinimumHeight(185)" in qt a
 check("self.channels_grid.setColumnStretch(c, 1 if c < columns else 0)" in qt and "for c in range(10):" in qt and "setRowMinimumHeight(row, row_height)" in qt and "row_heights.append(row_height)" in qt and "required_height = sum(row_heights)" in qt and "self.channels_wrap.setMinimumHeight(max(required_height, self.channels_grid.sizeHint().height() + 8))" in qt, "The channel grid must reset stretch and calculate each row height from its tallest card.")
 check("self.channels_scroll.viewport().width()" in qt and "viewport_width = self.channels_scroll.viewport().width()" in qt and "QTimer.singleShot(0, self._update_channel_grid_columns)" in qt and "QTimer.singleShot(80, self._update_channel_grid_columns)" in qt and "for c in range(10):" in qt, "The channel grid must recalculate from the actual viewport after show, resize and channel rendering.")
 channel_card_source = qt[qt.index("class ChannelCard(QFrame):"):qt.index("class ActiveSlotCard(QFrame):")]
-check('"channelLoadingBadge"' in channel_card_source and '"СЛОТ " + str(slot) + " · СМОТРИМ"' in channel_card_source and '"В очереди"' in channel_card_source and "top.addWidget(activity_badge" in channel_card_source and "self.actions_panel.hide()" in channel_card_source and "self.loading_timer.setInterval(520)" in channel_card_source, "Channel cards must show the loading badge in the top-right corner, plus combined watch-slot and queue states.")
+check('"channelLoadingBadge"' in channel_card_source and '"СЛОТ " + str(slot) + " · СМОТРИМ"' in channel_card_source and '"В очереди"' in channel_card_source and '"• НЕ ПОДКЛЮЧЁН"' in channel_card_source and "top.addWidget(activity_badge" in channel_card_source and "self.actions_panel.hide()" in channel_card_source and "self.loading_timer.setInterval(520)" in channel_card_source, "Channel cards must show loading, watch, queue and unconnected Kick states.")
 check("self.setFixedHeight(220 if is_live else 200)" in channel_card_source and "row_height = max((220 if bool((profiles.get(login) or {}).get(\"is_live\")) else 200" in qt and "if is_live:" in channel_card_source and "root.addWidget(self.viewers)" in channel_card_source and "self.viewers = None" in channel_card_source and "Qt.AlignmentFlag.AlignTop" in qt, "Offline channel cards must omit the viewer row and be shorter than live cards.")
 check('self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))' in channel_card_source and 'QLabel("✦")' not in channel_card_source, "Channel balance fallback must use a font-independent SVG coin icon.")
 check("def _loading_channel_login(self, state=None):" in qt and 'загружаю канал' in qt and '"monitoring started for "' in qt and 'r"streamer\\s+@?([a-z0-9_]{1,25})\\s+does not exist"' in qt and "state.get(\"online_channels\")" in qt, "Channel loading state and rotation queue must follow existing backend events and online/watch-slot state.")
-check("loading=(login == loading_login)" in qt and "queued=(session_running and login in online_channels and login not in watch" in qt, "Only the channel currently loading is highlighted; online channels outside active watch slots are queued.")
+check("loading=(login == loading_login)" in qt and "queued=(session_running and not login.startswith(\"kick:\") and login in online_channels and login not in watch" in qt, "Only Twitch channels outside active watch slots are queued; Kick streams are monitoring-only.")
 check('campaign.get("game.boxArtURL")' in qt and '.replace("%7Bwidth%7D", "144")' in qt, "Encoded and dotted campaign game box-art URLs must be supported.")
 slot_card_source = qt[qt.index("class ActiveSlotCard(QFrame):"):qt.index("def _log_ui_exception", qt.index("class ActiveSlotCard(QFrame):"))]
 check("class ActiveSlotCard(QFrame):" in qt and "self.select_button" not in slot_card_source and "self.remove_button" not in slot_card_source and 'QPushButton("Выбрать")' not in slot_card_source and 'QPushButton("Снять")' not in slot_card_source, "Active farm slot cards must not contain select or clear buttons.")
