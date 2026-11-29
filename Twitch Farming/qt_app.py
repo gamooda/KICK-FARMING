@@ -49,17 +49,17 @@ UI_SOUND_FILES = {
     "error": "kenney_click2.wav",
 }
 UI_SOUND_DURATIONS = {
-    "tap": 150,
-    "nav": 160,
-    "card": 150,
-    "action": 180,
-    "hover": 130,
-    "toggle_on": 360,
-    "toggle_off": 360,
-    "select": 130,
-    "notification": 130,
-    "success": 180,
-    "error": 150,
+    "tap": 103,
+    "nav": 86,
+    "card": 57,
+    "action": 89,
+    "hover": 62,
+    "toggle_on": 324,
+    "toggle_off": 318,
+    "select": 237,
+    "notification": 62,
+    "success": 89,
+    "error": 57,
 }
 UI_BUTTON_SOUND_MAP = {
     "navButton": "nav",
