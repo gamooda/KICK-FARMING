@@ -49,7 +49,7 @@ jobs:
       - name: Generate soft interface sounds
         run: |
           python "Twitch Farming/generate_ui_sounds.py"
-          python -c "import wave; from pathlib import Path; files=[Path('Twitch Farming/assets/sounds')/name for name in ('click.wav','toggle.wav','notification.wav','success.wav','error.wav')]; assert all(path.is_file() for path in files), 'A generated UI sound is missing'; assert all(wave.open(str(path),'rb').getframerate()==22050 for path in files), 'Unexpected UI sound sample rate'; print('Five soft UI sounds generated and validated.')"
+          python -c "import wave; from pathlib import Path; files=[Path('Twitch Farming/assets/sounds')/name for name in ('click.wav','toggle.wav','notification.wav','success.wav','error.wav')]; assert all(path.is_file() for path in files), 'A generated UI sound is missing'; assert all(wave.open(str(path),'rb').getframerate()==44100 for path in files), 'Unexpected UI sound sample rate'; print('Five soft UI sounds generated and validated.')"
 
       - name: Validate Python and Qt files
         shell: pwsh
