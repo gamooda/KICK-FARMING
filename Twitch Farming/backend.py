@@ -2678,6 +2678,8 @@ class TwitchFarmingApi:
 
     def update_channel_profile(self, login, profile):
         with self.lock:
+            if str(login).startswith("kick:") and not self.kick_authenticated:
+                return
             account_login = (self.authenticated_username or self.username).lower()
             if login == account_login:
                 self.account_profile = {
