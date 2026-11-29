@@ -2821,6 +2821,9 @@ class TwitchFarmingApi:
             if self.update_install_requested:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
             username = self.username
+            twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
+            if self.channels and not twitch_channels:
+                return {"ok": False, "message": "В списке есть только Kick-каналы. Сейчас Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр. Добавь Twitch-канал для запуска фарма."}
             if not username:
                 return {"ok": False, "message": "Укажи логин Twitch."}
             if self.auth_worker is not None and self.auth_worker.is_alive():
@@ -2831,9 +2834,8 @@ class TwitchFarmingApi:
                 start_auth = False
             if self.engine_worker is not None and self.engine_worker.is_alive():
                 return {"ok": False, "message": "Сбор уже запущен."}
-            twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
-            if not twitch_channels:
-                return {"ok": False, "message": "В списке есть только Kick-каналы. Сейчас Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр. Добавь Twitch-канал для запуска фарма."}
+            if not self.channels:
+                return {"ok": False, "message": "Добавь хотя бы один Twitch-канал для фарма."}
             if start_auth:
                 pass
             else:
