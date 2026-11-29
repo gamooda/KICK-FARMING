@@ -1101,11 +1101,13 @@ class ChannelCard(QFrame):
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(4)
-        live_text = translate_text("• НЕ ПОДКЛЮЧЁН") if self.is_kick and profile.get("auth_required") else translate_text("• В ЭФИРЕ" if is_live else "• ОФЛАЙН")
+        live_text = translate_text("• НЕ ПОДКЛЮЧЁН") if self.is_kick and profile.get("auth_required") else translate_text("• ОШИБКА API") if self.is_kick and profile.get("error") else translate_text("• В ЭФИРЕ" if is_live else "• ОФЛАЙН")
         live = QLabel(live_text)
         live.setObjectName("liveBadge" if is_live else "offlineBadge")
         if self.is_kick and profile.get("auth_required"):
             live.setToolTip(translate_text("Подключи аккаунт Kick в настройках, чтобы проверять эфиры."))
+        elif self.is_kick and profile.get("error"):
+            live.setToolTip(str(profile.get("error")))
         live.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         live.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(live, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
