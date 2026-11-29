@@ -1101,8 +1101,11 @@ class ChannelCard(QFrame):
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(4)
-        live = QLabel("• В ЭФИРЕ" if is_live else "• ОФЛАЙН")
+        live_text = "• НЕ ПОДКЛЮЧЁН" if self.is_kick and profile.get("auth_required") else "• В ЭФИРЕ" if is_live else "• ОФЛАЙН"
+        live = QLabel(live_text)
         live.setObjectName("liveBadge" if is_live else "offlineBadge")
+        if self.is_kick and profile.get("auth_required"):
+            live.setToolTip("Подключи аккаунт Kick в настройках, чтобы проверять эфиры.")
         live.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         live.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(live, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -4450,6 +4453,9 @@ class MainWindow(QMainWindow):
                     profile = profiles.get(login)
                     if not isinstance(profile, dict):
                         profile = {}
+                    if login.startswith("kick:") and not state.get("kick_authenticated"):
+                        profile = dict(profile)
+                        profile["auth_required"] = True
                     currency_info = currency.get(login)
                     if not isinstance(currency_info, dict):
                         currency_info = {}
