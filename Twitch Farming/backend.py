@@ -256,28 +256,189 @@ class AuthWorker(threading.Thread):
 
 
 class KickAuthWorker(threading.Thread):
-    def __init__(self, app, credentials, restoring=False):
+    def __init__(self, app, session_token, restoring=False):
         super().__init__(name="KickAuth", daemon=True)
         self.app = app
-        self.credentials = dict(credentials or {})
+        self.session_token = str(session_token or "")
         self.restoring = bool(restoring)
 
     def run(self):
         client = None
         try:
             from kick_api import KickClient
-            client = KickClient(self.credentials.get("client_id"), self.credentials.get("client_secret"), self.credentials)
-            if self.restoring:
-                if not client.refresh_token:
-                    raise RuntimeError("Нет сохранённого refresh token Kick. Подключи аккаунт заново.")
-                client.refresh()
-                client.get_current_user()
-            else:
-                client.authorize()
+            client = KickClient(self.session_token)
+            client.get_current_user()
             self.app.kick_auth_result(client, True, self.restoring, "")
         except BaseException as error:
-            logging.getLogger("twitch_farming.kick").exception("Kick authentication failed")
+            logging.getLogger("twitch_farming.kick").exception("Kick session validation failed")
             self.app.kick_auth_result(client, False, self.restoring, str(error))
+
+
+class KickFarmWorker(threading.Thread):
+    def __init__(self, app, client, channels):
+        super().__init__(name="KickFarmEngine", daemon=True)
+        self.app = app
+        self.client = client
+        self.channels = list(dict.fromkeys(str(item).split(":", 1)[-1].lower() for item in channels))
+        self.stop_event = threading.Event()
+        self.socket = None
+        self.socket_lock = threading.RLock()
+        self.last_points = {}
+
+    def request_stop(self):
+        self.stop_event.set()
+        with self.socket_lock:
+            socket = self.socket
+        if socket is not None:
+            try:
+                socket.close()
+            except Exception:
+                pass
+
+    def _publish(self, slots, points=None, status=""):
+        self.app.kick_farm_update(self, slots, points or {}, status)
+
+    def _refresh_channels(self):
+        candidates = []
+        points = {}
+        for slug in self.channels:
+            if self.stop_event.is_set():
+                break
+            channel_id = "kick:" + slug
+            try:
+                profile = self.client.get_channel_profile(slug)
+                self.app.update_channel_profile(channel_id, profile)
+                if profile.get("is_live"):
+                    try:
+                        balance = self.client.get_points(slug)
+                        points[channel_id] = balance
+                        self.last_points[channel_id] = balance
+                    except Exception as error:
+                        logging.getLogger("twitch_farming.kick").debug("Points refresh failed for %s: %s", slug, error)
+                if profile.get("is_live") and profile.get("points_enabled") and profile.get("channel_id") and profile.get("livestream_id"):
+                    profile["login"] = channel_id
+                    profile["slug"] = slug
+                    profile["points"] = points.get(channel_id, self.last_points.get(channel_id, 0))
+                    candidates.append(profile)
+            except Exception as error:
+                message = str(error)[:180]
+                self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": message})
+                logging.getLogger("twitch_farming.kick").warning("Channel refresh failed for %s: %s", slug, message)
+        selected = candidates[:2]
+        interval = 120
+        if selected:
+            intervals = [max(30, int(item.get("watch_interval") or 120)) for item in selected]
+            interval = min(intervals)
+        self._publish(selected, points, "АКТИВНО: " + ", ".join(item["slug"] for item in selected) if selected else "ОЖИДАНИЕ ЭФИРОВ KICK")
+        return selected, interval
+
+    def _send_watch_events(self, socket, slots):
+        for item in slots:
+            if self.stop_event.is_set():
+                return
+            socket.send(self.client.watch_event(item))
+            time.sleep(0.15)
+
+    def _watch_round(self, slots, interval):
+        import websocket
+
+        socket = self.client.connect_viewer_socket()
+        with self.socket_lock:
+            self.socket = socket
+        socket.settimeout(1)
+        now = time.monotonic()
+        next_event = now + interval
+        next_ping = now + 25
+        next_scan = now + 45
+        session_started = now
+        last_received = now
+        heard_from_server = False
+        active = {item["login"]: item for item in slots}
+        self._send_watch_events(socket, slots)
+        while not self.stop_event.is_set():
+            now = time.monotonic()
+            if now - session_started >= 2400:
+                break
+            if now >= next_event:
+                self._send_watch_events(socket, list(active.values()))
+                next_event = time.monotonic() + interval + 0.5
+            if now >= next_ping:
+                socket.send(json.dumps({"type": "ping"}))
+                next_ping = now + 25
+            try:
+                incoming = socket.recv()
+                if incoming:
+                    heard_from_server = True
+                    last_received = time.monotonic()
+            except websocket.WebSocketTimeoutException:
+                pass
+            except websocket.WebSocketConnectionClosedException:
+                break
+            if heard_from_server and time.monotonic() - last_received > 75:
+                raise RuntimeError("Kick viewer WebSocket не отвечает на ping.")
+            if time.monotonic() >= next_scan:
+                refreshed, new_interval = self._refresh_channels()
+                desired = {item["login"]: item for item in refreshed}
+                removed = set(active) - set(desired)
+                added = set(desired) - set(active)
+                for login in removed:
+                    channel = active[login]
+                    socket.send(self.client.disconnect(channel.get("channel_id")))
+                for login in added:
+                    channel = desired[login]
+                    socket.send(self.client.watch_event(channel))
+                active = desired
+                interval = new_interval
+                next_scan = time.monotonic() + 45
+                next_event = min(next_event, time.monotonic() + interval)
+                if not active:
+                    break
+        for item in list(active.values()):
+            try:
+                socket.send(self.client.disconnect(item.get("channel_id")))
+            except Exception:
+                pass
+        try:
+            socket.close()
+        finally:
+            with self.socket_lock:
+                if self.socket is socket:
+                    self.socket = None
+
+    def run(self):
+        backoff = 3
+        try:
+            while not self.stop_event.is_set():
+                slots, interval = self._refresh_channels()
+                if not slots:
+                    self.stop_event.wait(20)
+                    continue
+                try:
+                    self._watch_round(slots, interval)
+                    backoff = 3
+                except Exception as error:
+                    if self.stop_event.is_set():
+                        break
+                    message = str(error)[:220]
+                    self._publish(slots, {}, "ПЕРЕПОДКЛЮЧЕНИЕ KICK")
+                    self.app.kick_farm_log("Kick WebSocket: " + message)
+                    self.stop_event.wait(backoff)
+                    backoff = min(60, int(backoff * 1.7))
+        except BaseException as error:
+            logging.getLogger("twitch_farming.kick").exception("Kick farm worker failed")
+            self.app.kick_farm_log("Ошибка Kick-фарма: " + str(error)[:220])
+        finally:
+            with self.socket_lock:
+                socket = self.socket
+                self.socket = None
+            if socket is not None:
+                try:
+                    socket.close()
+                except Exception:
+                    pass
+            self.app.kick_farm_finished(self)
+
+
 
 
 class EngineWorker(threading.Thread):
