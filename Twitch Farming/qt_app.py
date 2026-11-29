@@ -3391,6 +3391,38 @@ class MainWindow(QMainWindow):
         open_folder.clicked.connect(lambda: self._call("open_app_folder", message="Папка данных открыта."))
         account_actions.addWidget(open_folder)
         account.layout().addLayout(account_actions)
+        kick_heading = QLabel("АККАУНТ KICK")
+        kick_heading.setObjectName("sectionEyebrow")
+        account.layout().addWidget(kick_heading)
+        self.kick_account_status = QLabel("KICK НЕ ПОДКЛЮЧЁН")
+        self.kick_account_status.setObjectName("statusHint")
+        account.layout().addWidget(self.kick_account_status)
+        self.kick_account_error = QLabel("")
+        self.kick_account_error.setObjectName("mutedText")
+        self.kick_account_error.setWordWrap(True)
+        account.layout().addWidget(self.kick_account_error)
+        self.kick_client_id_input = QtLineEdit()
+        self.kick_client_id_input.setPlaceholderText("Kick Client ID")
+        account.layout().addWidget(self.kick_client_id_input)
+        self.kick_client_secret_input = QtLineEdit()
+        self.kick_client_secret_input.setPlaceholderText("Kick Client Secret — зашифрованное локальное хранение")
+        self.kick_client_secret_input.setEchoMode(QtLineEdit.EchoMode.Password)
+        account.layout().addWidget(self.kick_client_secret_input)
+        kick_redirect = QLabel("Redirect URL: http://localhost:8765/callback")
+        kick_redirect.setObjectName("smallMuted")
+        kick_redirect.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        account.layout().addWidget(kick_redirect)
+        kick_actions = QHBoxLayout()
+        self.kick_login_button = QPushButton("Подключить Kick")
+        self.kick_login_button.setObjectName("primaryButton")
+        self.kick_login_button.clicked.connect(self._login_kick)
+        kick_actions.addWidget(self.kick_login_button)
+        self.kick_logout_button = QPushButton("Отключить")
+        self.kick_logout_button.setObjectName("secondaryButton")
+        self.kick_logout_button.clicked.connect(self._logout_kick)
+        kick_actions.addWidget(self.kick_logout_button)
+        account.layout().addLayout(kick_actions)
+        self._kick_client_id_loaded = False
         grid.addWidget(account, 0, 0)
         updater = self._setting_panel("ОБНОВЛЕНИЕ", "Проверка GitHub Releases и установка новой версии.")
         self.update_version = QLabel("Текущая версия: v" + APP_VERSION)
@@ -3967,6 +3999,14 @@ class MainWindow(QMainWindow):
         try:
             self.title_bar.set_status(status, color)
             self.farm_status.setText(status)
+            if hasattr(self, "kick_account_status"):
+                self.kick_account_status.setText(str(state.get("kick_status") or "KICK НЕ ПОДКЛЮЧЁН"))
+                self.kick_account_error.setText(str(state.get("kick_error") or ""))
+                self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")))
+                self.kick_logout_button.setEnabled(bool(state.get("kick_authenticated")))
+                if not self._kick_client_id_loaded:
+                    self.kick_client_id_input.setText(str(state.get("kick_client_id") or ""))
+                    self._kick_client_id_loaded = True
             self.farm_status.setStyleSheet("color:" + color + ";")
             running = bool(state.get("session_running"))
             self.farm_button.setText("Остановить фарм" if running else "Запустить фарм")
@@ -4556,6 +4596,21 @@ class MainWindow(QMainWindow):
             "custom_presets": dict(state.get("custom_presets") or {}),
             "selected_preset": str(state.get("selected_preset") or "Оптимальный")
         }
+
+    def _login_kick(self):
+        client_id = self.kick_client_id_input.text().strip()
+        client_secret = self.kick_client_secret_input.text().strip()
+        self.kick_login_button.setEnabled(False)
+        def completed(result, error):
+            self.kick_login_button.setEnabled(True)
+            if error or not isinstance(result, dict) or not result.get("ok"):
+                self._notify(str(error or (result or {}).get("message") or "Не удалось подключить Kick."))
+            else:
+                self._notify(str(result.get("message") or "Подключение Kick запущено."))
+        self._run_task("kick-login", self.api.login_kick, (client_id, client_secret), completed)
+
+    def _logout_kick(self):
+        self._run_task("kick-logout", self.api.logout_kick, (), lambda result, error: self._notify(str(error or (result or {}).get("message") or "Kick отключён.")))
 
     def _login(self):
         if self.latest_state.get("session_running"):
