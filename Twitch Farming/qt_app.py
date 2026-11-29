@@ -1134,7 +1134,7 @@ class ChannelCard(QFrame):
         move.setFixedSize(21, 21)
         move.setEnabled(True)
         move.setToolTip("Переместить: выбери вторую карточку")
-        move.clicked.connect(lambda checked=False, value=login: move_callback(value))
+        move.clicked.connect(lambda checked=False, value=self.login: move_callback(value))
         action_layout.addWidget(move)
 
         edit = QPushButton()
@@ -1143,7 +1143,7 @@ class ChannelCard(QFrame):
         edit.setFixedSize(21, 21)
         edit.setEnabled(True)
         edit.setToolTip("Редактировать канал")
-        edit.clicked.connect(lambda checked=False, value=login: edit_callback(value))
+        edit.clicked.connect(lambda checked=False, value=self.login: edit_callback(value))
         action_layout.addWidget(edit)
 
         remove = QPushButton()
@@ -1152,7 +1152,7 @@ class ChannelCard(QFrame):
         remove.setFixedSize(21, 21)
         remove.setEnabled(True)
         remove.setToolTip("Удалить канал")
-        remove.clicked.connect(lambda checked=False, value=login: remove_callback(value))
+        remove.clicked.connect(lambda checked=False, value=self.login: remove_callback(value))
         action_layout.addWidget(remove)
 
         self.actions_opacity = QGraphicsOpacityEffect(self.actions_panel)
@@ -4561,11 +4561,14 @@ class MainWindow(QMainWindow):
     def _edit_channel(self, login):
         if self._channel_mutation_blocked("редактировать"):
             return
+        is_kick = str(login).startswith("kick:")
+        slug = str(login).split(":", 1)[1] if is_kick else str(login)
+        initial_value = "https://kick.com/" + slug if is_kick else slug
         self._show_dialog(
             "Редактировать канал",
-            translate_text("Укажи новый логин или ссылку Twitch/Kick для @{login}:").format(login=login),
+            translate_text("Укажи новый логин или ссылку Twitch/Kick для @{login}:").format(login=slug),
             input_mode="single",
-            initial_value=login,
+            initial_value=initial_value,
             callback=lambda accepted, value: self._call("save_channel_editor", "edit", login, value, [], message="Канал сохранён.") if accepted and value.strip() else None
         )
 
