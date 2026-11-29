@@ -183,7 +183,7 @@ check("QLabel#rewardCurrencyIcon { background:transparent; border:0;" in qt and 
 check("details.setSpacing(2)" in qt and "details.setAlignment(Qt.AlignmentFlag.AlignVCenter)" in qt, "Reward text must be vertically compact and centered.")
 check("QLabel#sidebarAccount { color:#E8E2F2; font-size:14px; font-weight:700;" in qt, "The sidebar username must be larger.")
 check("def _animate_actions(self, visible)" in qt and "self.actions_opacity_animation" in qt, "Channel card actions must fade in and out on hover.")
-check("QDesktopServices.openUrl(QUrl(\"https://www.twitch.tv/\" + value))" in qt and "Открыть на Twitch" in qt, "Channel cards must open their Twitch page in the system browser.")
+check('open_url = "https://kick.com/" + login if self.is_kick else "https://www.twitch.tv/" + login' in qt and 'QDesktopServices.openUrl(QUrl(value))' in qt and 'Открыть на Kick" if self.is_kick else "Открыть на Twitch' in qt, "Channel cards must open the correct Twitch or Kick page in the system browser.")
 check('QLabel("МЕНЮ")' not in qt, "The redundant sidebar menu heading must be removed.")
 check("self.sidebar.setFixedWidth(238)" in qt, "The redesigned sidebar must fit all navigation labels.")
 check("self.farm_status.hide()" in qt and "self.session_label.hide()" in qt, "The duplicate channel-page session status must be hidden.")
