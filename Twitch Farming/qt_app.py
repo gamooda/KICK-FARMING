@@ -25,7 +25,6 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox a
 
 from backend import APP_DIR, APP_VERSION, DEFAULT_APP_SETTINGS, DEFAULT_BET_SETTINGS, DEFAULT_OPTIONS, FILTER_KEYS, ICON_FILE, OPTION_NAMES, STRATEGIES, TwitchFarmingApi
 from i18n import get_language, set_language, translate_text
-from generate_ui_sounds import generate_sounds as generate_ui_sounds
 
 
 APP_TITLE = "Twitch Farming"
@@ -37,28 +36,30 @@ UI_ICON_CELLS = {"logo": 0, "channels": 1, "drops": 2, "bonuses": 3, "rewards": 
 APP_ICON_FILE = RESOURCE_ROOT / "assets" / "app.ico"
 UI_PREFERENCES_FILE = APP_DIR / "ui_preferences.json"
 UI_SOUND_FILES = {
-    "tap": "tap.wav",
-    "nav": "nav.wav",
-    "card": "card.wav",
-    "action": "action.wav",
-    "toggle_on": "toggle_on.wav",
-    "toggle_off": "toggle_off.wav",
-    "select": "select.wav",
-    "notification": "notification.wav",
-    "success": "success.wav",
-    "error": "error.wav",
+    "tap": "kenney_click1.wav",
+    "nav": "kenney_mouserelease1.wav",
+    "card": "kenney_click2.wav",
+    "action": "kenney_click3.wav",
+    "hover": "kenney_rollover2.wav",
+    "toggle_on": "kenney_switch1.wav",
+    "toggle_off": "kenney_switch2.wav",
+    "select": "kenney_rollover1.wav",
+    "notification": "kenney_rollover2.wav",
+    "success": "kenney_click3.wav",
+    "error": "kenney_click2.wav",
 }
 UI_SOUND_DURATIONS = {
-    "tap": 160,
-    "nav": 290,
-    "card": 210,
-    "action": 450,
-    "toggle_on": 245,
-    "toggle_off": 250,
-    "select": 245,
-    "notification": 780,
-    "success": 620,
-    "error": 440,
+    "tap": 150,
+    "nav": 160,
+    "card": 150,
+    "action": 180,
+    "hover": 130,
+    "toggle_on": 360,
+    "toggle_off": 360,
+    "select": 130,
+    "notification": 130,
+    "success": 180,
+    "error": 150,
 }
 UI_BUTTON_SOUND_MAP = {
     "navButton": "nav",
@@ -124,6 +125,18 @@ class UISoundPlayer:
 def _play_ui_sound(name):
     if _UI_SOUND_PLAYER is not None:
         _UI_SOUND_PLAYER.play(name)
+
+
+_UI_HOVER_SOUND_AT = 0.0
+
+
+def _play_hover_ui_sound():
+    global _UI_HOVER_SOUND_AT
+    now = time.monotonic()
+    if now - _UI_HOVER_SOUND_AT < 0.18:
+        return
+    _UI_HOVER_SOUND_AT = now
+    _play_ui_sound("hover")
 
 
 class QLabel(QtLabel):
@@ -586,6 +599,7 @@ class QPushButton(QtPushButton):
 
     def enterEvent(self, event):
         self._svg_icon_hovered = True
+        _play_hover_ui_sound()
         super().enterEvent(event)
         self._refreshSvgIcon()
 
@@ -1073,7 +1087,7 @@ class ChannelCard(QFrame):
         self.loading_timer = None
         self.setMinimumWidth(190)
         self.setMinimumHeight(185)
-        self.setFixedHeight(232 if is_live else 212)
+        self.setFixedHeight(220 if is_live else 194)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
@@ -1153,8 +1167,9 @@ class ChannelCard(QFrame):
         badges.setContentsMargins(0, 0, 0, 0)
         badges.setSpacing(4)
         if slot:
-            slot_badge = QLabel("СЛОТ " + str(slot))
+            slot_badge = QLabel("СЛОТ " + str(slot) + " · СМОТРИМ")
             slot_badge.setObjectName("channelSlotBadge")
+            slot_badge.setToolTip("Активный слот просмотра: " + str(slot))
             badges.addWidget(slot_badge)
         if temporary:
             temporary_badge = QLabel("DROPS")
@@ -1162,9 +1177,7 @@ class ChannelCard(QFrame):
             badges.addWidget(temporary_badge)
         badges.addStretch(1)
         if not loading and slot:
-            activity_badge = QLabel("СМОТРИМ")
-            activity_badge.setObjectName("watchBadge")
-            activity_badge.setToolTip("Активный слот просмотра: " + str(slot))
+            activity_badge = None
         elif not loading and queued:
             activity_badge = QLabel("В очереди")
             activity_badge.setObjectName("channelQueueBadge")
@@ -1271,6 +1284,7 @@ class ChannelCard(QFrame):
 
     def enterEvent(self, event):
         self._animate_actions(True)
+        _play_hover_ui_sound()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
@@ -4420,7 +4434,7 @@ class MainWindow(QMainWindow):
             row_spacing = max(0, self.channels_grid.verticalSpacing())
             for row in range(rows_count):
                 row_logins = visible[row * columns:(row + 1) * columns]
-                row_height = max((232 if bool((profiles.get(login) or {}).get("is_live")) else 212 for login in row_logins), default=212)
+                row_height = max((220 if bool((profiles.get(login) or {}).get("is_live")) else 194 for login in row_logins), default=194)
                 self.channels_grid.setRowMinimumHeight(row, row_height)
                 row_heights.append(row_height)
             self._channel_row_count = rows_count
@@ -5217,8 +5231,6 @@ class MainWindow(QMainWindow):
 def main():
     if not acquire_single_instance():
         return
-    if not getattr(sys, "frozen", False):
-        generate_ui_sounds(Path(__file__).resolve().parent / "assets" / "sounds")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_TITLE)
