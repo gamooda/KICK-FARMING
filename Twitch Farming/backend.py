@@ -1419,9 +1419,11 @@ class TwitchFarmingApi:
     def login_kick(self, client_id, client_secret):
         client_id = str(client_id or "").strip()
         client_secret = str(client_secret or "").strip()
-        if not client_id or not client_secret:
-            return {"ok": False, "message": "Укажи Client ID и Client Secret приложения Kick."}
         with self.lock:
+            if not client_secret and client_id == str(self.kick_credentials.get("client_id") or ""):
+                client_secret = str(self.kick_credentials.get("client_secret") or "")
+            if not client_id or not client_secret:
+                return {"ok": False, "message": "Укажи Client ID и Client Secret приложения Kick."}
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return {"ok": False, "message": "Уже выполняется подключение Kick."}
             credentials = {"client_id": client_id, "client_secret": client_secret}
@@ -1606,9 +1608,9 @@ class TwitchFarmingApi:
 
     def normalize_channel(self, value):
         value = str(value or "").strip()
-        kick = bool(re.match(r"^(?:kick:|https?://(?:www\\.)?kick\\.com/)", value, flags=re.IGNORECASE))
+        kick = bool(re.match(r"^(?:kick:|https?://(?:www\.)?kick\.com/)", value, flags=re.IGNORECASE))
         value = re.sub(r"^(?:kick:|https?://(?:www\\.)?kick\\.com/)", "", value, flags=re.IGNORECASE)
-        value = re.sub(r"^(?:https?://)?(?:www\\.)?twitch\\.tv/", "", value, flags=re.IGNORECASE)
+        value = re.sub(r"^(?:https?://)?(?:www\.)?twitch\.tv/", "", value, flags=re.IGNORECASE)
         value = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
         value = value.lstrip("@").strip().lower()
         if not re.fullmatch(r"[a-z0-9_]{1,25}", value):
@@ -3429,6 +3431,7 @@ class TwitchFarmingApi:
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
                 "kick_client_id": str(self.kick_credentials.get("client_id") or ""),
+                "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
                 "auth_code": self.auth_code,
                 "auth_error": self.auth_error,
                 "auth_worker_state": self.auth_worker_state,
