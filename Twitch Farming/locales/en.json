@@ -404,6 +404,7 @@
     "ВОССТАНОВЛЕНИЕ KICK…": "RESTORING KICK SESSION…",
     "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK…": "WAITING FOR KICK AUTHORIZATION…",
     "ОШИБКА ПОДКЛЮЧЕНИЯ KICK": "KICK CONNECTION ERROR",
-    "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ": "SECURE STORAGE ERROR"
+    "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ": "SECURE STORAGE ERROR",
+    "• ОШИБКА API": "• API ERROR"
   }
 }
