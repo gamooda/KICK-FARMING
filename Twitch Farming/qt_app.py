@@ -4010,7 +4010,7 @@ class MainWindow(QMainWindow):
                 self.kick_account_error.setText(str(state.get("kick_error") or ""))
                 kick_authenticated = bool(state.get("kick_authenticated"))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
-                self.kick_logout_button.setEnabled(kick_authenticated)
+                self.kick_logout_button.setEnabled(kick_authenticated or bool(state.get("kick_token_saved")))
                 if kick_authenticated and self.kick_session_token_input.text():
                     self.kick_session_token_input.clear()
             self.farm_status.setStyleSheet("color:" + color + ";")
