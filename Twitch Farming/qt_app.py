@@ -1088,7 +1088,7 @@ class ChannelCard(QFrame):
         self.loading_timer = None
         self.setMinimumWidth(190)
         self.setMinimumHeight(185)
-        self.setFixedHeight(220 if is_live else 194)
+        self.setFixedHeight(220 if is_live else 200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMouseTracking(True)
@@ -4435,7 +4435,7 @@ class MainWindow(QMainWindow):
             row_spacing = max(0, self.channels_grid.verticalSpacing())
             for row in range(rows_count):
                 row_logins = visible[row * columns:(row + 1) * columns]
-                row_height = max((220 if bool((profiles.get(login) or {}).get("is_live")) else 194 for login in row_logins), default=194)
+                row_height = max((220 if bool((profiles.get(login) or {}).get("is_live")) else 200 for login in row_logins), default=200)
                 self.channels_grid.setRowMinimumHeight(row, row_height)
                 row_heights.append(row_height)
             self._channel_row_count = rows_count
