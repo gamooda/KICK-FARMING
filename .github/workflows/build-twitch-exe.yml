@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - feature/kick-platform-support
+      - feature/kick-session-token-farming
     paths:
       - "Twitch Farming/**"
       - ".github/workflows/build-twitch-exe.yml"

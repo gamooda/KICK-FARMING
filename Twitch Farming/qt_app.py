@@ -1223,33 +1223,27 @@ class ChannelCard(QFrame):
         self.login_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.login_label)
 
-        if self.is_kick:
-            platform_info = QLabel(str(profile.get("game_name") or translate_text("Канал Kick")))
-            platform_info.setObjectName("channelCurrencyName")
-            platform_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            root.addWidget(platform_info)
-        else:
-            balance_row = QHBoxLayout()
-            balance_row.setContentsMargins(0, 0, 0, 0)
-            balance_row.setSpacing(4)
-            balance_row.addStretch(1)
-            self.currency_icon = QLabel()
-            self.currency_icon.setFixedSize(18, 18)
-            self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.currency_icon.setObjectName("channelCurrencyIcon")
-            self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
-            balance_row.addWidget(self.currency_icon)
-            points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
-            points.setObjectName("channelBalance")
-            balance_row.addWidget(points)
-            currency_name = QLabel(str(currency.get("name") or "Channel Points"))
-            currency_name.setObjectName("channelCurrencyName")
-            currency_name.setMaximumWidth(66)
-            currency_name.setMinimumWidth(0)
-            currency_name.setWordWrap(False)
-            balance_row.addWidget(currency_name)
-            balance_row.addStretch(1)
-            root.addLayout(balance_row)
+        balance_row = QHBoxLayout()
+        balance_row.setContentsMargins(0, 0, 0, 0)
+        balance_row.setSpacing(4)
+        balance_row.addStretch(1)
+        self.currency_icon = QLabel()
+        self.currency_icon.setFixedSize(18, 18)
+        self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.currency_icon.setObjectName("channelCurrencyIcon")
+        self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
+        balance_row.addWidget(self.currency_icon)
+        points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
+        points.setObjectName("channelBalance")
+        balance_row.addWidget(points)
+        currency_name = QLabel(str(currency.get("name") or "Channel Points"))
+        currency_name.setObjectName("channelCurrencyName")
+        currency_name.setMaximumWidth(66)
+        currency_name.setMinimumWidth(0)
+        currency_name.setWordWrap(False)
+        balance_row.addWidget(currency_name)
+        balance_row.addStretch(1)
+        root.addLayout(balance_row)
 
         if is_live:
             viewers = int(profile.get("viewer_count") or 0)
@@ -3090,7 +3084,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Каналы")
         title.setObjectName("pageTitle")
         header.addWidget(title)
-        subtitle = QLabel(translate_text("Twitch: фарм и два активных слота просмотра. Kick: мониторинг эфиров в общем списке."))
+        subtitle = QLabel(translate_text("Twitch: официальный фарм. Kick: отдельный экспериментальный фарм через веб-плеер."))
         subtitle.setObjectName("pageSubtitle")
         subtitle.setWordWrap(True)
         header.addWidget(subtitle)
@@ -3407,17 +3401,18 @@ class MainWindow(QMainWindow):
         self.kick_account_error.setObjectName("mutedText")
         self.kick_account_error.setWordWrap(True)
         account.layout().addWidget(self.kick_account_error)
-        self.kick_client_id_input = QtLineEdit()
-        self.kick_client_id_input.setPlaceholderText(translate_text("Kick Client ID"))
-        account.layout().addWidget(self.kick_client_id_input)
-        self.kick_client_secret_input = QtLineEdit()
-        self.kick_client_secret_input.setPlaceholderText(translate_text("Kick Client Secret — зашифрованное локальное хранение"))
-        self.kick_client_secret_input.setEchoMode(QtLineEdit.EchoMode.Password)
-        account.layout().addWidget(self.kick_client_secret_input)
-        kick_redirect = QLabel(translate_text("Redirect URL") + ": http://localhost:8765/callback")
-        kick_redirect.setObjectName("smallMuted")
-        kick_redirect.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        account.layout().addWidget(kick_redirect)
+        self.kick_session_token_input = QtLineEdit()
+        self.kick_session_token_input.setPlaceholderText(translate_text("Kick session_token cookie"))
+        self.kick_session_token_input.setEchoMode(QtLineEdit.EchoMode.Password)
+        account.layout().addWidget(self.kick_session_token_input)
+        kick_token_help = QLabel(translate_text("Получение токена: войди на kick.com → F12 → Application → Cookies → https://kick.com → session_token. Скопируй значение cookie целиком."))
+        kick_token_help.setObjectName("smallMuted")
+        kick_token_help.setWordWrap(True)
+        account.layout().addWidget(kick_token_help)
+        kick_warning = QLabel(translate_text("Kick-фарм использует внутренний WebSocket веб-плеера, а не официальный API. Это экспериментальная функция: Kick может изменить её или ограничить аккаунт."))
+        kick_warning.setObjectName("mutedText")
+        kick_warning.setWordWrap(True)
+        account.layout().addWidget(kick_warning)
         kick_actions = QHBoxLayout()
         self.kick_login_button = QPushButton(translate_text("Подключить Kick"))
         self.kick_login_button.setObjectName("primaryButton")
@@ -3428,7 +3423,6 @@ class MainWindow(QMainWindow):
         self.kick_logout_button.clicked.connect(self._logout_kick)
         kick_actions.addWidget(self.kick_logout_button)
         account.layout().addLayout(kick_actions)
-        self._kick_client_id_loaded = False
         grid.addWidget(account, 0, 0)
         updater = self._setting_panel("ОБНОВЛЕНИЕ", "Проверка GitHub Releases и установка новой версии.")
         self.update_version = QLabel("Текущая версия: v" + APP_VERSION)
@@ -3495,12 +3489,13 @@ class MainWindow(QMainWindow):
         self.app_setting_checks = {}
         app_labels = {
             "minimize_to_tray": "Сворачивать в трей",
-            "auto_start_farm": "Запускать фарм автоматически"
+            "auto_start_farm": "Запускать фарм автоматически",
+            "kick_experimental_farm": "Экспериментальный фарм Kick (до 2 эфиров)"
         }
         app_grid = QGridLayout()
         app_grid.setHorizontalSpacing(10)
         for index, (key, default) in enumerate(DEFAULT_APP_SETTINGS.items()):
-            check = SwitchCheckBox(app_labels.get(key, key))
+            check = SwitchCheckBox(translate_text(app_labels.get(key, key)))
             self.app_setting_checks[key] = check
             check.toggled.connect(lambda value, target=check: target.setProperty("dirty", True))
             app_grid.addWidget(check, index // 2, index % 2)
@@ -4015,21 +4010,19 @@ class MainWindow(QMainWindow):
                 self.kick_account_error.setText(str(state.get("kick_error") or ""))
                 kick_authenticated = bool(state.get("kick_authenticated"))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
-                self.kick_logout_button.setEnabled(kick_authenticated)
-                if kick_authenticated and self.kick_client_secret_input.text():
-                    self.kick_client_secret_input.clear()
-                saved_kick_client_id = str(state.get("kick_client_id") or "")
-                if saved_kick_client_id and not self._kick_client_id_loaded:
-                    self.kick_client_id_input.setText(saved_kick_client_id)
-                    self._kick_client_id_loaded = True
+                self.kick_logout_button.setEnabled(kick_authenticated or bool(state.get("kick_token_saved")))
+                if kick_authenticated and self.kick_session_token_input.text():
+                    self.kick_session_token_input.clear()
             self.farm_status.setStyleSheet("color:" + color + ";")
             running = bool(state.get("session_running"))
             self.farm_button.setText("Остановить фарм" if running else "Запустить фарм")
             self.farm_button.setSvgIcon("stop" if running else "play", 15)
             channels = state.get("channels") or []
             has_twitch_channels = any(not str(item).startswith("kick:") for item in channels)
-            self.farm_button.setEnabled(running or has_twitch_channels)
-            self.farm_button.setToolTip("" if running or has_twitch_channels else translate_text("Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр."))
+            app_settings = state.get("app_settings") if isinstance(state.get("app_settings"), dict) else {}
+            can_farm_kick = bool(state.get("kick_authenticated") and app_settings.get("kick_experimental_farm") and any(str(item).startswith("kick:") for item in channels))
+            self.farm_button.setEnabled(running or has_twitch_channels or can_farm_kick)
+            self.farm_button.setToolTip("" if running or has_twitch_channels or can_farm_kick else translate_text("Для Kick включи экспериментальный фарм и подключи аккаунт в настройках."))
             self.add_channel_button.setEnabled(not running)
             self.add_channel_button.setToolTip("Остановите фарм, чтобы изменить список каналов." if running else "")
             self.username_input.setEnabled(not running)
@@ -4232,9 +4225,11 @@ class MainWindow(QMainWindow):
         elif self._rotation_mode == "all":
             text = "Все онлайн-каналы в слотах"
         elif self._rotation_mode == "pinned":
-            text = "Слоты закреплены за Drops"
+            text = translate_text("Слоты закреплены за Drops")
+        elif self._rotation_mode == "kick":
+            text = translate_text("Экспериментальный фарм Kick") + " · " + str(self.latest_state.get("kick_farm_status") or translate_text("Ожидание эфиров"))
         else:
-            text = "Ожидание онлайна"
+            text = translate_text("Ожидание онлайна")
         if self.active_rotation_label.text() != text:
             self.active_rotation_label.setText(text)
 
@@ -4269,6 +4264,8 @@ class MainWindow(QMainWindow):
             self._rotation_mode = "all"
         elif int(rotation.get("online_count") or 0) > 0:
             self._rotation_mode = "pinned"
+        elif state.get("kick_farm_running"):
+            self._rotation_mode = "kick"
         else:
             self._rotation_mode = "waiting"
         self._update_rotation_timer()
@@ -4435,6 +4432,11 @@ class MainWindow(QMainWindow):
             if focus_login:
                 temporary.add(focus_login)
             watch = self._watch_slot_map()
+            kick_watch = state.get("kick_watch_slots") or []
+            for slot_number, item in enumerate(kick_watch[:2], 1):
+                kick_login = str(item.get("login") or "").strip().lower() if isinstance(item, dict) else ""
+                if kick_login:
+                    watch[kick_login] = slot_number
             online_channels = {
                 str(item).strip().lower()
                 for item in (state.get("online_channels") or [])
@@ -4623,16 +4625,16 @@ class MainWindow(QMainWindow):
         }
 
     def _login_kick(self):
-        client_id = self.kick_client_id_input.text().strip()
-        client_secret = self.kick_client_secret_input.text().strip()
+        session_token = self.kick_session_token_input.text().strip()
         self.kick_login_button.setEnabled(False)
         def completed(result, error):
             self.kick_login_button.setEnabled(True)
             if error or not isinstance(result, dict) or not result.get("ok"):
                 self._notify(str(error or (result or {}).get("message") or "Не удалось подключить Kick."))
             else:
-                self._notify(str(result.get("message") or "Подключение Kick запущено."))
-        self._run_task("kick-login", self.api.login_kick, (client_id, client_secret), completed)
+                self.kick_session_token_input.clear()
+                self._notify(str(result.get("message") or "Проверка сессии Kick запущена."))
+        self._run_task("kick-login", self.api.login_kick, (session_token,), completed)
 
     def _logout_kick(self):
         self._run_task("kick-logout", self.api.logout_kick, (), lambda result, error: self._notify(str(error or (result or {}).get("message") or "Kick отключён.")))

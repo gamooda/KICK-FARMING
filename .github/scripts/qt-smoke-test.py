@@ -17,15 +17,21 @@ def check(condition, message):
 
 
 from backend import TwitchFarmingApi
-from kick_api import KICK_REDIRECT_URI, KICK_SCOPES, KickClient
+from kick_api import KickApiError, KickClient
 
 
 backend_source = (APP / "backend.py").read_text(encoding="utf-8")
+qt_source = (APP / "qt_app.py").read_text(encoding="utf-8")
 profile_finish_source = backend_source[backend_source.index("def profile_worker_finished"):backend_source.index("def preview_channels", backend_source.index("def profile_worker_finished"))]
 check("ChannelProfileWorker(self, twitch_client, batch, kick_client)" in profile_finish_source, "Queued profile refreshes must preserve both Twitch and Kick clients.")
 check('if str(login).startswith("kick:") and not self.kick_authenticated:' in backend_source, "Late Kick profile responses must be ignored after Kick logout.")
-check("self.app.persist_kick_session(self.kick_client)" in backend_source and "def persist_kick_session(self, client):" in backend_source, "Rotated Kick OAuth tokens must be saved securely after API refresh.")
+check('self._save_kick_credentials(credentials)' in backend_source and '"session_token": session_token' in backend_source, "Kick session tokens must be stored through the protected local storage.")
 check('twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]' in backend_source and "EngineWorker(self, username, twitch_channels" in backend_source, "Kick channels must never be passed into the Twitch farming engine.")
+check("class KickFarmWorker(threading.Thread)" in backend_source and "self.client.watch_event(item)" in backend_source and "self.client.handshake(item.get(\"channel_id\"))" in backend_source, "Kick farm must use its own viewer WebSocket worker and channel handshake.")
+check("self.app.kick_session_invalid(self, message)" in backend_source and "kick_experimental_farm" in backend_source, "Kick farming must be opt-in and stop on expired session tokens.")
+check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
+check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
+check("kick_session_token_input" in qt_source and "kick_experimental_farm" in qt_source, "Kick settings must provide session token login and a separate experimental farm switch.")
 
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
@@ -33,30 +39,46 @@ check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:som
 check(channel_api.normalize_channel("kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs without a scheme must be accepted.")
 check(channel_api.normalize_channel("kick:SomeChannel") == "kick:somechannel", "Explicit Kick channel IDs must normalize consistently.")
 check(channel_api.normalize_channel("https://www.twitch.tv/SomeChannel") == "somechannel", "Existing Twitch channel URLs must remain unchanged.")
-check(KICK_REDIRECT_URI == "http://localhost:8765/callback", "Kick OAuth must use the documented local callback configured in app settings.")
-check(KICK_SCOPES == "user:read", "Kick OAuth must request only the user profile scope; public channel data uses an app token.")
 
 
 class FakeKickClient(KickClient):
-    def request(self, method, path, params=None, use_app_token=False):
-        check(use_app_token, "Public Kick channel and user lookups must use an app access token.")
-        if path == "/public/v1/channels":
-            return [{
-                "slug": "testkick",
-                "broadcaster_user_id": "42",
-                "stream_title": "Kick test stream",
-                "stream": {"is_live": True, "viewer_count": 123},
-                "category": {"name": "Test category"},
-            }]
-        if path == "/public/v1/users":
-            return [{"user_id": "42", "name": "TestKick", "profile_picture": "https://example.test/kick.png"}]
-        raise AssertionError("Unexpected Kick API endpoint: " + path)
+    def request(self, method, url, params=None, payload=None, extra_headers=None, timeout=20):
+        if url.endswith("/api/v1/user"):
+            return {"id": 42, "username": "TestKick"}
+        if url.endswith("/api/v2/channels/testkick/info"):
+            return {
+                "id": 700,
+                "livestream": {
+                    "id": 800,
+                    "is_live": True,
+                    "vod_id": "vod-900",
+                    "viewer_count": 123,
+                    "categories": [{"id": 12, "name": "Test category"}],
+                },
+            }
+        if url.endswith("/api/v2/channels/testkick/channel-points/channel-settings"):
+            return {"data": {"channel_points_enabled": True, "web_watch_event_interval_seconds": 120}}
+        if url.endswith("/api/v2/channels/testkick/points"):
+            return {"data": {"points": 4567}}
+        if url.endswith("/viewer/v1/token"):
+            check(extra_headers and extra_headers.get("X-CLIENT-TOKEN"), "Kick viewer token requests must include the public web client token.")
+            return {"data": {"token": "viewer-test-token"}}
+        raise AssertionError("Unexpected Kick API endpoint: " + url)
 
 
-kick_profile = FakeKickClient("client-id", "client-secret").get_channel_profile("testkick")
+kick_client = FakeKickClient("test-session-token-" + "x" * 24)
+kick_user = kick_client.get_current_user()
+kick_profile = kick_client.get_channel_profile("testkick")
+check(kick_user["id"] == 42 and kick_client.username == "TestKick", "Kick session token must authenticate the current user.")
 check(kick_profile["platform"] == "kick" and kick_profile["is_live"] and kick_profile["viewer_count"] == 123, "Kick profiles must expose platform and live viewer state.")
-check(kick_profile["display_name"] == "TestKick" and kick_profile["avatar_url"] == "https://example.test/kick.png", "Kick profiles must resolve broadcaster name and avatar.")
-check(kick_profile["game_name"] == "Test category", "Kick profiles must expose the current category.")
+check(kick_profile["channel_id"] == "700" and kick_profile["livestream_id"] == "800" and kick_profile["vod_id"] == "vod-900", "Kick profiles must expose watcher identifiers.")
+check(kick_profile["points_enabled"] and kick_profile["watch_interval"] == 120, "Kick channel points settings must be read from the channel settings endpoint.")
+check(kick_client.get_points("testkick") == 4567, "Kick channel points balance must be read from the account endpoint.")
+check(kick_client.get_viewer_socket_token() == "viewer-test-token", "Kick viewer WebSocket token must be retrieved.")
+watch_payload = json.loads(kick_client.watch_event(kick_profile | {"channel_id": "700", "livestream_id": "800"}))
+check(watch_payload["data"]["message"]["name"] == "tracking.user.watch.livestream" and watch_payload["data"]["message"]["channel_id"] == 700, "Kick viewer socket must send the web player's watch event.")
+handshake_payload = json.loads(kick_client.handshake("700"))
+check(handshake_payload["type"] == "channel_handshake" and handshake_payload["data"]["message"]["channelId"] == "700", "Kick viewer socket must send channel handshakes.")
 
 
 check(_campaign_game_art_url({"game": "Fortnite", "game_id": "33214"}) == "https://static-cdn.jtvnw.net/ttv-boxart/33214-144x192.jpg", "Flattened campaign data must derive game cover from game_id when backend replaces the nested game object.")

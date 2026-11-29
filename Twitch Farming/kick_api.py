@@ -1,324 +1,245 @@
-import base64
-import hashlib
-import secrets
-import threading
+import json
+import random
 import time
-import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import quote
 
 import requests
+import websocket
 
 
-KICK_API = "https://api.kick.com"
-KICK_OAUTH = "https://id.kick.com"
-KICK_REDIRECT_URI = "http://localhost:8765/callback"
-KICK_SCOPES = "user:read"
+KICK_MAIN = "https://kick.com"
+KICK_WEB = "https://web.kick.com/api"
+KICK_VIEWER_WS = "wss://websockets.kick.com/viewer/v1/connect"
+KICK_WS_API = "https://websockets.kick.com"
+KICK_WS_CLIENT_TOKEN = "e1393935a959b4020a4491574f6490129f678acdaa92760471263db43487f823"
+KICK_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
 
 class KickApiError(RuntimeError):
     pass
 
 
-class KickCallbackServer(HTTPServer):
-    allow_reuse_address = True
-
-    def __init__(self, address, handler):
-        super().__init__(address, handler)
-        self.callback_event = threading.Event()
-        self.callback_payload = {}
-
-
-class KickCallbackHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        parsed = urlparse(self.path)
-        if parsed.path != "/callback":
-            self.send_error(404)
-            return
-        values = parse_qs(parsed.query)
-        self.server.callback_payload = {
-            "code": str((values.get("code") or [""])[0]),
-            "state": str((values.get("state") or [""])[0]),
-            "error": str((values.get("error_description") or values.get("error") or [""])[0]),
-        }
-        self.server.callback_event.set()
-        if self.server.callback_payload.get("error"):
-            body = b"<!doctype html><html><head><meta charset='utf-8'><title>Kick authorization</title></head><body style='font-family:Arial;background:#101018;color:#eee;text-align:center;padding:48px'><h2>Kick authorization was not completed</h2><p>Close this tab and check the message in Twitch Farming.</p></body></html>"
-        else:
-            body = b"<!doctype html><html><head><meta charset='utf-8'><title>Kick authorization</title></head><body style='font-family:Arial;background:#101018;color:#eee;text-align:center;padding:48px'><h2>Kick account connected</h2><p>You can close this tab and return to Twitch Farming.</p></body></html>"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, format_string, *args):
-        return
-
-
 class KickClient:
-    def __init__(self, client_id, client_secret, token_data=None):
-        self.client_id = str(client_id or "").strip()
-        self.client_secret = str(client_secret or "").strip()
-        if not self.client_id or not self.client_secret:
-            raise KickApiError("Укажи Client ID и Client Secret приложения Kick.")
+    def __init__(self, session_token, token_data=None):
+        data = token_data if isinstance(token_data, dict) else {}
+        self.session_token = str(session_token or data.get("session_token") or "").strip()
+        if len(self.session_token) < 20:
+            raise KickApiError("Введённый session_token выглядит неполным.")
+        self.username = str(data.get("username") or "")
+        self.user_id = str(data.get("user_id") or "")
         self.session = requests.Session()
-        self.session.headers.update({"Accept": "application/json", "User-Agent": "Twitch-Farming/1.0"})
-        self.access_token = ""
-        self.refresh_token = ""
-        self.expires_at = 0.0
-        self.app_access_token = ""
-        self.app_expires_at = 0.0
-        self.username = ""
-        self.user_id = ""
-        if isinstance(token_data, dict):
-            self.access_token = str(token_data.get("access_token") or "")
-            self.refresh_token = str(token_data.get("refresh_token") or "")
-            self.expires_at = float(token_data.get("expires_at") or 0)
-            self.app_access_token = str(token_data.get("app_access_token") or "")
-            self.app_expires_at = float(token_data.get("app_expires_at") or 0)
-            self.username = str(token_data.get("username") or "")
-            self.user_id = str(token_data.get("user_id") or "")
+        self.session.headers.update({
+            "Accept": "application/json",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Origin": KICK_MAIN,
+            "Referer": KICK_MAIN + "/",
+            "User-Agent": KICK_USER_AGENT,
+            "x-app-platform": "web",
+        })
 
     def token_data(self):
         return {
-            "client_id": self.client_id,
-            "client_secret": self.client_secret,
-            "access_token": self.access_token,
-            "refresh_token": self.refresh_token,
-            "expires_at": self.expires_at,
-            "app_access_token": self.app_access_token,
-            "app_expires_at": self.app_expires_at,
+            "session_token": self.session_token,
             "username": self.username,
             "user_id": self.user_id,
         }
 
-    def _exchange_token(self, data):
-        try:
-            response = requests.post(
-                KICK_OAUTH + "/oauth/token",
-                data=data,
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=25,
-            )
-        except requests.RequestException as error:
-            raise KickApiError("Не удалось связаться с сервером авторизации Kick: " + str(error)[:250]) from error
-        try:
-            payload = response.json()
-        except ValueError:
-            payload = {}
-        if response.status_code != 200 or not payload.get("access_token"):
-            detail = str(payload.get("message") or payload.get("error_description") or payload.get("error") or response.text[:220])
-            raise KickApiError("Kick отклонил авторизацию: HTTP %s · %s" % (response.status_code, detail))
-        self.access_token = str(payload.get("access_token") or "")
-        self.refresh_token = str(payload.get("refresh_token") or self.refresh_token)
-        self.expires_at = time.time() + max(60, int(payload.get("expires_in") or 3600))
-        return payload
-
-    def authorize(self, timeout=300):
-        verifier = secrets.token_urlsafe(64)
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
-        state = secrets.token_urlsafe(32)
-        try:
-            server = KickCallbackServer(("localhost", 8765), KickCallbackHandler)
-        except OSError as error:
-            raise KickApiError("Не удалось открыть локальный порт 8765 для входа Kick. Закрой приложение, занявшее этот порт, и повтори вход.") from error
-        server.timeout = 1
-        query = urlencode({
-            "response_type": "code",
-            "client_id": self.client_id,
-            "redirect_uri": KICK_REDIRECT_URI,
-            "scope": KICK_SCOPES,
-            "state": state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        })
-        url = KICK_OAUTH + "/oauth/authorize?" + query
-        try:
-            if not webbrowser.open(url):
-                raise KickApiError("Не удалось открыть браузер для входа Kick.")
-            deadline = time.monotonic() + max(30, int(timeout))
-            while not server.callback_event.is_set() and time.monotonic() < deadline:
-                server.handle_request()
-            if not server.callback_event.is_set():
-                raise KickApiError("Время ожидания входа Kick истекло. Повтори подключение.")
-            callback = server.callback_payload
-        finally:
-            server.server_close()
-        if callback.get("state") != state:
-            raise KickApiError("Проверка безопасности OAuth Kick не пройдена: state не совпадает.")
-        if callback.get("error"):
-            raise KickApiError("Вход Kick отклонён: " + callback["error"][:220])
-        code = str(callback.get("code") or "")
-        if not code:
-            raise KickApiError("Kick не вернул код авторизации.")
-        self._exchange_token({
-            "grant_type": "authorization_code",
-            "client_id": self.client_id,
-            "client_secret": self.client_secret,
-            "redirect_uri": KICK_REDIRECT_URI,
-            "code_verifier": verifier,
-            "code": code,
-        })
-        self.get_current_user()
-        return self
-
-    def refresh(self):
-        if not self.refresh_token:
-            raise KickApiError("Нет сохранённого refresh token Kick. Подключи аккаунт заново.")
-        self._exchange_token({
-            "grant_type": "refresh_token",
-            "client_id": self.client_id,
-            "client_secret": self.client_secret,
-            "refresh_token": self.refresh_token,
-        })
-        return True
-
-    def _ensure_token(self):
-        if not self.access_token or self.expires_at <= time.time() + 60:
-            self.refresh()
-
-    def _ensure_app_token(self):
-        if not self.app_access_token or self.app_expires_at <= time.time() + 60:
-            try:
-                response = requests.post(
-                    KICK_OAUTH + "/oauth/token",
-                    data={
-                        "grant_type": "client_credentials",
-                        "client_id": self.client_id,
-                        "client_secret": self.client_secret,
-                    },
-                    headers={"Content-Type": "application/x-www-form-urlencoded"},
-                    timeout=25,
-                )
-            except requests.RequestException as error:
-                raise KickApiError("Не удалось получить публичный токен Kick: " + str(error)[:220]) from error
-            try:
-                payload = response.json()
-            except ValueError:
-                payload = {}
-            if response.status_code != 200 or not payload.get("access_token"):
-                detail = str(payload.get("message") or payload.get("error_description") or payload.get("error") or response.text[:200])
-                raise KickApiError("Kick не выдал публичный токен: HTTP %s · %s" % (response.status_code, detail))
-            self.app_access_token = str(payload.get("access_token") or "")
-            self.app_expires_at = time.time() + max(60, int(payload.get("expires_in") or 3600))
-
-    def request(self, method, path, params=None, use_app_token=False):
-        if use_app_token:
-            self._ensure_app_token()
-            token = self.app_access_token
-        else:
-            self._ensure_token()
-            token = self.access_token
-        headers = {"Authorization": "Bearer " + token}
+    def request(self, method, url, params=None, payload=None, extra_headers=None, timeout=20):
+        headers = {"Authorization": "Bearer " + self.session_token}
+        if extra_headers:
+            headers.update(extra_headers)
         try:
             response = self.session.request(
                 method,
-                KICK_API + path,
+                url,
                 params=params,
+                json=payload,
                 headers=headers,
-                timeout=20,
+                timeout=timeout,
             )
         except requests.RequestException as error:
-            raise KickApiError("Ошибка связи с Kick API: " + str(error)[:250]) from error
+            raise KickApiError("Ошибка связи с Kick: " + str(error)[:220]) from error
         if response.status_code == 401:
-            if use_app_token:
-                self.app_access_token = ""
-                self.app_expires_at = 0.0
-                self._ensure_app_token()
-                headers["Authorization"] = "Bearer " + self.app_access_token
-            elif self.refresh_token:
-                self.refresh()
-                headers["Authorization"] = "Bearer " + self.access_token
-            try:
-                response = self.session.request(method, KICK_API + path, params=params, headers=headers, timeout=20)
-            except requests.RequestException as error:
-                raise KickApiError("Ошибка связи с Kick API: " + str(error)[:250]) from error
+            raise KickApiError("Сессия Kick истекла или отозвана. Получи новый session_token.")
         if response.status_code == 429:
-            raise KickApiError("Kick API временно ограничил запросы. Повтори обновление немного позже.")
+            raise KickApiError("Kick временно ограничил запросы. Подожди и повтори.")
+        if response.status_code == 403:
+            raise KickApiError("Kick отклонил запрос (403). Возможно, изменились внутренние API или сработала защита.")
         if response.status_code >= 400:
-            detail = response.text[:220]
-            raise KickApiError("Kick API вернул HTTP %s: %s" % (response.status_code, detail))
-        if response.status_code == 204 or not response.content:
+            raise KickApiError("Kick вернул HTTP %s: %s" % (response.status_code, response.text[:220]))
+        if not response.content:
             return {}
         try:
-            payload = response.json()
+            value = response.json()
         except ValueError as error:
-            raise KickApiError("Kick API вернул некорректный JSON.") from error
-        if isinstance(payload, dict) and "data" in payload:
-            return payload.get("data")
-        return payload
+            raise KickApiError("Kick вернул неожиданный ответ вместо JSON.") from error
+        return value
+
+    @staticmethod
+    def _data(payload):
+        if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+            return payload["data"]
+        return payload if isinstance(payload, dict) else {}
 
     def get_current_user(self):
-        data = self.request("GET", "/public/v1/users")
-        if isinstance(data, list):
-            user = data[0] if data else {}
-        elif isinstance(data, dict):
-            user = data
-        else:
-            user = {}
-        if not user:
-            raise KickApiError("Kick не вернул данные авторизованного аккаунта. Проверь scope user:read.")
-        self.username = str(user.get("name") or user.get("username") or "")
-        self.user_id = str(user.get("user_id") or user.get("id") or "")
-        if not self.username or not self.user_id:
-            raise KickApiError("В ответе Kick отсутствует имя или ID аккаунта.")
+        payload = self.request("GET", KICK_MAIN + "/api/v1/user")
+        user = self._data(payload)
+        if not user.get("id"):
+            raise KickApiError("Kick не подтвердил session_token. Скопируй актуальную cookie session_token из kick.com.")
+        self.user_id = str(user.get("id") or "")
+        self.username = str(user.get("username") or user.get("name") or user.get("slug") or "")
+        if not self.username:
+            self.username = "Kick User"
         return dict(user)
 
-    def get_channel_profile(self, slug):
+    def get_channel_info(self, slug):
         slug = str(slug or "").strip().lower()
         if not slug:
             raise KickApiError("Пустой Kick slug.")
-        channels = self.request("GET", "/public/v1/channels", params={"slug": slug}, use_app_token=True)
-        if isinstance(channels, dict):
-            channels = [channels]
-        if not isinstance(channels, list) or not channels:
+        safe_slug = quote(slug, safe="")
+        payload = self.request("GET", KICK_MAIN + "/api/v2/channels/" + safe_slug + "/info")
+        data = self._data(payload)
+        if not data or not data.get("id"):
             raise KickApiError("Kick-канал не найден: " + slug)
-        channel = channels[0]
-        if not isinstance(channel, dict):
-            raise KickApiError("Kick вернул некорректные данные канала.")
-        broadcaster_id = str(channel.get("broadcaster_user_id") or channel.get("user_id") or "")
-        user = {}
-        if broadcaster_id:
-            try:
-                users = self.request("GET", "/public/v1/users", params={"id": broadcaster_id}, use_app_token=True)
-            except KickApiError:
-                users = []
-            if isinstance(users, list) and users:
-                user = users[0] if isinstance(users[0], dict) else {}
-            elif isinstance(users, dict):
-                user = users
-        stream = channel.get("stream") if isinstance(channel.get("stream"), dict) else {}
-        category = channel.get("category") if isinstance(channel.get("category"), dict) else {}
-        picture = str(user.get("profile_picture") or channel.get("profile_picture") or "")
-        is_live = bool(stream.get("is_live"))
-        try:
-            viewers = max(0, int(stream.get("viewer_count") or 0))
-        except (TypeError, ValueError):
-            viewers = 0
+        return data
+
+    def get_points(self, slug):
+        safe_slug = quote(str(slug or "").strip().lower(), safe="")
+        payload = self.request("GET", KICK_MAIN + "/api/v2/channels/" + safe_slug + "/points")
+        data = self._data(payload)
+        return max(0, int(data.get("points") or 0))
+
+    def get_points_settings(self, slug):
+        safe_slug = quote(str(slug or "").strip().lower(), safe="")
+        payload = self.request("GET", KICK_MAIN + "/api/v2/channels/" + safe_slug + "/channel-points/channel-settings")
+        data = self._data(payload)
         return {
-            "loaded": True,
-            "platform": "kick",
-            "display_name": str(user.get("name") or channel.get("slug") or slug),
-            "avatar_url": picture if picture.startswith("https://") else "",
-            "is_live": is_live,
-            "viewer_count": viewers,
-            "stream_title": str(channel.get("stream_title") or channel.get("title") or ""),
-            "game_name": str(category.get("name") or ""),
-            "channel_id": broadcaster_id,
-            "error": "",
+            "enabled": bool(data.get("channel_points_enabled")),
+            "interval": max(30, min(600, int(data.get("web_watch_event_interval_seconds") or 120))),
         }
 
-    def revoke(self):
-        if not self.access_token:
-            return
+    def get_watch_event_interval(self):
+        payload = self.request("GET", KICK_MAIN + "/api/internal/settings/global")
+        value = payload
+        if isinstance(payload, dict):
+            value = payload.get("events", {}).get("tracking.user.watch.livestream", {}).get("interval")
         try:
-            requests.post(
-                KICK_OAUTH + "/oauth/revoke",
-                params={"token": self.access_token, "token_hint_type": "access_token"},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=10,
+            return max(30, min(600, int(value)))
+        except (TypeError, ValueError):
+            return 120
+
+    def get_channel_profile(self, slug):
+        data = self.get_channel_info(slug)
+        livestream = data.get("livestream") if isinstance(data.get("livestream"), dict) else {}
+        user = data.get("user") if isinstance(data.get("user"), dict) else {}
+        channel = data.get("channel") if isinstance(data.get("channel"), dict) else {}
+        is_live = bool(livestream.get("is_live"))
+        categories = livestream.get("categories") if isinstance(livestream.get("categories"), list) else []
+        category = categories[0] if categories and isinstance(categories[0], dict) else {}
+        try:
+            viewers = max(0, int(livestream.get("viewer_count") or livestream.get("viewers") or 0))
+        except (TypeError, ValueError):
+            viewers = 0
+        avatar = str(
+            user.get("profile_pic")
+            or user.get("profile_picture")
+            or user.get("avatar")
+            or channel.get("profile_pic")
+            or data.get("profile_pic")
+            or ""
+        )
+        display = str(
+            user.get("username")
+            or user.get("name")
+            or channel.get("slug")
+            or data.get("slug")
+            or slug
+        )
+        profile = {
+            "loaded": True,
+            "platform": "kick",
+            "display_name": display,
+            "avatar_url": avatar if avatar.startswith("https://") else "",
+            "is_live": is_live,
+            "viewer_count": viewers,
+            "stream_title": str(livestream.get("session_title") or livestream.get("title") or ""),
+            "game_name": str(category.get("name") or ""),
+            "channel_id": str(data.get("id") or ""),
+            "livestream_id": str(livestream.get("id") or ""),
+            "vod_id": str(livestream.get("vod_id") or ""),
+            "error": "",
+        }
+        try:
+            settings = self.get_points_settings(slug)
+            profile["points_enabled"] = settings["enabled"]
+            profile["watch_interval"] = settings["interval"]
+        except KickApiError as error:
+            profile["points_enabled"] = False
+            profile["watch_interval"] = 120
+            profile["points_error"] = str(error)[:180]
+        return profile
+
+    def get_viewer_socket_token(self):
+        payload = self.request(
+            "GET",
+            KICK_WS_API + "/viewer/v1/token",
+            extra_headers={"X-CLIENT-TOKEN": KICK_WS_CLIENT_TOKEN},
+            timeout=15,
+        )
+        data = self._data(payload)
+        token = str(data.get("token") or "")
+        if not token:
+            raise KickApiError("Kick не выдал токен viewer WebSocket.")
+        return token
+
+    def connect_viewer_socket(self):
+        token = self.get_viewer_socket_token()
+        url = KICK_VIEWER_WS + "?token=" + quote(token, safe="")
+        try:
+            socket = websocket.create_connection(
+                url,
+                timeout=2,
+                origin=KICK_MAIN,
+                header=[
+                    "User-Agent: " + KICK_USER_AGENT,
+                    "Accept-Language: en-US,en;q=0.9",
+                ],
+                enable_multithread=True,
             )
-        except requests.RequestException:
+        except Exception as error:
+            raise KickApiError("Не удалось подключить Kick viewer WebSocket: " + str(error)[:200]) from error
+        return socket
+
+    @staticmethod
+    def watch_event(channel):
+        return json.dumps({
+            "type": "user_event",
+            "data": {
+                "message": {
+                    "name": "tracking.user.watch.livestream",
+                    "channel_id": int(channel.get("channel_id") or 0),
+                    "livestream_id": int(channel.get("livestream_id") or 0),
+                    "vod_id": channel.get("vod_id") or None,
+                }
+            }
+        })
+
+    @staticmethod
+    def handshake(channel_id):
+        return json.dumps({
+            "type": "channel_handshake",
+            "data": {"message": {"channelId": str(channel_id)}},
+        })
+
+    @staticmethod
+    def disconnect(channel_id):
+        return json.dumps({
+            "type": "channel_disconnect",
+            "data": {"message": {"channelId": str(channel_id)}},
+        })
+
+    def close(self):
+        try:
+            self.session.close()
+        except Exception:
             pass

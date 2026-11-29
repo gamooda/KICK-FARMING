@@ -173,6 +173,7 @@ DEFAULT_OPTIONS = {
 DEFAULT_APP_SETTINGS = {
     "minimize_to_tray": False,
     "auto_start_farm": False,
+    "kick_experimental_farm": False,
 }
 OPTION_NAMES = [
     ("claim_drops", "Twitch Drops"),
@@ -256,28 +257,210 @@ class AuthWorker(threading.Thread):
 
 
 class KickAuthWorker(threading.Thread):
-    def __init__(self, app, credentials, restoring=False):
+    def __init__(self, app, session_token, restoring=False):
         super().__init__(name="KickAuth", daemon=True)
         self.app = app
-        self.credentials = dict(credentials or {})
+        self.session_token = str(session_token or "")
         self.restoring = bool(restoring)
 
     def run(self):
         client = None
         try:
             from kick_api import KickClient
-            client = KickClient(self.credentials.get("client_id"), self.credentials.get("client_secret"), self.credentials)
-            if self.restoring:
-                if not client.refresh_token:
-                    raise RuntimeError("Нет сохранённого refresh token Kick. Подключи аккаунт заново.")
-                client.refresh()
-                client.get_current_user()
-            else:
-                client.authorize()
+            client = KickClient(self.session_token)
+            client.get_current_user()
             self.app.kick_auth_result(client, True, self.restoring, "")
         except BaseException as error:
-            logging.getLogger("twitch_farming.kick").exception("Kick authentication failed")
+            logging.getLogger("twitch_farming.kick").exception("Kick session validation failed")
             self.app.kick_auth_result(client, False, self.restoring, str(error))
+
+
+class KickFarmWorker(threading.Thread):
+    def __init__(self, app, client, channels):
+        super().__init__(name="KickFarmEngine", daemon=True)
+        self.app = app
+        self.client = client
+        self.channels = list(dict.fromkeys(str(item).split(":", 1)[-1].lower() for item in channels))
+        self.stop_event = threading.Event()
+        self.socket = None
+        self.socket_lock = threading.RLock()
+        self.last_points = {}
+
+    def request_stop(self):
+        self.stop_event.set()
+        with self.socket_lock:
+            socket = self.socket
+        if socket is not None:
+            try:
+                socket.close()
+            except Exception:
+                pass
+
+    def _publish(self, slots, points=None, status=""):
+        self.app.kick_farm_update(self, slots, points or {}, status)
+
+    def _refresh_channels(self):
+        candidates = []
+        points = {}
+        for slug in self.channels:
+            if self.stop_event.is_set():
+                break
+            channel_id = "kick:" + slug
+            try:
+                profile = self.client.get_channel_profile(slug)
+                self.app.update_channel_profile(channel_id, profile)
+                if profile.get("is_live"):
+                    try:
+                        balance = self.client.get_points(slug)
+                        points[channel_id] = balance
+                        self.last_points[channel_id] = balance
+                    except Exception as error:
+                        logging.getLogger("twitch_farming.kick").debug("Points refresh failed for %s: %s", slug, error)
+                if profile.get("is_live") and profile.get("points_enabled") and profile.get("channel_id") and profile.get("livestream_id"):
+                    profile["login"] = channel_id
+                    profile["slug"] = slug
+                    profile["points"] = points.get(channel_id, self.last_points.get(channel_id, 0))
+                    candidates.append(profile)
+            except Exception as error:
+                message = str(error)[:180]
+                if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                    raise RuntimeError(message) from error
+                self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": message})
+                logging.getLogger("twitch_farming.kick").warning("Channel refresh failed for %s: %s", slug, message)
+        selected = candidates[:2]
+        interval = 120
+        if selected:
+            intervals = [max(30, int(item.get("watch_interval") or 120)) for item in selected]
+            interval = min(intervals)
+        self._publish(selected, points, "АКТИВНО: " + ", ".join(item["slug"] for item in selected) if selected else "ОЖИДАНИЕ ЭФИРОВ KICK")
+        return selected, interval
+
+    def _send_watch_events(self, socket, slots):
+        for item in slots:
+            if self.stop_event.is_set():
+                return
+            socket.send(self.client.watch_event(item))
+            time.sleep(0.15)
+
+    def _send_handshakes(self, socket, slots):
+        for item in slots:
+            if self.stop_event.is_set():
+                return
+            socket.send(self.client.handshake(item.get("channel_id")))
+            time.sleep(0.1)
+
+    def _watch_round(self, slots, interval):
+        import websocket
+
+        socket = self.client.connect_viewer_socket()
+        with self.socket_lock:
+            self.socket = socket
+        socket.settimeout(1)
+        now = time.monotonic()
+        next_event = now + interval
+        next_ping = now + 30
+        next_handshake = now + 15
+        next_scan = now + 45
+        session_started = now
+        last_received = now
+        heard_from_server = False
+        active = {item["login"]: item for item in slots}
+        self._send_watch_events(socket, slots)
+        self._send_handshakes(socket, slots)
+        while not self.stop_event.is_set():
+            now = time.monotonic()
+            if now - session_started >= 2400:
+                break
+            if now >= next_event:
+                self._send_watch_events(socket, list(active.values()))
+                next_event = time.monotonic() + interval + 0.5
+            if now >= next_ping:
+                socket.send(json.dumps({"type": "ping"}))
+                next_ping = now + 30
+            if now >= next_handshake:
+                self._send_handshakes(socket, list(active.values()))
+                next_handshake = time.monotonic() + 15
+            try:
+                incoming = socket.recv()
+                if incoming:
+                    heard_from_server = True
+                    last_received = time.monotonic()
+            except websocket.WebSocketTimeoutException:
+                pass
+            except websocket.WebSocketConnectionClosedException:
+                break
+            if heard_from_server and time.monotonic() - last_received > 75:
+                raise RuntimeError("Kick viewer WebSocket не отвечает на ping.")
+            if time.monotonic() >= next_scan:
+                refreshed, new_interval = self._refresh_channels()
+                desired = {item["login"]: item for item in refreshed}
+                removed = set(active) - set(desired)
+                added = set(desired) - set(active)
+                for login in removed:
+                    channel = active[login]
+                    socket.send(self.client.disconnect(channel.get("channel_id")))
+                for login in added:
+                    channel = desired[login]
+                    socket.send(self.client.watch_event(channel))
+                    socket.send(self.client.handshake(channel.get("channel_id")))
+                active = desired
+                interval = new_interval
+                next_scan = time.monotonic() + 45
+                next_event = min(next_event, time.monotonic() + interval)
+                if not active:
+                    break
+        for item in list(active.values()):
+            try:
+                socket.send(self.client.disconnect(item.get("channel_id")))
+            except Exception:
+                pass
+        try:
+            socket.close()
+        finally:
+            with self.socket_lock:
+                if self.socket is socket:
+                    self.socket = None
+
+    def run(self):
+        backoff = 3
+        try:
+            while not self.stop_event.is_set():
+                slots, interval = self._refresh_channels()
+                if not slots:
+                    self.stop_event.wait(20)
+                    continue
+                try:
+                    self._watch_round(slots, interval)
+                    backoff = 3
+                except Exception as error:
+                    if self.stop_event.is_set():
+                        break
+                    message = str(error)[:220]
+                    if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                        raise RuntimeError(message) from error
+                    self._publish(slots, {}, "ПЕРЕПОДКЛЮЧЕНИЕ KICK")
+                    self.app.kick_farm_log("Kick WebSocket: " + message)
+                    self.stop_event.wait(backoff)
+                    backoff = min(60, int(backoff * 1.7))
+        except BaseException as error:
+            logging.getLogger("twitch_farming.kick").exception("Kick farm worker failed")
+            message = str(error)[:220]
+            if "401" in message or "сессия kick истекла" in message.lower() or "session_token" in message.lower():
+                self.app.kick_session_invalid(self, message)
+            else:
+                self.app.kick_farm_log("Ошибка Kick-фарма: " + message)
+        finally:
+            with self.socket_lock:
+                socket = self.socket
+                self.socket = None
+            if socket is not None:
+                try:
+                    socket.close()
+                except Exception:
+                    pass
+            self.app.kick_farm_finished(self)
+
+
 
 
 class EngineWorker(threading.Thread):
@@ -469,7 +652,6 @@ class ChannelProfileWorker(threading.Thread):
                         self.app.update_channel_profile(channel_id, self.kick_client.get_channel_profile(slug))
                     except Exception as error:
                         self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": str(error)[:180]})
-                self.app.persist_kick_session(self.kick_client)
             if self.client is not None:
                 for offset in range(0, len(twitch_targets), 100):
                     batch = twitch_targets[offset:offset + 100]
@@ -1225,6 +1407,10 @@ class TwitchFarmingApi:
         self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
         self.kick_error = ""
         self.kick_auth_worker = None
+        self.kick_farm_worker = None
+        self.kick_watch_slots = []
+        self.kick_points = {}
+        self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
         self.session_running = False
         self.update_install_requested = False
         self.session_started_at = 0.0
@@ -1395,7 +1581,11 @@ class TwitchFarmingApi:
         try:
             from TwitchChannelPointsMiner.storage import load_secure_json
             data = load_secure_json(KICK_CREDENTIALS_FILE)
-            self.kick_credentials = data if isinstance(data, dict) else {}
+            if isinstance(data, dict) and str(data.get("session_token") or "").strip():
+                self.kick_credentials = data
+            else:
+                self.kick_credentials = {}
+                KICK_CREDENTIALS_FILE.unlink(missing_ok=True)
         except Exception as error:
             self.kick_credentials = {}
             logging.getLogger("twitch_farming.kick").warning("Не удалось прочитать защищённые данные Kick: %s", error)
@@ -1406,32 +1596,32 @@ class TwitchFarmingApi:
 
     def _restore_kick_session(self):
         credentials = dict(self.kick_credentials)
-        if not credentials.get("client_id") or not credentials.get("client_secret") or not credentials.get("refresh_token"):
+        session_token = str(credentials.get("session_token") or "")
+        if len(session_token) < 20:
             return
         with self.lock:
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return
             self.kick_status = "ВОССТАНОВЛЕНИЕ KICK…"
             self.kick_error = ""
-            self.kick_auth_worker = KickAuthWorker(self, credentials, True)
+            self.kick_auth_worker = KickAuthWorker(self, session_token, True)
             worker = self.kick_auth_worker
         worker.start()
 
-    def login_kick(self, client_id, client_secret):
-        client_id = str(client_id or "").strip()
-        client_secret = str(client_secret or "").strip()
+    def login_kick(self, session_token):
+        session_token = str(session_token or "").strip()
+        if len(session_token) < 20:
+            return {"ok": False, "message": "Вставь полное значение cookie session_token из Kick."}
         with self.lock:
-            if not client_secret and client_id == str(self.kick_credentials.get("client_id") or ""):
-                client_secret = str(self.kick_credentials.get("client_secret") or "")
-            if not client_id or not client_secret:
-                return {"ok": False, "message": "Укажи Client ID и Client Secret приложения Kick."}
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return {"ok": False, "message": "Уже выполняется подключение Kick."}
-            credentials = {"client_id": client_id, "client_secret": client_secret}
+            if self.kick_farm_worker is not None and self.kick_farm_worker.is_alive():
+                return {"ok": False, "message": "Останови фарм Kick перед сменой сессии."}
+            credentials = {"session_token": session_token}
             self.kick_credentials = credentials
-            self.kick_status = "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK…"
+            self.kick_status = "ПРОВЕРКА СЕССИИ KICK…"
             self.kick_error = ""
-            self.kick_auth_worker = KickAuthWorker(self, credentials, False)
+            self.kick_auth_worker = KickAuthWorker(self, session_token, False)
             worker = self.kick_auth_worker
         try:
             self._save_kick_credentials(credentials)
@@ -1439,9 +1629,9 @@ class TwitchFarmingApi:
             with self.lock:
                 self.kick_status = "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ"
                 self.kick_error = str(error)[:300]
-            return {"ok": False, "message": "Не удалось безопасно сохранить Client Secret Kick: " + str(error)[:180]}
+            return {"ok": False, "message": "Не удалось зашифровать session_token Kick через DPAPI: " + str(error)[:180]}
         worker.start()
-        return {"ok": True, "message": "Открылся вход Kick. Подтверди доступ в браузере."}
+        return {"ok": True, "message": "Проверяю session_token Kick."}
 
     def kick_auth_result(self, client, success, restoring, error):
         with self.lock:
@@ -1454,8 +1644,8 @@ class TwitchFarmingApi:
                 self.kick_error = ""
                 self._append_event_locked("Аккаунт Kick подключён · " + client.username)
             else:
-                self.kick_error = str(error or "Kick не подтвердил авторизацию.")[:500]
-                self.kick_status = "ОШИБКА ПОДКЛЮЧЕНИЯ KICK"
+                self.kick_error = str(error or "Kick не подтвердил session_token.")[:500]
+                self.kick_status = "ОШИБКА СЕССИИ KICK"
                 if restoring:
                     self.kick_authenticated = False
                     self.kick_client = None
@@ -1464,35 +1654,71 @@ class TwitchFarmingApi:
             try:
                 self._save_kick_credentials(client.token_data())
             except Exception:
-                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить сессию Kick")
+                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить session_token Kick")
             try:
                 self.refresh_channel_profiles()
             except Exception:
                 logging.getLogger("twitch_farming.kick").exception("Не удалось обновить каналы Kick")
-        elif not restoring:
-            try:
-                self._save_kick_credentials(self.kick_credentials)
-            except Exception:
-                logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить параметры приложения Kick")
 
-    def persist_kick_session(self, client):
+    def kick_farm_log(self, message):
         with self.lock:
-            if client is not self.kick_client or not self.kick_authenticated:
+            self._append_event_locked(str(message or "")[:240])
+
+    def kick_session_invalid(self, worker, message):
+        with self.lock:
+            if worker is not self.kick_farm_worker:
                 return
-            credentials = client.token_data()
-            if credentials == self.kick_credentials:
+            self.kick_authenticated = False
+            self.kick_error = str(message or "Сессия Kick истекла.")[:400]
+            self.kick_status = "СЕССИЯ KICK ИСТЕКЛА"
+            self._append_event_locked("Сессия Kick истекла. Подключи аккаунт заново.")
+            self._set_status_locked("●  ОШИБКА СЕССИИ KICK", "#FF6B78")
+
+    def kick_farm_update(self, worker, slots, points, status):
+        with self.lock:
+            if worker is not self.kick_farm_worker:
                 return
-            self.kick_credentials = credentials
-        try:
-            self._save_kick_credentials(credentials)
-        except Exception:
-            logging.getLogger("twitch_farming.kick").exception("Не удалось обновить сохранённую сессию Kick")
+            self.kick_watch_slots = [dict(item) for item in (slots or [])]
+            for login, value in (points or {}).items():
+                try:
+                    self.kick_points[str(login)] = max(0, int(value))
+                    profile = dict(self.channel_profiles.get(str(login), {}))
+                    profile["points"] = self.kick_points[str(login)]
+                    self.channel_profiles[str(login)] = profile
+                except (TypeError, ValueError):
+                    continue
+            self.kick_farm_status = str(status or "")
+            self.kick_status = "KICK ПОДКЛЮЧЁН · " + self.kick_username
+            self._set_status_locked("●  ФАРМ TWITCH + KICK" if self.engine_worker is not None and self.engine_worker.is_alive() else "●  ФАРМ KICK", "#35D49A")
+            self.online_channels.difference_update(
+                login for login in self.channels if str(login).startswith("kick:")
+            )
+            for item in self.kick_watch_slots:
+                login = str(item.get("login") or "")
+                if login:
+                    self.online_channels.add(login)
+
+    def kick_farm_finished(self, worker):
+        with self.lock:
+            if self.kick_farm_worker is not worker:
+                return
+            self.kick_farm_worker = None
+            self.kick_watch_slots = []
+            twitch_running = bool(self.engine_worker is not None and self.engine_worker.is_alive())
+            self.session_running = twitch_running
+            if not twitch_running:
+                self.session_started_at = 0.0
+                self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+            self._append_event_locked("Фарм Kick остановлен.")
 
     def logout_kick(self):
         with self.lock:
             worker = self.kick_auth_worker
+            farm_worker = self.kick_farm_worker
             if worker is not None and worker.is_alive():
                 return {"ok": False, "message": "Дождись завершения подключения Kick."}
+            if farm_worker is not None and farm_worker.is_alive():
+                return {"ok": False, "message": "Сначала останови фарм."}
             client = self.kick_client
             self.kick_client = None
             self.kick_authenticated = False
@@ -1500,13 +1726,14 @@ class TwitchFarmingApi:
             self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
             self.kick_error = ""
             self.kick_credentials = {}
+            self.kick_points = {}
+            self.kick_watch_slots = []
+            self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
             for channel_id in [item for item in self.channels if str(item).startswith("kick:")]:
                 self.channel_profiles.pop(channel_id, None)
+                self.online_channels.discard(channel_id)
         if client is not None:
-            try:
-                client.revoke()
-            except Exception:
-                pass
+            client.close()
         try:
             KICK_CREDENTIALS_FILE.unlink(missing_ok=True)
         except OSError as error:
@@ -2837,7 +3064,7 @@ class TwitchFarmingApi:
             self._apply_ui_state_queue_locked()
             if self.update_install_requested:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
-            if self.engine_worker is not None and self.engine_worker.is_alive():
+            if self.session_running or (self.engine_worker is not None and self.engine_worker.is_alive()) or (self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()):
                 return {"ok": False, "message": "Сбор уже запущен."}
         saved = self.save_settings(payload)
         if not saved.get("ok"):
@@ -2845,22 +3072,29 @@ class TwitchFarmingApi:
         with self.lock:
             if self.update_install_requested:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
-            username = self.username
             twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
-            if self.channels and not twitch_channels:
-                return {"ok": False, "message": "В списке есть только Kick-каналы. Сейчас Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр. Добавь Twitch-канал для запуска фарма."}
-            if not username:
+            kick_channels = [item for item in self.channels if str(item).startswith("kick:")]
+            kick_enabled = bool(self.app_settings.get("kick_experimental_farm"))
+            use_kick = bool(kick_channels and kick_enabled)
+            if kick_channels and kick_enabled and not self.kick_authenticated:
+                return {"ok": False, "message": "Сначала подключи Kick через session_token в настройках."}
+            if not twitch_channels and not use_kick:
+                if kick_channels:
+                    return {"ok": False, "message": "Включи «Экспериментальный фарм Kick» в настройках приложения."}
+                return {"ok": False, "message": "Добавь хотя бы один Twitch- или Kick-канал."}
+            username = self.username
+            if twitch_channels and not username:
                 return {"ok": False, "message": "Укажи логин Twitch."}
-            if self.auth_worker is not None and self.auth_worker.is_alive():
+            if twitch_channels and self.auth_worker is not None and self.auth_worker.is_alive():
                 return {"ok": False, "message": "Ожидается подтверждение Twitch."}
-            if not self.authenticated or self.authenticated_username != username or self.api_client is None:
-                start_auth = True
-            else:
-                start_auth = False
-            if self.engine_worker is not None and self.engine_worker.is_alive():
-                return {"ok": False, "message": "Сбор уже запущен."}
-            if not self.channels:
-                return {"ok": False, "message": "Добавь хотя бы один Twitch-канал для фарма."}
+            start_auth = bool(
+                twitch_channels
+                and (
+                    not self.authenticated
+                    or self.authenticated_username != username
+                    or self.api_client is None
+                )
+            )
             if start_auth:
                 pass
             else:
@@ -2872,10 +3106,19 @@ class TwitchFarmingApi:
                 self.events = []
                 options = dict(self.options)
                 options["bet_settings"] = dict(self.bet_settings)
-                self._set_status_locked("●  ЗАПУСК", "#F0B65A")
-                self.engine_worker = EngineWorker(self, username, twitch_channels, options, self.api_client)
-                worker = self.engine_worker
-                worker.start()
+                workers = []
+                if twitch_channels:
+                    self._set_status_locked("●  ЗАПУСК TWITCH", "#F0B65A")
+                    self.engine_worker = EngineWorker(self, username, twitch_channels, options, self.api_client)
+                    workers.append(self.engine_worker)
+                if use_kick:
+                    self.kick_farm_status = "ЗАПУСК KICK…"
+                    self.kick_farm_worker = KickFarmWorker(self, self.kick_client, kick_channels)
+                    workers.append(self.kick_farm_worker)
+                if not twitch_channels:
+                    self._set_status_locked("●  ЗАПУСК KICK", "#F0B65A")
+                for worker in workers:
+                    worker.start()
         if start_auth:
             self.login(username)
             return {"ok": True, "message": "Сначала подтверди вход в Twitch, затем нажми «Запустить» ещё раз."}
@@ -2883,8 +3126,11 @@ class TwitchFarmingApi:
 
     def stop_farm(self):
         with self.lock:
-            worker = self.engine_worker
-            if worker is None or not worker.is_alive():
+            twitch_worker = self.engine_worker
+            kick_worker = self.kick_farm_worker
+            twitch_running = bool(twitch_worker is not None and twitch_worker.is_alive())
+            kick_running = bool(kick_worker is not None and kick_worker.is_alive())
+            if not twitch_running and not kick_running:
                 return {"ok": False, "message": "Сбор не запущен."}
             self._set_status_locked("●  ОСТАНОВКА", "#F0B65A")
             self.session_started_at = 0.0
@@ -2896,7 +3142,10 @@ class TwitchFarmingApi:
             self.drops_focus_campaign_name = ""
             self.drops_focus_login = ""
             self.drops_focus_status = ""
-        worker.request_stop()
+        if twitch_running:
+            twitch_worker.request_stop()
+        if kick_running:
+            kick_worker.request_stop()
         return {"ok": True, "message": "Остановка запрошена."}
 
     def enqueue_ui_state(self, event_type, **payload):
@@ -2930,9 +3179,11 @@ class TwitchFarmingApi:
     def _finish_engine_worker_locked(self, worker):
         if self.engine_worker is not worker:
             return
-        self.session_running = False
-        self.session_started_at = 0.0
         self.engine_worker = None
+        kick_running = bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive())
+        self.session_running = kick_running
+        if not kick_running:
+            self.session_started_at = 0.0
         focus_worker = self.drops_focus_worker
         if focus_worker is not None:
             focus_worker.stop_event.set()
@@ -2953,7 +3204,10 @@ class TwitchFarmingApi:
         self.temporary_channels.clear()
         if temporary:
             self._append_event_locked("Временные Drops-каналы удалены после завершения фарма: " + str(len(temporary)))
-        self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+        if not kick_running:
+            self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+        else:
+            self._set_status_locked("●  ФАРМ KICK", "#35D49A")
 
     def engine_finished(self, worker):
         self.enqueue_ui_state("engine_finished", worker=worker)
@@ -3403,6 +3657,7 @@ class TwitchFarmingApi:
                 self.refresh_channel_profiles()
             top_channels, channel_balances, channel_currency = self._refresh_channel_balances_locked()
             watch_slots = []
+            kick_watch_slots = [dict(item) for item in self.kick_watch_slots]
             watch_rotation = {}
             if self.session_running:
                 engine = self.engine_worker
@@ -3414,6 +3669,16 @@ class TwitchFarmingApi:
                     watch_slots = list(getattr(twitch_client, "active_watch_channels", []) or [])
                 if twitch_client is not None and callable(getattr(twitch_client, "get_watch_rotation_state", None)):
                     watch_rotation = twitch_client.get_watch_rotation_state()
+            if not watch_slots and kick_watch_slots:
+                watch_slots = kick_watch_slots[:2]
+            channel_balances.update({
+                login: max(0, int(points))
+                for login, points in self.kick_points.items()
+                if login in self.channels
+            })
+            for login in self.channels:
+                if str(login).startswith("kick:"):
+                    channel_currency[login] = {"name": "Channel Points", "icon_url": ""}
             logs = [dict(item) for item in self.log_records if item["id"] > after]
             avatar_cache_logins = {
                 login for login, profile in self.channel_profiles.items()
@@ -3457,8 +3722,11 @@ class TwitchFarmingApi:
                 "kick_username": self.kick_username,
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
-                "kick_client_id": str(self.kick_credentials.get("client_id") or ""),
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
+                "kick_token_saved": bool(self.kick_credentials.get("session_token")),
+                "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
+                "kick_farm_status": self.kick_farm_status,
+                "kick_watch_slots": kick_watch_slots,
                 "auth_code": self.auth_code,
                 "auth_error": self.auth_error,
                 "auth_worker_state": self.auth_worker_state,
