@@ -24,6 +24,7 @@ backend_source = (APP / "backend.py").read_text(encoding="utf-8")
 profile_finish_source = backend_source[backend_source.index("def profile_worker_finished"):backend_source.index("def preview_channels", backend_source.index("def profile_worker_finished"))]
 check("ChannelProfileWorker(self, twitch_client, batch, kick_client)" in profile_finish_source, "Queued profile refreshes must preserve both Twitch and Kick clients.")
 check('if str(login).startswith("kick:") and not self.kick_authenticated:' in backend_source, "Late Kick profile responses must be ignored after Kick logout.")
+check("self.app.persist_kick_session(self.kick_client)" in backend_source and "def persist_kick_session(self, client):" in backend_source, "Rotated Kick OAuth tokens must be saved securely after API refresh.")
 check('twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]' in backend_source and "EngineWorker(self, username, twitch_channels" in backend_source, "Kick channels must never be passed into the Twitch farming engine.")
 
 
