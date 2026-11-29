@@ -324,12 +324,13 @@ check("combo_chevron.svg;assets" in workflow and "combo_chevron.svg" in workflow
 
 
 sound_source = qt[qt.index("UI_SOUND_FILES ="):qt.index("_INSTANCE_MUTEX_HANDLE", qt.index("UI_SOUND_FILES ="))]
-sound_names = ("tap.wav", "nav.wav", "card.wav", "action.wav", "toggle_on.wav", "toggle_off.wav", "select.wav", "notification.wav", "success.wav", "error.wav")
+sound_names = ("kenney_click1.wav", "kenney_click2.wav", "kenney_click3.wav", "kenney_rollover1.wav", "kenney_rollover2.wav", "kenney_switch1.wav", "kenney_switch2.wav", "kenney_mouserelease1.wav")
 sound_paths = [APP / "assets" / "sounds" / name for name in sound_names]
-check(all(path.is_file() for path in sound_paths), "Every distinct UI sound must be generated before the smoke test.")
-check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "UI sound roles must not share identical audio files.")
+check(all(path.is_file() for path in sound_paths), "Every Kenney CC0 sound must be prepared before the smoke test.")
+check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "Kenney source audio files must be distinct.")
 check("UI_BUTTON_SOUND_MAP" in sound_source and '"primaryButton": "action"' in sound_source and '"navButton": "nav"' in sound_source and '"cardAction": "card"' in sound_source, "Button categories must use different soft sound cues.")
 check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and '"toggle_on" if checked else "toggle_off"' in qt, "Combo selection and switch directions must have distinct cues.")
+check("_play_hover_ui_sound()" in qt and '"hover": "kenney_rollover2.wav"' in sound_source, "Hover must use a quiet Kenney rollover sound.")
 check("self.queue" in qt and "self._play_next" in qt and "self.timer.setSingleShot(True)" in qt, "UI sounds must queue cleanly instead of cutting each other off.")
 
 print("Native Qt smoke tests passed.")
