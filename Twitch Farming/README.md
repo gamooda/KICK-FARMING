@@ -1,12 +1,12 @@
 # Twitch Farming
 
-Нативное настольное приложение для автоматического сбора Twitch Channel Points и бесплатных Twitch Drops с дополнительным мониторингом Kick-каналов.
+Нативное настольное приложение для Twitch Channel Points и Drops с отдельным экспериментальным Kick Channel Points фармом.
 
 ## Технологии
 
 - Python 3.11.
 - PySide6-Essentials (Qt6) для интерфейса.
-- Отдельный backend для Twitch и Kick API, авторизации, инвентаря, кэша и автообновления.
+- Отдельный backend для Twitch и Kick, авторизации, инвентаря, кэша и автообновления.
 - Qt thread pool для фоновых задач интерфейса.
 
 Нативный интерфейс Qt6 работает без внешнего браузерного runtime. В интерфейсе используются оригинальные звуки Kenney UI Audio (CC0): отдельные эффекты наведения, клика, навигации и переключателей. Звуки наведения приглушены и защищены от частого повторения. Их можно отключить в настройках приложения.
@@ -15,7 +15,9 @@
 
 Открой Twitch Farming.exe из GitHub Releases или запусти start.bat.
 
-При первом подключении введи логин Twitch и подтверди авторизацию на официальной странице. Для Kick создай приложение в Kick Developer Settings, задай Redirect URL `http://localhost:8765/callback`, затем введи Client ID и Client Secret в настройках и подтверди OAuth 2.1 в браузере. Kick Client Secret и токены сохраняются через Windows DPAPI или Android Keystore. Пароль Twitch приложение не запрашивает и не сохраняет. Kick-каналы отображаются в общей сетке, показывают эфир, категорию и зрителей. Официальный Kick API не предоставляет механизм начисления наград за время просмотра, поэтому Kick не включается в Twitch-фарм. Авторизационная сессия хранится отдельно от настроек и шифруется средствами Windows DPAPI для текущего пользователя. Каналы и переключатели сохраняются в JSON в %APPDATA%\Twitch Farming\config.json.
+При первом подключении введи логин Twitch и подтверди авторизацию на официальной странице. Для Kick войди на kick.com в браузере, открой F12 → Application → Cookies → https://kick.com, скопируй cookie `session_token` целиком и вставь её в Настройки → Аккаунт Kick. Developer App, Client ID и Client Secret не нужны. Токен хранится отдельно в зашифрованном файле через Windows DPAPI. Пароль Twitch приложение не запрашивает и не сохраняет. Kick-каналы отображаются в общей сетке; после включения переключателя «Экспериментальный фарм Kick» приложение отправляет viewer-события через внутренний WebSocket Kick и получает Channel Points не более чем на двух эфирах одновременно. Twitch-движок и Kick-движок работают отдельно. Каналы и переключатели сохраняются в JSON в %APPDATA%\Twitch Farming\config.json.
+
+**Риск:** Kick-фарм основан на undocumented API веб-плеера, не на официальном API. Kick может менять протокол или ограничить аккаунт за автоматизацию. Используй на свой риск. Не передавай `session_token` другим людям.
 
 ## Структура
 
@@ -25,7 +27,7 @@
 - `generate_ui_sounds.py` — подготовка оригинальных WAV-эффектов из Kenney UI Audio.
 - `assets/sounds/KENNEY-CC0-LICENSE.txt` — лицензия CC0 на звуки Kenney UI Audio.
 - `backend.py` — Twitch API, Kick API, состояние, Drops, кэширование и обновление.
-- `kick_api.py` — официальный Kick OAuth 2.1 и Public API.
+- `kick_api.py` — работа с локальной Kick-сессией, Channel Points API и viewer WebSocket.
 - `engine/` — движок Channel Points Miner.
 - `requirements.txt` — зависимости.
 
