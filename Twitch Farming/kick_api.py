@@ -42,7 +42,10 @@ class KickCallbackHandler(BaseHTTPRequestHandler):
             "error": str((values.get("error_description") or values.get("error") or [""])[0]),
         }
         self.server.callback_event.set()
-        body = b"<!doctype html><html><head><meta charset='utf-8'><title>Kick authorization</title></head><body style='font-family:Arial;background:#101018;color:#eee;text-align:center;padding:48px'><h2>Kick account connected</h2><p>You can close this tab and return to Twitch Farming.</p></body></html>"
+        if self.server.callback_payload.get("error"):
+            body = b"<!doctype html><html><head><meta charset='utf-8'><title>Kick authorization</title></head><body style='font-family:Arial;background:#101018;color:#eee;text-align:center;padding:48px'><h2>Kick authorization was not completed</h2><p>Close this tab and check the message in Twitch Farming.</p></body></html>"
+        else:
+            body = b"<!doctype html><html><head><meta charset='utf-8'><title>Kick authorization</title></head><body style='font-family:Arial;background:#101018;color:#eee;text-align:center;padding:48px'><h2>Kick account connected</h2><p>You can close this tab and return to Twitch Farming.</p></body></html>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
