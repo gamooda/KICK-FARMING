@@ -22,6 +22,7 @@ from kick_api import KICK_REDIRECT_URI, KICK_SCOPES, KickClient
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
 check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs must retain their platform identity.")
+check(channel_api.normalize_channel("kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs without a scheme must be accepted.")
 check(channel_api.normalize_channel("kick:SomeChannel") == "kick:somechannel", "Explicit Kick channel IDs must normalize consistently.")
 check(channel_api.normalize_channel("https://www.twitch.tv/SomeChannel") == "somechannel", "Existing Twitch channel URLs must remain unchanged.")
 check(KICK_REDIRECT_URI == "http://localhost:8765/callback", "Kick OAuth must use the documented local callback configured in app settings.")
