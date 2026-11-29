@@ -631,7 +631,6 @@ class ChannelProfileWorker(threading.Thread):
                         self.app.update_channel_profile(channel_id, self.kick_client.get_channel_profile(slug))
                     except Exception as error:
                         self.app.update_channel_profile(channel_id, {"loaded": True, "platform": "kick", "error": str(error)[:180]})
-                self.app.persist_kick_session(self.kick_client)
             if self.client is not None:
                 for offset in range(0, len(twitch_targets), 100):
                     batch = twitch_targets[offset:offset + 100]
@@ -1656,6 +1655,9 @@ class TwitchFarmingApi:
             self.kick_farm_status = str(status or "")
             self.kick_status = "KICK ПОДКЛЮЧЁН · " + self.kick_username
             self._set_status_locked("●  ФАРМ TWITCH + KICK" if self.engine_worker is not None and self.engine_worker.is_alive() else "●  ФАРМ KICK", "#35D49A")
+            self.online_channels.difference_update(
+                login for login in self.channels if str(login).startswith("kick:")
+            )
             for item in self.kick_watch_slots:
                 login = str(item.get("login") or "")
                 if login:
@@ -3620,6 +3622,7 @@ class TwitchFarmingApi:
                 self.refresh_channel_profiles()
             top_channels, channel_balances, channel_currency = self._refresh_channel_balances_locked()
             watch_slots = []
+            kick_watch_slots = [dict(item) for item in self.kick_watch_slots]
             watch_rotation = {}
             if self.session_running:
                 engine = self.engine_worker
@@ -3631,6 +3634,16 @@ class TwitchFarmingApi:
                     watch_slots = list(getattr(twitch_client, "active_watch_channels", []) or [])
                 if twitch_client is not None and callable(getattr(twitch_client, "get_watch_rotation_state", None)):
                     watch_rotation = twitch_client.get_watch_rotation_state()
+            if not watch_slots and kick_watch_slots:
+                watch_slots = kick_watch_slots[:2]
+            channel_balances.update({
+                login: max(0, int(points))
+                for login, points in self.kick_points.items()
+                if login in self.channels
+            })
+            for login in self.channels:
+                if str(login).startswith("kick:"):
+                    channel_currency[login] = {"name": "Channel Points", "icon_url": ""}
             logs = [dict(item) for item in self.log_records if item["id"] > after]
             avatar_cache_logins = {
                 login for login, profile in self.channel_profiles.items()
@@ -3676,6 +3689,9 @@ class TwitchFarmingApi:
                 "kick_error": self.kick_error,
                 "kick_client_id": str(self.kick_credentials.get("client_id") or ""),
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
+                "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
+                "kick_farm_status": self.kick_farm_status,
+                "kick_watch_slots": kick_watch_slots,
                 "auth_code": self.auth_code,
                 "auth_error": self.auth_error,
                 "auth_worker_state": self.auth_worker_state,
