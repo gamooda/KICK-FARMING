@@ -1703,7 +1703,7 @@ class TwitchFarmingApi:
             if mode == "edit":
                 channel = self.normalize_channel(raw_value)
                 if not channel:
-                    return {"ok": False, "message": "Укажи корректный логин или ссылку Twitch."}
+                    return {"ok": False, "message": "Укажи корректный Twitch-логин или ссылку Twitch/Kick."}
                 if old not in self.channels:
                     return {"ok": False, "message": "Канал больше не найден."}
                 if channel != old and channel in self.channels:
