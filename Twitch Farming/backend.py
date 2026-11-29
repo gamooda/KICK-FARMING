@@ -1387,6 +1387,10 @@ class TwitchFarmingApi:
         self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
         self.kick_error = ""
         self.kick_auth_worker = None
+        self.kick_farm_worker = None
+        self.kick_watch_slots = []
+        self.kick_points = {}
+        self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
         self.session_running = False
         self.update_install_requested = False
         self.session_started_at = 0.0
@@ -3023,7 +3027,7 @@ class TwitchFarmingApi:
             self._apply_ui_state_queue_locked()
             if self.update_install_requested:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
-            if self.engine_worker is not None and self.engine_worker.is_alive():
+            if self.session_running or (self.engine_worker is not None and self.engine_worker.is_alive()) or (self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()):
                 return {"ok": False, "message": "Сбор уже запущен."}
         saved = self.save_settings(payload)
         if not saved.get("ok"):
@@ -3031,22 +3035,29 @@ class TwitchFarmingApi:
         with self.lock:
             if self.update_install_requested:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
-            username = self.username
             twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
-            if self.channels and not twitch_channels:
-                return {"ok": False, "message": "В списке есть только Kick-каналы. Сейчас Kick поддерживает мониторинг эфиров, но не фарм наград за просмотр. Добавь Twitch-канал для запуска фарма."}
-            if not username:
+            kick_channels = [item for item in self.channels if str(item).startswith("kick:")]
+            kick_enabled = bool(self.app_settings.get("kick_experimental_farm"))
+            use_kick = bool(kick_channels and kick_enabled)
+            if kick_channels and kick_enabled and not self.kick_authenticated:
+                return {"ok": False, "message": "Сначала подключи Kick через session_token в настройках."}
+            if not twitch_channels and not use_kick:
+                if kick_channels:
+                    return {"ok": False, "message": "Включи «Экспериментальный фарм Kick» в настройках приложения."}
+                return {"ok": False, "message": "Добавь хотя бы один Twitch- или Kick-канал."}
+            username = self.username
+            if twitch_channels and not username:
                 return {"ok": False, "message": "Укажи логин Twitch."}
-            if self.auth_worker is not None and self.auth_worker.is_alive():
+            if twitch_channels and self.auth_worker is not None and self.auth_worker.is_alive():
                 return {"ok": False, "message": "Ожидается подтверждение Twitch."}
-            if not self.authenticated or self.authenticated_username != username or self.api_client is None:
-                start_auth = True
-            else:
-                start_auth = False
-            if self.engine_worker is not None and self.engine_worker.is_alive():
-                return {"ok": False, "message": "Сбор уже запущен."}
-            if not self.channels:
-                return {"ok": False, "message": "Добавь хотя бы один Twitch-канал для фарма."}
+            start_auth = bool(
+                twitch_channels
+                and (
+                    not self.authenticated
+                    or self.authenticated_username != username
+                    or self.api_client is None
+                )
+            )
             if start_auth:
                 pass
             else:
@@ -3058,10 +3069,19 @@ class TwitchFarmingApi:
                 self.events = []
                 options = dict(self.options)
                 options["bet_settings"] = dict(self.bet_settings)
-                self._set_status_locked("●  ЗАПУСК", "#F0B65A")
-                self.engine_worker = EngineWorker(self, username, twitch_channels, options, self.api_client)
-                worker = self.engine_worker
-                worker.start()
+                workers = []
+                if twitch_channels:
+                    self._set_status_locked("●  ЗАПУСК TWITCH", "#F0B65A")
+                    self.engine_worker = EngineWorker(self, username, twitch_channels, options, self.api_client)
+                    workers.append(self.engine_worker)
+                if use_kick:
+                    self.kick_farm_status = "ЗАПУСК KICK…"
+                    self.kick_farm_worker = KickFarmWorker(self, self.kick_client, kick_channels)
+                    workers.append(self.kick_farm_worker)
+                if not twitch_channels:
+                    self._set_status_locked("●  ЗАПУСК KICK", "#F0B65A")
+                for worker in workers:
+                    worker.start()
         if start_auth:
             self.login(username)
             return {"ok": True, "message": "Сначала подтверди вход в Twitch, затем нажми «Запустить» ещё раз."}
@@ -3069,8 +3089,11 @@ class TwitchFarmingApi:
 
     def stop_farm(self):
         with self.lock:
-            worker = self.engine_worker
-            if worker is None or not worker.is_alive():
+            twitch_worker = self.engine_worker
+            kick_worker = self.kick_farm_worker
+            twitch_running = bool(twitch_worker is not None and twitch_worker.is_alive())
+            kick_running = bool(kick_worker is not None and kick_worker.is_alive())
+            if not twitch_running and not kick_running:
                 return {"ok": False, "message": "Сбор не запущен."}
             self._set_status_locked("●  ОСТАНОВКА", "#F0B65A")
             self.session_started_at = 0.0
@@ -3082,7 +3105,10 @@ class TwitchFarmingApi:
             self.drops_focus_campaign_name = ""
             self.drops_focus_login = ""
             self.drops_focus_status = ""
-        worker.request_stop()
+        if twitch_running:
+            twitch_worker.request_stop()
+        if kick_running:
+            kick_worker.request_stop()
         return {"ok": True, "message": "Остановка запрошена."}
 
     def enqueue_ui_state(self, event_type, **payload):
@@ -3116,9 +3142,11 @@ class TwitchFarmingApi:
     def _finish_engine_worker_locked(self, worker):
         if self.engine_worker is not worker:
             return
-        self.session_running = False
-        self.session_started_at = 0.0
         self.engine_worker = None
+        kick_running = bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive())
+        self.session_running = kick_running
+        if not kick_running:
+            self.session_started_at = 0.0
         focus_worker = self.drops_focus_worker
         if focus_worker is not None:
             focus_worker.stop_event.set()
@@ -3139,7 +3167,10 @@ class TwitchFarmingApi:
         self.temporary_channels.clear()
         if temporary:
             self._append_event_locked("Временные Drops-каналы удалены после завершения фарма: " + str(len(temporary)))
-        self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+        if not kick_running:
+            self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+        else:
+            self._set_status_locked("●  ФАРМ KICK", "#35D49A")
 
     def engine_finished(self, worker):
         self.enqueue_ui_state("engine_finished", worker=worker)
