@@ -239,7 +239,10 @@ class KickClient:
         broadcaster_id = str(channel.get("broadcaster_user_id") or channel.get("user_id") or "")
         user = {}
         if broadcaster_id:
-            users = self.request("GET", "/public/v1/users", params={"id": broadcaster_id})
+            try:
+                users = self.request("GET", "/public/v1/users", params={"id": broadcaster_id})
+            except KickApiError:
+                users = []
             if isinstance(users, list) and users:
                 user = users[0] if isinstance(users[0], dict) else {}
             elif isinstance(users, dict):
