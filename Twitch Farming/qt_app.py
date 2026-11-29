@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox a
 
 from backend import APP_DIR, APP_VERSION, DEFAULT_APP_SETTINGS, DEFAULT_BET_SETTINGS, DEFAULT_OPTIONS, FILTER_KEYS, ICON_FILE, OPTION_NAMES, STRATEGIES, TwitchFarmingApi
 from i18n import get_language, set_language, translate_text
+from generate_ui_sounds import generate_sounds as generate_ui_sounds
 
 
 APP_TITLE = "Twitch Farming"
@@ -5231,6 +5232,8 @@ class MainWindow(QMainWindow):
 def main():
     if not acquire_single_instance():
         return
+    if not getattr(sys, "frozen", False):
+        generate_ui_sounds(Path(__file__).resolve().parent / "assets" / "sounds")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_TITLE)
