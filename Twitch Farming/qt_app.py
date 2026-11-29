@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox a
 
 from backend import APP_DIR, APP_VERSION, DEFAULT_APP_SETTINGS, DEFAULT_BET_SETTINGS, DEFAULT_OPTIONS, FILTER_KEYS, ICON_FILE, OPTION_NAMES, STRATEGIES, TwitchFarmingApi
 from i18n import get_language, set_language, translate_text
+from generate_ui_sounds import generate_sounds as generate_ui_sounds
 
 
 APP_TITLE = "Twitch Farming"
@@ -36,11 +37,11 @@ UI_ICON_CELLS = {"logo": 0, "channels": 1, "drops": 2, "bonuses": 3, "rewards": 
 APP_ICON_FILE = RESOURCE_ROOT / "assets" / "app.ico"
 UI_PREFERENCES_FILE = APP_DIR / "ui_preferences.json"
 UI_SOUND_FILES = {
-    "click": "click_001.wav",
-    "toggle": "toggle_001.wav",
-    "notification": "bong_001.wav",
-    "success": "confirmation_001.wav",
-    "error": "error_001.wav",
+    "click": "click.wav",
+    "toggle": "toggle.wav",
+    "notification": "notification.wav",
+    "success": "success.wav",
+    "error": "error.wav",
 }
 _INSTANCE_MUTEX_HANDLE = None
 _UI_SOUND_PLAYER = None
@@ -61,7 +62,9 @@ class UISoundPlayer:
         if not path.is_file():
             return
         try:
-            winsound.PlaySound(str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+            flags |= getattr(winsound, "SND_NOSTOP", 0)
+            winsound.PlaySound(str(path), flags)
         except (RuntimeError, OSError):
             pass
 
@@ -4861,12 +4864,24 @@ class MainWindow(QMainWindow):
         phase = str(state.get("phase") or "idle")
         self.update_version.setText(translate_text("Текущая версия: v{version}").format(version=str(state.get("current_version") or APP_VERSION)))
         self.update_status.setText(str(state.get("status") or "Нажмите кнопку, чтобы проверить наличие новой версии на GitHub."))
-        busy = phase in ("checking", "downloading", "extracting", "installing")
+        busy = phase in ("checking", "downloading", "extracting", "stopping", "installing")
         self.update_check_button.setEnabled(not busy and phase != "downloaded")
-        action_visible = phase in ("available", "downloading", "extracting", "downloaded", "installing")
+        action_visible = phase in ("available", "downloading", "extracting", "downloaded", "stopping", "installing")
         self.update_download_button.setVisible(action_visible)
-        self.update_download_button.setText("Обновить" if phase == "downloaded" else "Установить")
+        if phase == "downloaded":
+            button_text = "Перезапустить и обновить"
+        elif phase == "stopping":
+            button_text = "Остановка фарма…"
+        elif phase == "installing":
+            button_text = "Перезапуск…"
+        elif phase in ("downloading", "extracting"):
+            button_text = "Скачивание…"
+        else:
+            button_text = "Скачать обновление"
+        self.update_download_button.setText(button_text)
         self.update_download_button.setEnabled(phase in ("available", "downloaded"))
+        if hasattr(self, "farm_button"):
+            self.farm_button.setEnabled(phase not in ("stopping", "installing"))
         progress_visible = busy
         self.update_progress.setVisible(progress_visible)
         self.update_progress.setValue(max(0, min(100, int(float(state.get("percent") or 0)))))
@@ -4880,13 +4895,10 @@ class MainWindow(QMainWindow):
     def _download_update(self):
         phase = str((self.update_state or {}).get("phase") or "")
         if phase == "downloaded":
-            if self.latest_state.get("session_running"):
-                self._notify("Остановите фарм, чтобы применить обновление.")
-                return
-            self._call("install_update", message="Применение обновления запущено.")
+            self._call("install_update", message="Обновление будет применено автоматически. Текущая сессия фарма завершится перед перезапуском.")
             return
         if phase == "available":
-            self._call("download_update", message="Загрузка обновления запущена. Фарм можно не останавливать.")
+            self._call("download_update", message="Загрузка обновления запущена. Фарм продолжает работать до применения обновления.")
 
     def _clear_logs(self):
         def completed(result, error):
@@ -5146,6 +5158,8 @@ class MainWindow(QMainWindow):
 def main():
     if not acquire_single_instance():
         return
+    if not getattr(sys, "frozen", False):
+        generate_ui_sounds(Path(__file__).resolve().parent / "assets" / "sounds")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_TITLE)

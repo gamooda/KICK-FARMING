@@ -1180,6 +1180,7 @@ class TwitchFarmingApi:
         self.engine_worker = None
         self.api_client = None
         self.session_running = False
+        self.update_install_requested = False
         self.session_started_at = 0.0
         self.status_text = "●  НЕ ЗАПУЩЕН"
         self.status_color = "#A9B2C3"
@@ -2639,6 +2640,8 @@ class TwitchFarmingApi:
     def start_farm(self, payload):
         with self.lock:
             self._apply_ui_state_queue_locked()
+            if self.update_install_requested:
+                return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
             if self.engine_worker is not None and self.engine_worker.is_alive():
                 return {"ok": False, "message": "Сбор уже запущен."}
         saved = self.save_settings(payload)
@@ -3580,9 +3583,6 @@ class TwitchFarmingApi:
                 pass
 
     def install_update(self):
-        with self.lock:
-            if self.session_running or (self.engine_worker is not None and self.engine_worker.is_alive()):
-                return {"ok": False, "message": "Остановите фарм и дождитесь его завершения перед применением обновления."}
         with self.update_lock:
             if self.update_worker is not None and self.update_worker.is_alive():
                 return {"ok": False, "message": "Операция обновления уже выполняется."}
@@ -3591,32 +3591,82 @@ class TwitchFarmingApi:
             install_dir = self.update_install_dir
             backup_dir = self.update_backup_dir
             if not staging_dir or not executable or not install_dir or not backup_dir:
-                return {"ok": False, "message": "Сначала нажмите «Установить» и дождитесь подготовки обновления."}
+                return {"ok": False, "message": "Сначала скачай обновление и дождись подготовки архива."}
             if not Path(staging_dir).is_dir() or not (Path(staging_dir) / "_internal").is_dir():
-                return {"ok": False, "message": "Подготовленные файлы обновления не найдены. Скачайте обновление повторно."}
-            worker = threading.Thread(
-                target=self._install_update_worker,
-                args=(str(staging_dir), str(executable), str(install_dir), str(backup_dir)),
-                name="GitHubUpdateInstall",
-                daemon=True,
-            )
+                return {"ok": False, "message": "Подготовленные файлы обновления не найдены. Скачай обновление повторно."}
+        with self.lock:
+            if self.update_install_requested:
+                return {"ok": False, "message": "Применение обновления уже запущено."}
+            self.update_install_requested = True
+            engine_worker = self.engine_worker
+            farm_active = bool(self.session_running or (engine_worker is not None and engine_worker.is_alive()))
+        if farm_active:
+            self.stop_farm()
+        worker = threading.Thread(
+            target=self._prepare_update_install_worker,
+            args=(str(staging_dir), str(executable), str(install_dir), str(backup_dir), engine_worker, farm_active),
+            name="GitHubUpdateInstall",
+            daemon=True,
+        )
+        with self.update_lock:
             self.update_worker = worker
         self._set_update_state(
-            phase="installing",
-            percent=100.0,
-            status="Подготовка применения обновления…",
+            phase="stopping" if farm_active else "installing",
+            percent=0.0 if farm_active else 100.0,
+            status="Останавливаю фарм перед перезапуском и обновлением…" if farm_active else "Подготовка применения обновления…",
             error="",
         )
         try:
             worker.start()
         except Exception as error:
+            with self.lock:
+                self.update_install_requested = False
             self._set_update_state(
                 phase="downloaded",
                 error=str(error) or error.__class__.__name__,
-                status="Не удалось запустить применение обновления. Повторите попытку.",
+                status="Не удалось запустить применение обновления. Повтори попытку.",
             )
             return {"ok": False, "message": str(error)}
-        return {"ok": True, "installing": True}
+        return {"ok": True, "installing": True, "stopping_farm": farm_active}
+
+    def _prepare_update_install_worker(self, staging_dir, executable, install_dir, backup_dir, engine_worker, farm_active):
+        try:
+            if engine_worker is not None:
+                deadline = time.monotonic() + 120.0
+                while engine_worker.is_alive() and time.monotonic() < deadline:
+                    time.sleep(0.25)
+                if engine_worker.is_alive():
+                    raise RuntimeError("Фарм не остановился за 120 секунд. Обновление не применено, попробуй ещё раз.")
+            with self.lock:
+                current_worker = self.engine_worker
+                if current_worker is not None and current_worker.is_alive():
+                    raise RuntimeError("Обнаружена активная сессия фарма. Обновление пока не применено.")
+                if current_worker is not None:
+                    self._finish_engine_worker_locked(current_worker)
+                elif self.session_running:
+                    self.session_running = False
+                    self.session_started_at = 0.0
+                    self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+            self._set_update_state(
+                phase="installing",
+                percent=100.0,
+                status="Фарм остановлен. Перезапускаю приложение для установки обновления…" if farm_active else "Перезапускаю приложение для установки обновления…",
+                error="",
+            )
+            self._install_update_worker(staging_dir, executable, install_dir, backup_dir)
+            state = self.get_update_state()
+            if str(state.get("phase") or "") != "installing":
+                with self.lock:
+                    self.update_install_requested = False
+        except Exception as error:
+            with self.lock:
+                self.update_install_requested = False
+            self._set_update_state(
+                phase="downloaded",
+                update_available=True,
+                error=str(error) or error.__class__.__name__,
+                status="Фарм остановлен, но обновление не применено. Проверь сообщение и нажми «Обновить» повторно.",
+            )
 
     def _install_update_worker(self, staging_dir, executable, install_dir, backup_dir):
         import subprocess

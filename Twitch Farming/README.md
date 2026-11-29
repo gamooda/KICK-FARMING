@@ -22,7 +22,7 @@
 - `app.py` — точка входа.
 - `qt_app.py` — нативный интерфейс Qt6.
 - `assets/ui_icons.png` — атлас логотипа и иконок бокового меню.
-- `assets/sounds/` — WAV-эффекты интерфейса Kenney Interface Sounds (CC0).
+- `generate_ui_sounds.py` — генерация коротких WAV-звуков с мягкими атаками и затуханием; файлы создаются перед сборкой.
 - `backend.py` — Twitch API, состояние, Drops, кэширование и обновление.
 - `engine/` — движок Channel Points Miner.
 - `requirements.txt` — зависимости.
