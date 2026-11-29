@@ -1078,8 +1078,9 @@ class ChannelCard(QFrame):
     def __init__(self, login, profile, balance, currency, slot, temporary, image_cache, remove_callback, edit_callback, move_callback, actions_enabled=True, parent=None, loading=False, queued=False):
         super().__init__(parent)
         self.login = str(login or "").strip().lower()
-        login = self.login
         profile = profile if isinstance(profile, dict) else {}
+        self.is_kick = self.login.startswith("kick:")
+        login = self.login.split(":", 1)[1] if self.is_kick else self.login
         is_live = bool(profile.get("is_live"))
         currency = currency if isinstance(currency, dict) else {}
         self.setObjectName("channelCard")
@@ -1105,6 +1106,10 @@ class ChannelCard(QFrame):
         live.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         live.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(live, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        if self.is_kick:
+            platform_badge = QLabel("KICK")
+            platform_badge.setObjectName("purpleBadge")
+            top.addWidget(platform_badge, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
 
         self.actions_panel = QFrame(self)
@@ -1118,8 +1123,9 @@ class ChannelCard(QFrame):
         open_button.setObjectName("cardAction")
         open_button.setSvgIcon("external", 13)
         open_button.setFixedSize(21, 21)
-        open_button.setToolTip("Открыть на Twitch")
-        open_button.clicked.connect(lambda checked=False, value=login: QDesktopServices.openUrl(QUrl("https://www.twitch.tv/" + value)))
+        open_button.setToolTip("Открыть на Kick" if self.is_kick else "Открыть на Twitch")
+        open_url = "https://kick.com/" + login if self.is_kick else "https://www.twitch.tv/" + login
+        open_button.clicked.connect(lambda checked=False, value=open_url: QDesktopServices.openUrl(QUrl(value)))
         action_layout.addWidget(open_button)
 
         move = QPushButton()
@@ -1212,27 +1218,33 @@ class ChannelCard(QFrame):
         self.login_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root.addWidget(self.login_label)
 
-        balance_row = QHBoxLayout()
-        balance_row.setContentsMargins(0, 0, 0, 0)
-        balance_row.setSpacing(4)
-        balance_row.addStretch(1)
-        self.currency_icon = QLabel()
-        self.currency_icon.setFixedSize(18, 18)
-        self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.currency_icon.setObjectName("channelCurrencyIcon")
-        self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
-        balance_row.addWidget(self.currency_icon)
-        points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
-        points.setObjectName("channelBalance")
-        balance_row.addWidget(points)
-        currency_name = QLabel(str(currency.get("name") or "Channel Points"))
-        currency_name.setObjectName("channelCurrencyName")
-        currency_name.setMaximumWidth(66)
-        currency_name.setMinimumWidth(0)
-        currency_name.setWordWrap(False)
-        balance_row.addWidget(currency_name)
-        balance_row.addStretch(1)
-        root.addLayout(balance_row)
+        if self.is_kick:
+            platform_info = QLabel(str(profile.get("game_name") or "Канал Kick"))
+            platform_info.setObjectName("channelCurrencyName")
+            platform_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            root.addWidget(platform_info)
+        else:
+            balance_row = QHBoxLayout()
+            balance_row.setContentsMargins(0, 0, 0, 0)
+            balance_row.setSpacing(4)
+            balance_row.addStretch(1)
+            self.currency_icon = QLabel()
+            self.currency_icon.setFixedSize(18, 18)
+            self.currency_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.currency_icon.setObjectName("channelCurrencyIcon")
+            self.currency_icon.setPixmap(_svg_icon_pixmap("coin", "#D8C7F6", 14, self.devicePixelRatioF()))
+            balance_row.addWidget(self.currency_icon)
+            points = QLabel(f"{_ui_int(balance):,}".replace(",", " "))
+            points.setObjectName("channelBalance")
+            balance_row.addWidget(points)
+            currency_name = QLabel(str(currency.get("name") or "Channel Points"))
+            currency_name.setObjectName("channelCurrencyName")
+            currency_name.setMaximumWidth(66)
+            currency_name.setMinimumWidth(0)
+            currency_name.setWordWrap(False)
+            balance_row.addWidget(currency_name)
+            balance_row.addStretch(1)
+            root.addLayout(balance_row)
 
         if is_live:
             viewers = int(profile.get("viewer_count") or 0)
@@ -4421,7 +4433,7 @@ class MainWindow(QMainWindow):
                     card.setMinimumHeight(72)
                 self.channels_grid.addWidget(card, index // columns, index % columns, Qt.AlignmentFlag.AlignTop)
             if not channels:
-                empty_text = "Список каналов пуст. Добавь первый Twitch-канал."
+                empty_text = "Список каналов пуст. Добавь Twitch- или Kick-канал."
             elif not visible:
                 empty_text = "По запросу ничего не найдено."
             else:
@@ -4510,7 +4522,7 @@ class MainWindow(QMainWindow):
             return
         self._show_dialog(
             "Редактировать канал",
-            translate_text("Укажи новый Twitch-логин или ссылку для @{login}:").format(login=login),
+            translate_text("Укажи новый логин или ссылку Twitch/Kick для @{login}:").format(login=login),
             input_mode="single",
             initial_value=login,
             callback=lambda accepted, value: self._call("save_channel_editor", "edit", login, value, [], message="Канал сохранён.") if accepted and value.strip() else None
@@ -4521,7 +4533,7 @@ class MainWindow(QMainWindow):
             return
         self._show_dialog(
             "Добавить каналы",
-            "Вставь Twitch-логины или ссылки, по одному на строку:",
+            "Вставь Twitch-логины или ссылки twitch.tv и kick.com, по одной на строку:",
             buttons=[("Отмена", False), ("Добавить", True)],
             input_mode="multiline",
             callback=lambda accepted, value: self._call("save_channel_editor", "add", "", value, [], message="Каналы добавлены.") if accepted and value.strip() else None
