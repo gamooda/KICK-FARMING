@@ -1608,8 +1608,8 @@ class TwitchFarmingApi:
 
     def normalize_channel(self, value):
         value = str(value or "").strip()
-        kick = bool(re.match(r"^(?:kick:|https?://(?:www\.)?kick\.com/)", value, flags=re.IGNORECASE))
-        value = re.sub(r"^(?:kick:|https?://(?:www\.)?kick\.com/)", "", value, flags=re.IGNORECASE)
+        kick = bool(re.match(r"^(?:kick:|(?:https?://)?(?:www\.)?kick\.com/)", value, flags=re.IGNORECASE))
+        value = re.sub(r"^(?:kick:|(?:https?://)?(?:www\.)?kick\.com/)", "", value, flags=re.IGNORECASE)
         value = re.sub(r"^(?:https?://)?(?:www\.)?twitch\.tv/", "", value, flags=re.IGNORECASE)
         value = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
         value = value.lstrip("@").strip().lower()
