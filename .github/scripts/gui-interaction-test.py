@@ -116,14 +116,15 @@ def main():
         "username": "gui_test_user",
         "channels": ["alpha_live", "beta_live", "offline_channel"],
         "channel_profiles": {
-            "alpha_live": {"display_name": "Alpha Live", "is_live": True, "viewer_count": 1234},
-            "beta_live": {"display_name": "Beta Live", "is_live": True, "viewer_count": 87},
+            "alpha_live": {"display_name": "Alpha Live", "is_live": True, "viewer_count": 1234, "game_name": "Grand Theft Auto VI", "game_id": "1867279146", "stream_title": "GTA VI test stream"},
+            "beta_live": {"display_name": "Beta Live", "is_live": True, "viewer_count": 87, "game_name": "Fortnite", "game_id": "33214"},
             "offline_channel": {"display_name": "Offline Channel", "is_live": False}
         },
         "channel_balances": {"alpha_live": 12450, "beta_live": 783, "offline_channel": 1500},
         "channel_currency": {},
         "online_channels": ["alpha_live", "beta_live"],
         "watch_slots": {},
+        "watch_status": {},
         "logs": [
             {"id": 1, "level": "INFO", "line": "GUI TEST · Приложение запущено"},
             {"id": 2, "level": "WARNING", "line": "GUI TEST · Проверка уведомлений"}
@@ -202,6 +203,8 @@ def main():
     check(len(channel_cards) == 3, "The channel grid did not render all sample cards.")
     heights = {card.login: card.height() for card in channel_cards}
     check(heights["offline_channel"] < heights["alpha_live"], "Offline channel card is not shorter than a live card.")
+    alpha_card = next(card for card in channel_cards if card.login == "alpha_live")
+    check(alpha_card.viewers is not None and "Grand Theft Auto VI" in alpha_card.viewers.text(), "The live Twitch category is missing from the channel card.")
 
     queued_probe = qt_app.ChannelCard(
         "queued_probe",
@@ -232,6 +235,7 @@ def main():
         "channel_balances": {**window.latest_state["channel_balances"], "kick:kick_test_live": 420},
         "online_channels": ["alpha_live", "beta_live", "kick:kick_test_live"],
         "watch_slots": [{"username": "alpha_live"}, {"username": "beta_live"}],
+        "watch_status": {"alpha_live": {"state": "accepted", "detail": "Spade HTTP 204", "updated_at": __import__("time").time()}},
         "kick_watch_slots": [{"login": "kick:kick_test_live", "slug": "kick_test_live", "display_name": "Kick Test Live", "points": 420}],
         "session_running": True,
         "twitch_farm_running": True,
@@ -240,6 +244,10 @@ def main():
         "kick_farm_status": "АКТИВНО: kick_test_live"
     })
     window._render_active_slots()
+    window._render_channels()
+    alpha_card = window._channel_card_widgets["alpha_live"]
+    check(alpha_card.property("watchState") == "accepted", "The active channel card did not follow the accepted watch status.")
+    check(alpha_card.findChild(qt_app.QtLabel, "channelAcceptedBadge") is not None, "The accepted watch badge was not rendered.")
     check(window.active_panel.isVisible() and window._active_panel_target == 118, "The Twitch active-farm panel did not render independently.")
     check(window.kick_active_panel.isVisible(), "The separate Kick active-farm panel did not appear.")
     check(window.slot_cards[0].property("login") == "alpha_live", "A Kick channel leaked into the Twitch active slots.")
@@ -273,6 +281,28 @@ def main():
     check("refresh_followed_channels" in window.api.calls, "The Followers refresh button did not invoke its action.")
     window._render_followers()
     screenshot(window, "03-followers.png")
+    window.followed_state = {
+        "loaded": True,
+        "updated_at": 123.0,
+        "channels": [
+            {
+                "login": f"follower_{index}",
+                "display_name": f"Follower {index}",
+                "is_live": index % 3 == 0,
+                "viewer_count": 2500 - index,
+                "game_name": "GTA VI" if index % 3 == 0 else "",
+                "avatar_url": "",
+            }
+            for index in range(1200)
+        ],
+    }
+    window._followers_data_signature = None
+    window._render_followers()
+    check(len(window._followers_items) == 1200, "The follower data model did not retain the complete list.")
+    check(window.followers_grid.count() <= 45, "Follower virtualization rendered too many cards at once.")
+    window.followers_scroll.verticalScrollBar().setValue(window.followers_scroll.verticalScrollBar().maximum())
+    process(app)
+    check(window.followers_grid.count() <= 45, "Scrolling followers rendered the full list instead of the visible window.")
 
     click(window.nav_buttons[1])
     window._render_drops()
@@ -397,6 +427,7 @@ def main():
     check(window.ui_sound_volume_slider.value() == qt_app.UI_SOUND_DEFAULT_VOLUME == 15, "The default interface sound volume must be low.")
     window.ui_sound_volume_slider.setValue(32)
     check(window.ui_sound_volume == 32 and qt_app._UI_SOUND_PLAYER.volume == 32, "The interface sound volume slider must update the live audio mixer.")
+    check("QSlider#uiSoundVolume::groove:horizontal" in window.styleSheet(), "The sound slider is missing its themed groove.")
     window.ui_sound_volume_slider.setValue(15)
     screenshot(window, "05-settings.png")
     window.toast_timer.stop()

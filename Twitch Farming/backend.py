@@ -743,6 +743,10 @@ class ChannelProfileWorker(threading.Thread):
                                 "platform": "twitch",
                                 "is_live": False,
                                 "display_name": user.get("display_name") or login,
+                                "game_name": "",
+                                "game_id": "",
+                                "stream_title": "",
+                                "viewer_count": 0,
                                 "error": "",
                             }
                             avatar = str(user.get("profile_image_url") or "")
@@ -752,6 +756,9 @@ class ChannelProfileWorker(threading.Thread):
                             if stream:
                                 profile["is_live"] = True
                                 profile["stream_title"] = str(stream.get("title") or "")
+                                profile["game_name"] = str(stream.get("game_name") or "")
+                                profile["game_id"] = str(stream.get("game_id") or "")
+                                profile["stream_started_at"] = str(stream.get("started_at") or "")
                                 profile["viewer_count"] = int(stream.get("viewer_count") or 0)
                             self.app.update_channel_profile(login, profile)
                     except Exception as error:
@@ -3707,6 +3714,9 @@ class TwitchFarmingApi:
                         "display_name": str(user.get("display_name") or login),
                         "avatar_url": avatar if avatar.startswith("https://") else "",
                         "is_live": bool(stream),
+                        "game_name": str((stream or {}).get("game_name") or ""),
+                        "game_id": str((stream or {}).get("game_id") or ""),
+                        "stream_title": str((stream or {}).get("title") or ""),
                         "viewer_count": int((stream or {}).get("viewer_count") or 0),
                         "error": "",
                     })
