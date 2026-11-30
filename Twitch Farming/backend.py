@@ -1977,6 +1977,18 @@ class TwitchFarmingApi:
             if not twitch_running:
                 self.session_started_at = 0.0
                 self._set_status_locked("●  НЕ ЗАПУЩЕН", "#A9B2C3")
+            temporary_kick = [login for login in self.temporary_channels if str(login).startswith("kick:")]
+            for login in temporary_kick:
+                self.temporary_channels.pop(login, None)
+                if login in self.channels:
+                    self.channels.remove(login)
+                self.online_channels.discard(login)
+                self.channel_profiles.pop(login, None)
+                self.channel_balances.pop(login, None)
+                self.channel_points_branding_cache.pop(login, None)
+                self.watch_status.pop(login, None)
+            if temporary_kick:
+                self._append_event_locked("Временные Kick Drops-каналы удалены: " + str(len(temporary_kick)))
             self._append_event_locked("Фарм Kick остановлен.")
 
     def logout_kick(self):
@@ -2553,9 +2565,14 @@ class TwitchFarmingApi:
                 self.kick_followed_updated_at = time.time()
 
     def refresh_drops_inventory(self, force=False):
+        kick_result = self.refresh_kick_drops(force)
+        twitch_worker = None
         with self.lock:
-            if not self.authenticated or self.api_client is None:
-                return {"ok": False, "message": "Сначала подключи аккаунт Twitch."}
+            twitch_ready = bool(self.authenticated and self.api_client is not None)
+            if not twitch_ready:
+                if kick_result.get("ok"):
+                    return kick_result
+                return {"ok": False, "message": "Подключи аккаунт Twitch или Kick."}
             if self.drops_worker is not None and self.drops_worker.is_alive():
                 return {"ok": True, "loading": True}
             if (
@@ -2564,19 +2581,46 @@ class TwitchFarmingApi:
                 and not self.drops_error
                 and time.time() - self.drops_updated_at < 150
             ):
-                return {"ok": True, "cached": True}
+                return {"ok": True, "loading": bool(kick_result.get("loading")), "cached": True}
             self.drops_loading = True
             self.drops_event.clear()
             self.drops_error = ""
             self.drops_followers_error = ""
             self.drops_request_id += 1
             request_id = self.drops_request_id
-            worker = DropsInventoryWorker(self, self.api_client, request_id)
-            self.drops_worker = worker
+            twitch_worker = DropsInventoryWorker(self, self.api_client, request_id)
+            self.drops_worker = twitch_worker
+        try:
+            twitch_worker.start()
+        except Exception as error:
+            self.finish_drops_worker(twitch_worker, request_id, [], str(error))
+            if not kick_result.get("ok"):
+                return {"ok": False, "message": str(error)}
+        return {"ok": True, "loading": True}
+
+    def refresh_kick_drops(self, force=False):
+        with self.lock:
+            if not self.kick_authenticated or self.kick_client is None:
+                return {"ok": False, "message": "Сначала подключи аккаунт Kick."}
+            if self.kick_drops_worker is not None and self.kick_drops_worker.is_alive():
+                return {"ok": True, "loading": True}
+            if (
+                not force
+                and self.kick_drops_loaded
+                and not self.kick_drops_error
+                and time.time() - self.kick_drops_updated_at < 150
+            ):
+                return {"ok": True, "cached": True}
+            self.kick_drops_loading = True
+            self.kick_drops_error = ""
+            self.kick_drops_request_id += 1
+            request_id = self.kick_drops_request_id
+            worker = KickDropsWorker(self, self.kick_client, request_id)
+            self.kick_drops_worker = worker
         try:
             worker.start()
         except Exception as error:
-            self.finish_drops_worker(worker, request_id, [], str(error))
+            self.finish_kick_drops_worker(worker, request_id, [], str(error))
             return {"ok": False, "message": str(error)}
         return {"ok": True, "loading": True}
 
@@ -2590,6 +2634,11 @@ class TwitchFarmingApi:
                 "followers_error": self.drops_followers_error,
                 "updated_at": self.drops_updated_at,
                 "active_campaigns": len(self.drops_campaigns),
+                "kick_campaigns": [dict(item) for item in self.kick_drops_campaigns],
+                "kick_loading": bool(self.kick_drops_loading),
+                "kick_loaded": bool(self.kick_drops_loaded),
+                "kick_error": self.kick_drops_error,
+                "kick_updated_at": self.kick_drops_updated_at,
                 "focus": {
                     "campaign_id": self.drops_focus_campaign_id,
                     "campaign_name": self.drops_focus_campaign_name,
@@ -2597,6 +2646,18 @@ class TwitchFarmingApi:
                     "status": self.drops_focus_status,
                 } if self.drops_focus_campaign_id else {},
             }
+
+    def finish_kick_drops_worker(self, worker, request_id, campaigns, error=""):
+        with self.lock:
+            if self.kick_drops_worker is not worker or self.kick_drops_request_id != request_id:
+                return
+            self.kick_drops_worker = None
+            self.kick_drops_loading = False
+            self.kick_drops_loaded = True
+            self.kick_drops_error = str(error or "")[:500]
+            if not error:
+                self.kick_drops_campaigns = [dict(item) for item in campaigns if isinstance(item, dict)]
+                self.kick_drops_updated_at = time.time()
 
     def finish_drops_worker(self, worker, request_id, campaigns, error="", followers_error="", catalog_streamers=None):
         completed_focus_id = ""
@@ -3396,13 +3457,10 @@ class TwitchFarmingApi:
                 return {"ok": False, "message": "Подготавливается обновление. Дождись перезапуска приложения."}
             twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]
             kick_channels = [item for item in self.channels if str(item).startswith("kick:")]
-            kick_enabled = bool(self.app_settings.get("kick_experimental_farm"))
-            use_kick = bool(kick_channels and kick_enabled)
-            if kick_channels and kick_enabled and not self.kick_authenticated:
-                return {"ok": False, "message": "Сначала подключи Kick через session_token в настройках."}
+            use_kick = bool(kick_channels)
+            if kick_channels and not self.kick_authenticated:
+                return {"ok": False, "message": "Сначала подключи аккаунт Kick в настройках."}
             if not twitch_channels and not use_kick:
-                if kick_channels:
-                    return {"ok": False, "message": "Включи «Экспериментальный фарм Kick» в настройках приложения."}
                 return {"ok": False, "message": "Добавь хотя бы один Twitch- или Kick-канал."}
             username = self.username
             if twitch_channels and not username:
@@ -3514,8 +3572,12 @@ class TwitchFarmingApi:
         self.drops_focus_campaign_name = ""
         self.drops_focus_login = ""
         self.drops_focus_status = ""
-        temporary = list(self.temporary_channels)
+        temporary = [
+            login for login in self.temporary_channels
+            if not (kick_running and str(login).startswith("kick:"))
+        ]
         for login in temporary:
+            self.temporary_channels.pop(login, None)
             if login in self.channels:
                 self.channels.remove(login)
             self.online_channels.discard(login)
@@ -3523,7 +3585,6 @@ class TwitchFarmingApi:
             self.channel_balances.pop(login, None)
             self.channel_points_branding_cache.pop(login, None)
             self.watch_status.pop(login, None)
-        self.temporary_channels.clear()
         if temporary:
             self._append_event_locked("Временные Drops-каналы удалены после завершения фарма: " + str(len(temporary)))
         if not kick_running:
@@ -4042,6 +4103,7 @@ class TwitchFarmingApi:
                 "auth_status": self.auth_status,
                 "kick_authenticated": bool(self.kick_authenticated and self.kick_client is not None),
                 "kick_username": self.kick_username,
+                "kick_account_profile": dict(self.kick_account_profile),
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
                 "kick_auth_code": self.kick_auth_code,
