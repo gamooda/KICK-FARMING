@@ -873,7 +873,7 @@ class DropsInventoryWorker(threading.Thread):
                 configured_logins = list(dict.fromkeys(
                     str(login).strip().lower()
                     for login in self.app.channels
-                    if str(login).strip()
+                    if str(login).strip() and not str(login).strip().lower().startswith("kick:")
                 ))
             live_channels_by_login = {
                 str(item.get("login") or "").lower(): dict(item)
