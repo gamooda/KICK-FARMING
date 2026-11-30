@@ -773,10 +773,16 @@ assert fresh_account_snapshot[0]["game"] == "Grand Theft Auto VI"
 assert fresh_account_snapshot[0]["started"] is False
 assert [drop["id"] for drop in fresh_account_snapshot[0]["drops"]] == ["gtavi-dvd-chest"]
 
+catalog_response_campaign = dict(
+    snapshot_campaign_gta_vi,
+    status="UPCOMING",
+    startsAt="2026-01-01T00:00:00Z",
+    endsAt="2099-12-01T07:59:59Z",
+)
 catalog_response = SimpleNamespace(
     status_code=200,
     headers={"ETag": "public-reward-etag"},
-    json=lambda: {"campaigns": [snapshot_campaign_gta_vi]},
+    json=lambda: {"campaigns": [catalog_response_campaign]},
     raise_for_status=lambda: None,
 )
 twitch_module._PUBLIC_REWARD_CATALOG_CACHE = []
