@@ -399,7 +399,7 @@ for marker in (
     "setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)",
     "QScrollBar:vertical { background:transparent; width:6px;",
     "self.followers_grid = QGridLayout()",
-    "grid.addWidget(options, 1, 0, Qt.AlignmentFlag.AlignTop)",
+    "left_column.addWidget(options, 0, Qt.AlignmentFlag.AlignTop)",
     "Автор и дизайн: Dv4roka",
     "AI-ассистенты: ChatGPT & Google Gemini",
     "Папка с данными",
