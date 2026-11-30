@@ -2,6 +2,7 @@ pillow>=10.0.0
 PySide6-Essentials>=6.7.0,<7
 requests>=2.31.0
 curl_cffi>=0.17.0,<0.18.0
+qrcode>=8.2,<9
 websocket-client>=1.8.0
 python-dateutil>=2.9.0
 emoji>=2.10.0
