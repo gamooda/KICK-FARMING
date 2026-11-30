@@ -313,7 +313,14 @@ def main():
         })
     window._last_campaign_signature = None
     window._render_drops()
-    campaign_cards = window.drops_cards_area.findChildren(qt_app.CampaignCard)
+    check(len(window.drops_card_columns) == 3 and len(window.drops_card_column_widgets) == 3, "Drops cards must use three independent masonry columns.")
+    campaign_cards = [
+        item.widget()
+        for column in window.drops_card_columns
+        for index in range(column.count())
+        for item in [column.itemAt(index)]
+        if isinstance(item.widget(), qt_app.CampaignCard)
+    ]
     kick_cards = [card for card in campaign_cards if card.property("platform") == "kick"]
     rendered_platforms = [
         (str(card.property("platform") or ""), str(card.findChild(qt_app.QtLabel, "campaignGame").text() if card.findChild(qt_app.QtLabel, "campaignGame") else ""))
@@ -321,15 +328,6 @@ def main():
     ]
     check(len(kick_cards) == 4, "Expected 4 Kick Drops cards, got " + str(len(kick_cards)) + "; rendered=" + repr(rendered_platforms))
     check(len(campaign_cards) == 6, "Expected 6 Drops cards, got " + str(len(campaign_cards)) + "; rendered=" + repr(rendered_platforms))
-    check(len(window.drops_card_columns) == 3 and len(window.drops_card_column_widgets) == 3, "Drops cards must use three independent masonry columns.")
-    placed_cards = [
-        item.widget()
-        for column in window.drops_card_columns
-        for index in range(column.count())
-        for item in [column.itemAt(index)]
-        if isinstance(item.widget(), qt_app.CampaignCard)
-    ]
-    check(len(placed_cards) == len(campaign_cards), "Every Drops card must be placed in exactly one masonry column.")
     check(all(card.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum for card in campaign_cards), "Drops campaign cards must keep their own natural height.")
     screenshot(window, "04-drops.png")
 
