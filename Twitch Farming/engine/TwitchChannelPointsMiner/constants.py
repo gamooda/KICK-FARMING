@@ -123,7 +123,7 @@ class GQLOperations:
     }
     Inventory = {
         "operationName": "Inventory",
-        "variables": {"fetchRewardCampaigns": False},
+        "variables": {"fetchRewardCampaigns": True},
         # "variables": {},
         "extensions": {
             "persistedQuery": {
@@ -144,7 +144,7 @@ class GQLOperations:
     ViewerDropsDashboard = {
         "operationName": "ViewerDropsDashboard",
         # "variables": {},
-        "variables": {"fetchRewardCampaigns": False},
+        "variables": {"fetchRewardCampaigns": True},
         "extensions": {
             "persistedQuery": {
                 "version": 1,
