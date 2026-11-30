@@ -16,7 +16,7 @@ def check(condition, message):
         raise AssertionError(message)
 
 
-from backend import TwitchFarmingApi
+from backend import KickDropsWorker, TwitchFarmingApi
 from kick_api import KickApiError, KickClient
 
 
@@ -32,11 +32,94 @@ check("class KickFollowedChannelsWorker(threading.Thread)" in backend_source and
 check('if str(login).strip() and not str(login).strip().lower().startswith("kick:")' in backend_source, "Kick channel logins must never be sent to Twitch Helix streams.")
 kick_api_source = (APP / "kick_api.py").read_text(encoding="utf-8")
 check('"/api/v1/channels/followed"' in kick_api_source and '"https://web.kick.com/api/v1/drops/campaigns"' in kick_api_source and "profilepic" in kick_api_source and "recent_livestream" in kick_api_source, "Kick follows must use the followed-channel route and parse profile pictures and recent livestream data.")
+check('def get_live_channels_for_category(' in kick_api_source and '"/v1/livestreams"' in kick_api_source and '"category_id": category_id' in kick_api_source and 'sort": "viewer_count_desc"' in kick_api_source and 'def get_subcategory(' in kick_api_source, "Open Kick Drops campaigns must query live broadcasts by numeric category ID, not the generic directory.")
+check('if not raw_channels:' in backend_source and 'self.client.get_live_channels_for_category(' in backend_source and 'campaign_category_id' in backend_source, "Kick Drops campaigns without a channel allow-list must discover live streams from their own category.")
 check("self.app.kick_session_invalid(self, message)" in backend_source and "use_kick = bool(kick_channels)" in backend_source and "kick_experimental_farm" not in backend_source, "Kick farming must start automatically for configured Kick channels and stop on expired sessions.")
 check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
 check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
 check("qrcode.make(verification_url)" in qt_source and "отсканируй QR-код" in qt_source and "kick_account_avatar" in qt_source, "Kick settings must provide QR-based mobile approval and account avatar.")
 
+
+category_api = KickClient.__new__(KickClient)
+category_api._cloudflare_json = lambda url, params=None, authenticated=True, timeout=25: {
+    "data": {
+        "livestreams": [
+            {
+                "viewer_count": 4200,
+                "channel": {
+                    "slug": "gta_streamer",
+                    "user": {
+                        "username": "GTA Streamer",
+                        "profile_picture": "https://files.kick.com/profiles/gta.webp"
+                    }
+                },
+                "category": {"id": 1234, "name": "Grand Theft Auto VI (GTA)", "slug": "grand-theft-auto-vi-gta"}
+            },
+            {
+                "viewer_count": 99999,
+                "channel": {"slug": "wrong_game_streamer"},
+                "category": {"id": 777, "name": "Slots", "slug": "slots"}
+            }
+        ]
+    }
+}
+category_streams = category_api.get_live_channels_for_category("1234", "grand-theft-auto-vi-gta", "Grand Theft Auto VI (GTA)")
+check(len(category_streams) == 1 and category_streams[0]["slug"] == "gta_streamer", "Kick's category directory must return only streams for the campaign category.")
+check(category_streams[0]["viewer_count"] == 4200 and category_streams[0]["avatar_url"] == "https://files.kick.com/profiles/gta.webp", "Kick category discovery must preserve viewer counts and avatars.")
+check(category_api._cloudflare_json.__name__ == "<lambda>", "Kick category discovery fixture must be injected.")
+
+class FakeOpenKickDropsClient:
+    def __init__(self):
+        self.directory_calls = []
+
+    def get_drop_campaigns(self):
+        return [{
+            "id": "gta6-open",
+            "name": "Grand Theft Auto VI Drops",
+            "status": "active",
+            "category": {
+                "id": 1234,
+                "name": "Grand Theft Auto VI (GTA)",
+                "slug": "grand-theft-auto-vi-gta"
+            },
+            "channels": [],
+            "rewards": [{
+                "id": "gta6-reward",
+                "name": "GTA VI Reward",
+                "imageUrl": "https://files.kick.com/drops/reward-image/test.png",
+                "requiredUnits": 60
+            }]
+        }]
+
+    def get_drop_progress(self):
+        return []
+
+    def get_live_channels_for_category(self, category_id, category_slug, game_name):
+        self.directory_calls.append((category_id, category_slug, game_name))
+        return [{
+            "slug": "gta_streamer",
+            "display_name": "GTA Streamer",
+            "avatar_url": "https://files.kick.com/profiles/gta.webp",
+            "viewer_count": 4200,
+            "game_name": game_name,
+            "game_slug": category_slug,
+            "is_live": True
+        }]
+
+class FakeKickDropsApp:
+    def __init__(self):
+        self.result = None
+
+    def finish_kick_drops_worker(self, worker, request_id, campaigns, error=""):
+        self.result = {"campaigns": campaigns, "error": error}
+
+fake_drops_client = FakeOpenKickDropsClient()
+fake_drops_app = FakeKickDropsApp()
+KickDropsWorker(fake_drops_app, fake_drops_client, 1).run()
+check(fake_drops_app.result and not fake_drops_app.result["error"], "Kick open Drops campaign discovery must complete without an error.")
+check(fake_drops_client.directory_calls == [("1234", "grand-theft-auto-vi-gta", "Grand Theft Auto VI (GTA)")], "Open Kick campaigns must request the live directory using their category ID.")
+check(len(fake_drops_app.result["campaigns"]) == 1, "The open Kick campaign must remain visible.")
+check([item["login"] for item in fake_drops_app.result["campaigns"][0]["streamers"]] == ["kick:gta_streamer"], "Open Kick campaigns must show currently-live streams from the matching category.")
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
 check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs must retain their platform identity.")

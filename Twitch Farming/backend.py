@@ -1349,6 +1349,7 @@ class KickDropsWorker(threading.Thread):
         try:
             raw_campaigns = self.client.get_drop_campaigns()
             kick_profile_cache = {}
+            category_stream_cache = {}
             try:
                 progress = self.client.get_drop_progress()
             except Exception as progress_error:
@@ -1367,7 +1368,36 @@ class KickDropsWorker(threading.Thread):
                 if status in ("expired", "ended", "completed", "cancelled", "canceled", "inactive"):
                     continue
                 category = raw.get("category") if isinstance(raw.get("category"), dict) else {}
-                game_name = str(category.get("name") or raw.get("game") or "Kick").strip()
+                if not category and isinstance(raw.get("game"), dict):
+                    category = raw.get("game")
+                game_value = raw.get("game")
+                game_name = str(
+                    category.get("name")
+                    or raw.get("game_name")
+                    or raw.get("gameName")
+                    or (game_value if isinstance(game_value, str) else "")
+                    or "Kick"
+                ).strip()
+                campaign_category_id = str(
+                    category.get("id")
+                    or category.get("category_id")
+                    or category.get("categoryId")
+                    or raw.get("category_id")
+                    or raw.get("categoryId")
+                    or raw.get("game_id")
+                    or raw.get("gameId")
+                    or ""
+                ).strip()
+                campaign_category_slug = str(
+                    category.get("slug")
+                    or raw.get("category_slug")
+                    or raw.get("categorySlug")
+                    or raw.get("game_slug")
+                    or raw.get("gameSlug")
+                    or ""
+                ).strip().lower()
+                if not campaign_category_slug and game_name:
+                    campaign_category_slug = re.sub(r"[^a-z0-9]+", "-", game_name.casefold()).strip("-")
                 campaign_id = str(raw.get("id") or "")
                 progress_campaign = progress_by_campaign.get(campaign_id, {})
                 campaign_units = next(
@@ -1445,7 +1475,76 @@ class KickDropsWorker(threading.Thread):
                     continue
                 streamers = []
                 raw_channels = raw.get("channels") or []
-                for channel in raw_channels[:40] if isinstance(raw_channels, list) else []:
+                if not isinstance(raw_channels, list):
+                    raw_channels = []
+                discovery_mode = "campaign-channels" if raw_channels else "open-category"
+                directory_streams = []
+                if not raw_channels:
+                    if not campaign_category_id and campaign_category_slug:
+                        try:
+                            category_info = self.client.get_subcategory(campaign_category_slug)
+                            campaign_category_id = str(category_info.get("id") or "")
+                            if category_info.get("name"):
+                                game_name = str(category_info.get("name") or game_name)
+                            if category_info.get("slug"):
+                                campaign_category_slug = str(category_info.get("slug") or campaign_category_slug)
+                        except Exception as category_error:
+                            logging.getLogger("twitch_farming.kick").warning(
+                                "Kick Drops category ID lookup failed campaign=%s game=%s slug=%s: %s",
+                                campaign_id,
+                                game_name,
+                                campaign_category_slug,
+                                category_error,
+                            )
+                    if campaign_category_id:
+                        cache_key = campaign_category_id
+                        if cache_key not in category_stream_cache:
+                            try:
+                                category_stream_cache[cache_key] = self.client.get_live_channels_for_category(
+                                    campaign_category_id,
+                                    campaign_category_slug,
+                                    game_name,
+                                )
+                            except Exception as directory_error:
+                                category_stream_cache[cache_key] = []
+                                logging.getLogger("twitch_farming.kick").warning(
+                                    "Kick Drops category livestream lookup failed campaign=%s game=%s category_id=%s: %s",
+                                    campaign_id,
+                                    game_name,
+                                    campaign_category_id,
+                                    directory_error,
+                                )
+                        directory_streams = list(category_stream_cache.get(cache_key) or [])
+                        raw_channels = [
+                            {
+                                "slug": item.get("slug"),
+                                "user": {
+                                    "username": item.get("display_name") or item.get("slug"),
+                                    "profile_picture": item.get("avatar_url") or "",
+                                },
+                                "is_live": True,
+                                "viewer_count": item.get("viewer_count") or 0,
+                                "livestream": {
+                                    "is_live": True,
+                                    "viewer_count": item.get("viewer_count") or 0,
+                                    "categories": [{
+                                        "id": campaign_category_id,
+                                        "name": item.get("game_name") or game_name,
+                                        "slug": item.get("game_slug") or campaign_category_slug,
+                                    }],
+                                },
+                            }
+                            for item in directory_streams
+                            if isinstance(item, dict) and item.get("slug")
+                        ]
+                    else:
+                        logging.getLogger("twitch_farming.kick").warning(
+                            "Kick Drops open campaign has no category ID; live stream search skipped campaign=%s game=%s slug=%s.",
+                            campaign_id,
+                            game_name,
+                            campaign_category_slug,
+                        )
+                for channel in raw_channels[:40]:
                     if not isinstance(channel, dict):
                         continue
                     user = channel.get("user") if isinstance(channel.get("user"), dict) else {}
@@ -1454,6 +1553,9 @@ class KickDropsWorker(threading.Thread):
                         or channel.get("channel_slug")
                         or channel.get("channelSlug")
                         or user.get("username")
+                        or user.get("slug")
+                        or channel.get("user_slug")
+                        or channel.get("user_username")
                         or ""
                     ).strip().lower()
                     if not slug:
@@ -1492,7 +1594,7 @@ class KickDropsWorker(threading.Thread):
                     if not is_live:
                         continue
                     categories = live_source.get("categories") if isinstance(live_source.get("categories"), list) else []
-                    category = categories[0] if categories and isinstance(categories[0], dict) else {}
+                    stream_category = categories[0] if categories and isinstance(categories[0], dict) else {}
                     avatar = str(
                         user.get("profile_picture")
                         or user.get("profilepic")
@@ -1523,11 +1625,20 @@ class KickDropsWorker(threading.Thread):
                         ),
                         "avatar_url": avatar if avatar.startswith("https://") else "",
                         "viewer_count": viewer_count,
-                        "game_name": str(category.get("name") or channel.get("category_name") or ""),
+                        "game_name": str(stream_category.get("name") or channel.get("category_name") or game_name),
                         "is_live": True,
                         "url": "https://kick.com/" + slug,
                     })
                 streamers.sort(key=lambda item: int(item.get("viewer_count") or 0), reverse=True)
+                logging.getLogger("twitch_farming.kick").info(
+                    "Kick Drops stream search campaign=%s game=%s category_id=%s mode=%s: directory=%s, matched=%s.",
+                    campaign_id,
+                    game_name,
+                    campaign_category_id or "unknown",
+                    discovery_mode,
+                    len(directory_streams),
+                    len(streamers),
+                )
                 if not campaign_id:
                     continue
                 campaigns.append({
@@ -1540,8 +1651,14 @@ class KickDropsWorker(threading.Thread):
                     "name": str(raw.get("name") or "Кампания Kick"),
                     "game": game_name,
                     "game_name": game_name,
-                    "game_slug": str(category.get("slug") or ""),
-                    "game_image_url": self._image_url(category.get("image_url") or category.get("imageUrl")),
+                    "game_slug": campaign_category_slug,
+                    "game_id": campaign_category_id,
+                    "game_image_url": self._image_url(
+                        category.get("image_url")
+                        or category.get("imageUrl")
+                        or category.get("banner_image_url")
+                        or category.get("bannerImageUrl")
+                    ),
                     "starts_at": raw.get("starts_at") or raw.get("startsAt"),
                     "ends_at": raw.get("ends_at") or raw.get("endsAt"),
                     "campaign_url": "https://kick.com/drops/campaigns",

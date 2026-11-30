@@ -276,13 +276,55 @@ def main():
 
     click(window.nav_buttons[1])
     window._render_drops()
-    kick_cards = [
-        window.drops_grid.itemAt(i).widget()
-        for i in range(window.drops_grid.count())
-        if isinstance(window.drops_grid.itemAt(i).widget(), qt_app.CampaignCard)
+    extra_campaigns = [
+        ("layout-kick-1", "KICK · GTA VI", 1),
+        ("layout-twitch-1", "Twitch · Test One", 3),
+        ("layout-kick-2", "KICK · Test Two", 2),
+        ("layout-twitch-2", "Twitch · Test Three", 4),
+        ("layout-kick-3", "KICK · Test Four", 1),
     ]
-    check(len(kick_cards) == 1, "The Kick Drops campaign card did not render.")
-    check(kick_cards[0].sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "Drops campaign cards must not stretch to match taller cards in the same row.")
+    for campaign_id, game_name, reward_count in extra_campaigns:
+        window.drops_state["kick_campaigns"].append({
+            "id": "kick:" + campaign_id,
+            "platform": "kick",
+            "status": "ACTIVE",
+            "started": True,
+            "in_inventory": True,
+            "name": game_name + " campaign",
+            "game": game_name,
+            "game_name": game_name,
+            "campaign_url": "https://kick.com/drops/campaigns",
+            "drops": [
+                {
+                    "id": campaign_id + "-reward-" + str(index),
+                    "name": "Reward " + str(index + 1) + " · " + game_name,
+                    "required_minutes": 60 * (index + 1),
+                    "watched_minutes": 10 * index,
+                    "percentage": min(100, int(10 * index * 100 / (60 * (index + 1)))),
+                    "claimed": False,
+                    "type": "WATCH",
+                    "source_type": "WATCH"
+                }
+                for index in range(reward_count)
+            ],
+            "streamers": []
+        })
+    window._last_campaign_signature = None
+    window._render_drops()
+    campaign_cards = window.drops_cards_area.findChildren(qt_app.CampaignCard)
+    kick_cards = [card for card in campaign_cards if card.property("platform") == "kick"]
+    check(len(kick_cards) == 4, "Kick Drops campaign cards did not all render.")
+    check(len(campaign_cards) == 6, "All synthetic Drops cards did not render.")
+    check(len(window.drops_card_columns) == 3 and len(window.drops_card_column_widgets) == 3, "Drops cards must use three independent masonry columns.")
+    placed_cards = [
+        item.widget()
+        for column in window.drops_card_columns
+        for index in range(column.count())
+        for item in [column.itemAt(index)]
+        if isinstance(item.widget(), qt_app.CampaignCard)
+    ]
+    check(len(placed_cards) == len(campaign_cards), "Every Drops card must be placed in exactly one masonry column.")
+    check(all(card.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum for card in campaign_cards), "Drops campaign cards must keep their own natural height.")
     screenshot(window, "04-drops.png")
 
     click(window.nav_buttons[3])

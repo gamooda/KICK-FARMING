@@ -1694,6 +1694,7 @@ class CampaignCard(QFrame):
     def __init__(self, campaign, image_cache, add_callback, parent=None, add_enabled=True, focus_callback=None, focused_campaign_id=""):
         super().__init__(parent)
         self.setObjectName("campaignCard")
+        self.setProperty("platform", str(campaign.get("platform") or "twitch").strip().lower())
         self.setMinimumWidth(220)
         self.setMaximumWidth(440)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
@@ -3382,7 +3383,12 @@ class MainWindow(QMainWindow):
         self.drops_grid.setContentsMargins(0, 0, 0, 0)
         self.drops_grid.setHorizontalSpacing(12)
         self.drops_grid.setVerticalSpacing(12)
-        self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        for column in range(3):
+            self.drops_grid.setColumnStretch(column, 1)
+        self.drops_card_columns = []
+        self.drops_card_column_widgets = []
+        self._drops_card_width = 0
         self.drops_list = self.drops_grid
         layout.addWidget(self.drops_cards_area)
         layout.addStretch()
@@ -5005,12 +5011,16 @@ class MainWindow(QMainWindow):
     def _update_drops_card_widths(self):
         if not hasattr(self, "drops_grid") or not hasattr(self, "drops_scroll"):
             return
-        width = self.drops_scroll.viewport().width()
-        card_width = max(220, min(440, int((max(1, width) - 24) // 3)))
-        for index in range(self.drops_grid.count()):
-            widget = self.drops_grid.itemAt(index).widget()
-            if isinstance(widget, CampaignCard):
-                widget.setFixedWidth(card_width)
+        width = max(
+            self.drops_scroll.viewport().width(),
+            self.drops_cards_area.width() if hasattr(self, "drops_cards_area") else 0,
+        )
+        if width <= 0:
+            return
+        card_width = max(220, min(440, int((width - 24) // 3)))
+        if card_width != int(getattr(self, "_drops_card_width", 0) or 0):
+            self._last_campaign_signature = None
+            QTimer.singleShot(0, self._render_drops)
 
     def _render_drops(self):
         if not hasattr(self, "drops_grid"):
@@ -5074,6 +5084,8 @@ class MainWindow(QMainWindow):
             return
         self._last_campaign_signature = signature
         self._clear_layout(self.drops_grid)
+        self.drops_card_columns = []
+        self.drops_card_column_widgets = []
 
         loading_sources = []
         errors = []
@@ -5101,8 +5113,25 @@ class MainWindow(QMainWindow):
             empty.setWordWrap(True)
             self.drops_grid.addWidget(empty, 0, 0, 1, 3)
         else:
-            width = self.drops_scroll.viewport().width() if hasattr(self, "drops_scroll") else self.width() - 280
+            width = max(
+                self.drops_scroll.viewport().width() if hasattr(self, "drops_scroll") else 0,
+                self.drops_cards_area.width(),
+                self.width() - 280,
+            )
             card_width = max(220, min(440, int((max(1, width) - 24) // 3)))
+            self._drops_card_width = card_width
+            column_heights = [0, 0, 0]
+            for column in range(3):
+                column_widget = QWidget()
+                column_widget.setObjectName("dropsCardColumn")
+                column_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+                column_layout = QVBoxLayout(column_widget)
+                column_layout.setContentsMargins(0, 0, 0, 0)
+                column_layout.setSpacing(12)
+                column_layout.addStretch(1)
+                self.drops_grid.addWidget(column_widget, 0, column, Qt.AlignmentFlag.AlignTop)
+                self.drops_card_columns.append(column_layout)
+                self.drops_card_column_widgets.append(column_widget)
             for index, campaign in enumerate(campaigns):
                 card = CampaignCard(
                     campaign,
@@ -5113,7 +5142,16 @@ class MainWindow(QMainWindow):
                     focused_campaign_id=focus_campaign_id,
                 )
                 card.setFixedWidth(card_width)
-                self.drops_grid.addWidget(card, index // 3, index % 3, Qt.AlignmentFlag.AlignTop)
+                card_height = max(1, card.sizeHint().height())
+                target_column = min(range(3), key=lambda value: column_heights[value])
+                column_layout = self.drops_card_columns[target_column]
+                column_layout.insertWidget(
+                    column_layout.count() - 1,
+                    card,
+                    0,
+                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                )
+                column_heights[target_column] += card_height + 12
 
 
     def _toggle_drops_campaign_focus(self, campaign_id):

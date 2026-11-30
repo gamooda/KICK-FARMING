@@ -1,5 +1,6 @@
 import json
 import random
+import re
 import secrets
 import time
 import uuid
@@ -429,6 +430,121 @@ class KickClient:
         if isinstance(data, dict):
             data = data.get("progress") or data.get("campaigns") or data.get("data") or []
         return data if isinstance(data, list) else []
+
+    def get_subcategory(self, slug):
+        safe_slug = quote(str(slug or "").strip().lower(), safe="")
+        if not safe_slug:
+            raise KickApiError("Пустой slug категории Kick.")
+        payload = self._cloudflare_json(
+            KICK_MAIN + "/api/v1/subcategories/" + safe_slug,
+            authenticated=False,
+            timeout=20,
+        )
+        data = self._data(payload)
+        category_id = str(data.get("id") or data.get("category_id") or data.get("categoryId") or "").strip()
+        if not category_id:
+            raise KickApiError("Kick не вернул ID категории: " + str(slug))
+        return {
+            "id": category_id,
+            "name": str(data.get("name") or ""),
+            "slug": str(data.get("slug") or slug),
+        }
+
+    def get_live_channels_for_category(self, category_id, category_slug="", game_name=""):
+        category_id = str(category_id or "").strip()
+        if not category_id:
+            raise KickApiError("Для поиска стримов Kick требуется ID категории.")
+        payload = self._cloudflare_json(
+            KICK_WEB + "/v1/livestreams",
+            params={
+                "limit": 24,
+                "sort": "viewer_count_desc",
+                "category_id": category_id,
+            },
+            authenticated=False,
+            timeout=35,
+        )
+        data = payload.get("data", payload) if isinstance(payload, dict) else payload
+        if isinstance(data, list):
+            rows = data
+        elif isinstance(data, dict):
+            rows = data.get("livestreams") or data.get("streams") or data.get("data") or []
+        else:
+            rows = []
+        expected_slug = str(category_slug or "").strip().lower()
+        expected_name = re.sub(r"[^a-z0-9]+", "", str(game_name or "").casefold())
+        channels = {}
+        for item in rows if isinstance(rows, list) else []:
+            if not isinstance(item, dict):
+                continue
+            channel = item.get("channel") if isinstance(item.get("channel"), dict) else {}
+            category = item.get("category") if isinstance(item.get("category"), dict) else {}
+            if not category:
+                categories = item.get("categories") if isinstance(item.get("categories"), list) else []
+                category = next((value for value in categories if isinstance(value, dict)), {})
+            user = item.get("user") if isinstance(item.get("user"), dict) else {}
+            if not user:
+                user = channel.get("user") if isinstance(channel.get("user"), dict) else {}
+            if not user:
+                user = item.get("broadcaster_user") if isinstance(item.get("broadcaster_user"), dict) else {}
+            slug = str(
+                channel.get("slug")
+                or channel.get("username")
+                or item.get("channel_slug")
+                or item.get("slug")
+                or user.get("slug")
+                or user.get("username")
+                or ""
+            ).strip().lower()
+            if not slug:
+                continue
+            returned_id = str(category.get("id") or category.get("category_id") or "").strip()
+            returned_slug = str(category.get("slug") or "").strip().lower()
+            returned_name = str(category.get("name") or category.get("display_name") or "").strip()
+            returned_name_key = re.sub(r"[^a-z0-9]+", "", returned_name.casefold())
+            category_matches = bool(
+                (returned_id and returned_id == category_id)
+                or (expected_slug and returned_slug and returned_slug == expected_slug)
+                or (expected_name and returned_name_key and returned_name_key == expected_name)
+            )
+            if not category_matches:
+                continue
+            live_value = item.get("is_live")
+            if live_value is None:
+                live_value = item.get("isLive")
+            if isinstance(live_value, str) and live_value.strip().lower() not in ("1", "true", "yes", "on", "live"):
+                continue
+            if live_value is False:
+                continue
+            try:
+                viewers = max(0, int(item.get("viewer_count") or item.get("viewers") or 0))
+            except (TypeError, ValueError):
+                viewers = 0
+            avatar = str(
+                user.get("profile_picture")
+                or user.get("profilepic")
+                or user.get("profile_pic")
+                or user.get("avatar")
+                or channel.get("profile_picture")
+                or channel.get("profilepic")
+                or ""
+            )
+            channels[slug] = {
+                "slug": slug,
+                "display_name": str(
+                    user.get("username")
+                    or user.get("name")
+                    or channel.get("user_username")
+                    or channel.get("username")
+                    or slug
+                ),
+                "avatar_url": avatar if avatar.startswith("https://") else "",
+                "viewer_count": viewers,
+                "game_name": returned_name or str(game_name or ""),
+                "game_slug": returned_slug or expected_slug,
+                "is_live": True,
+            }
+        return sorted(channels.values(), key=lambda item: int(item.get("viewer_count") or 0), reverse=True)
 
     def get_channel_info(self, slug):
         slug = str(slug or "").strip().lower()
