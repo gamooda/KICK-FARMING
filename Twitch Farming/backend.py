@@ -941,6 +941,26 @@ class DropsInventoryWorker(threading.Thread):
             raw_campaigns = self.client.get_drop_inventory_snapshot(
                 available_campaigns_by_login
             )
+            raw_campaign_rows = raw_campaigns if isinstance(raw_campaigns, list) else []
+            sitewide_campaign_count = sum(
+                1
+                for item in raw_campaign_rows
+                if isinstance(item, dict) and bool(item.get("is_reward_campaign") or item.get("is_sitewide"))
+            )
+            gta_vi_campaign_found = any(
+                isinstance(item, dict)
+                and (
+                    str(item.get("id") or "").lower() == "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"
+                    or str(item.get("game_slug") or "").strip().lower() == "grand-theft-auto-vi"
+                )
+                for item in raw_campaign_rows
+            )
+            logging.getLogger("twitch_farming.drops").info(
+                "Twitch Drops snapshot: campaigns=%s, sitewide=%s, GTA_VI=%s.",
+                len(raw_campaign_rows),
+                sitewide_campaign_count,
+                "found" if gta_vi_campaign_found else "not-found",
+            )
             campaigns_by_id = {}
             catalog_targets = []
             followed_logins = {str(item.get("login") or "").lower() for item in followed}
