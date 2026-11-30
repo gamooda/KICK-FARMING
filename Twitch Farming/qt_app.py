@@ -3401,14 +3401,10 @@ class MainWindow(QMainWindow):
         self.kick_account_error.setObjectName("mutedText")
         self.kick_account_error.setWordWrap(True)
         account.layout().addWidget(self.kick_account_error)
-        self.kick_session_token_input = QtLineEdit()
-        self.kick_session_token_input.setPlaceholderText(translate_text("Kick session_token cookie"))
-        self.kick_session_token_input.setEchoMode(QtLineEdit.EchoMode.Password)
-        account.layout().addWidget(self.kick_session_token_input)
-        kick_token_help = QLabel(translate_text("Получение токена: войди на kick.com → F12 → Application → Cookies → https://kick.com → session_token. Скопируй значение cookie целиком."))
-        kick_token_help.setObjectName("smallMuted")
-        kick_token_help.setWordWrap(True)
-        account.layout().addWidget(kick_token_help)
+        kick_auth_help = QLabel(translate_text("Нажми «Подключить Kick»: откроется страница привязки устройства. Подтверди вход в своём аккаунте Kick — сессия сохранится автоматически."))
+        kick_auth_help.setObjectName("smallMuted")
+        kick_auth_help.setWordWrap(True)
+        account.layout().addWidget(kick_auth_help)
         kick_warning = QLabel(translate_text("Kick-фарм использует внутренний WebSocket веб-плеера, а не официальный API. Это экспериментальная функция: Kick может изменить её или ограничить аккаунт."))
         kick_warning.setObjectName("mutedText")
         kick_warning.setWordWrap(True)
@@ -4007,12 +4003,14 @@ class MainWindow(QMainWindow):
                 else:
                     kick_status = translate_text(raw_kick_status)
                 self.kick_account_status.setText(kick_status)
-                self.kick_account_error.setText(str(state.get("kick_error") or ""))
+                kick_error = str(state.get("kick_error") or "")
+                kick_auth_code = str(state.get("kick_auth_code") or "").strip()
+                if kick_auth_code:
+                    kick_error = "Код подтверждения: " + kick_auth_code + "\\nПодтверди вход в открытом браузере."
+                self.kick_account_error.setText(kick_error)
                 kick_authenticated = bool(state.get("kick_authenticated"))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
                 self.kick_logout_button.setEnabled(kick_authenticated or bool(state.get("kick_token_saved")))
-                if kick_authenticated and self.kick_session_token_input.text():
-                    self.kick_session_token_input.clear()
             self.farm_status.setStyleSheet("color:" + color + ";")
             running = bool(state.get("session_running"))
             self.farm_button.setText("Остановить фарм" if running else "Запустить фарм")
@@ -4625,16 +4623,25 @@ class MainWindow(QMainWindow):
         }
 
     def _login_kick(self):
-        session_token = self.kick_session_token_input.text().strip()
         self.kick_login_button.setEnabled(False)
         def completed(result, error):
-            self.kick_login_button.setEnabled(True)
             if error or not isinstance(result, dict) or not result.get("ok"):
+                self.kick_login_button.setEnabled(True)
                 self._notify(str(error or (result or {}).get("message") or "Не удалось подключить Kick."))
-            else:
-                self.kick_session_token_input.clear()
-                self._notify(str(result.get("message") or "Проверка сессии Kick запущена."))
-        self._run_task("kick-login", self.api.login_kick, (session_token,), completed)
+                return
+            verification_url = str(result.get("verification_url") or "").strip()
+            user_code = str(result.get("user_code") or "").strip()
+            opened = bool(verification_url and QDesktopServices.openUrl(QUrl(verification_url)))
+            if not opened and verification_url:
+                QApplication.clipboard().setText(verification_url)
+            message = "В браузере откроется страница Kick. Подтверди привязку устройства в аккаунте, в который хочешь войти."
+            if user_code:
+                message += "\\n\\nКод подтверждения: " + user_code
+            message += "\\n\\nКод действует 5 минут. Не сообщай его другим людям. После подтверждения аккаунт подключится автоматически."
+            if not opened:
+                message += "\\n\\nНе удалось открыть браузер автоматически. Ссылка скопирована в буфер обмена."
+            self._show_dialog("Подтверждение Kick", message, buttons=[("Понятно", True)])
+        self._run_task("kick-login", self.api.login_kick, (), completed)
 
     def _logout_kick(self):
         self._run_task("kick-logout", self.api.logout_kick, (), lambda result, error: self._notify(str(error or (result or {}).get("message") or "Kick отключён.")))
