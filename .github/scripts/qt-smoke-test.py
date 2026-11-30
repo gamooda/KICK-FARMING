@@ -33,7 +33,12 @@ check('if str(login).strip() and not str(login).strip().lower().startswith("kick
 kick_api_source = (APP / "kick_api.py").read_text(encoding="utf-8")
 check('"/api/v1/channels/followed"' in kick_api_source and '"https://web.kick.com/api/v1/drops/campaigns"' in kick_api_source and "profilepic" in kick_api_source and "recent_livestream" in kick_api_source, "Kick follows must use the followed-channel route and parse profile pictures and recent livestream data.")
 check('def get_live_channels_for_category(' in kick_api_source and '"/v1/livestreams"' in kick_api_source and '"category_id": category_id' in kick_api_source and 'sort": "viewer_count_desc"' in kick_api_source and 'def get_subcategory(' in kick_api_source, "Open Kick Drops campaigns must query live broadcasts by numeric category ID, not the generic directory.")
-check('if not raw_channels:' in backend_source and 'self.client.get_live_channels_for_category(' in backend_source and 'campaign_category_id' in backend_source, "Kick Drops campaigns without a channel allow-list must discover live streams from their own category.")
+check('if not raw_channels:' in backend_source and 'if not streamers and campaign_category_id:' in backend_source and 'self.client.get_live_channels_for_category(' in backend_source and 'category.get("kick_id")' in backend_source, "Kick Drops must use campaign category IDs and fall back to category discovery when configured channels are offline.")
+check('def _category_slug(' in backend_source and 'grand-theft-auto-vi' in backend_source, "GTA VI names and aliases must resolve to Kick's canonical category slug.")
+check('https://ext.cdn.kick.com/' in backend_source and 'drops/reward-image/' in backend_source, "Kick Drops reward images must use the current reward-image CDN.")
+check('ext.cdn.kick.com' in kick_api_source and 'parsed.hostname == "files.kick.com"' in kick_api_source, "Kick image loading must support the reward CDN without forwarding account cookies to it.")
+check('self.url.startswith(("https://files.kick.com/", "https://ext.cdn.kick.com/"))' in qt_source, "Qt image loading must route Kick reward CDN requests through the Kick image loader.")
+check('resized = Signal()' in qt_source and 'def _reflow_drops_columns(' in qt_source and 'card.resized.connect(self._schedule_drops_reflow)' in qt_source, "Drops cards must reflow masonry columns when their individual height changes.")
 check("self.app.kick_session_invalid(self, message)" in backend_source and "use_kick = bool(kick_channels)" in backend_source and "kick_experimental_farm" not in backend_source, "Kick farming must start automatically for configured Kick channels and stop on expired sessions.")
 check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
 check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
@@ -53,19 +58,28 @@ category_api._cloudflare_json = lambda url, params=None, authenticated=True, tim
                         "profile_picture": "https://files.kick.com/profiles/gta.webp"
                     }
                 },
-                "category": {"id": 1234, "name": "Grand Theft Auto VI (GTA)", "slug": "grand-theft-auto-vi-gta"}
+                "category": {"kick_id": 1234, "name": "Grand Theft Auto VI (GTA)", "slug": "grand-theft-auto-vi"}
             },
             {
                 "viewer_count": 99999,
                 "channel": {"slug": "wrong_game_streamer"},
-                "category": {"id": 777, "name": "Slots", "slug": "slots"}
+                "category": {"kick_id": 777, "name": "Slots", "slug": "slots"}
+            },
+            {
+                "viewer_count": 870,
+                "slug": "gta_streamer_without_category_metadata",
+                "is_live": True,
+                "user": {"username": "GTA Streamer Without Category Metadata"}
             }
         ]
     }
 }
 category_streams = category_api.get_live_channels_for_category("1234", "grand-theft-auto-vi-gta", "Grand Theft Auto VI (GTA)")
-check(len(category_streams) == 1 and category_streams[0]["slug"] == "gta_streamer", "Kick's category directory must return only streams for the campaign category.")
+check(len(category_streams) == 2 and category_streams[0]["slug"] == "gta_streamer" and category_streams[1]["slug"] == "gta_streamer_without_category_metadata", "Kick category directory must normalize GTA VI slugs, trust category-filtered rows without category metadata, and exclude other categories.")
 check(category_streams[0]["viewer_count"] == 4200 and category_streams[0]["avatar_url"] == "https://files.kick.com/profiles/gta.webp", "Kick category discovery must preserve viewer counts and avatars.")
+check(KickDropsWorker._category_slug("", "Grand Theft Auto VI (GTA)") == "grand-theft-auto-vi", "GTA VI display names must resolve to Kick's canonical category slug.")
+check(KickDropsWorker._image_url("drops/reward-image/test.png") == "https://ext.cdn.kick.com/drops/reward-image/test.png", "Relative Kick reward images must use ext.cdn.kick.com.")
+check(KickDropsWorker._image_url("https://files.kick.com/drops/reward-image/test.png") == "https://ext.cdn.kick.com/drops/reward-image/test.png", "Legacy Kick reward-image URLs must be upgraded to ext.cdn.kick.com.")
 check(category_api._cloudflare_json.__name__ == "<lambda>", "Kick category discovery fixture must be injected.")
 
 class FakeOpenKickDropsClient:
@@ -78,11 +92,11 @@ class FakeOpenKickDropsClient:
             "name": "Grand Theft Auto VI Drops",
             "status": "active",
             "category": {
-                "id": 1234,
+                "kick_id": 1234,
                 "name": "Grand Theft Auto VI (GTA)",
-                "slug": "grand-theft-auto-vi-gta"
+                "slug": "grand-theft-auto-vi"
             },
-            "channels": [],
+            "channels": [{"slug": "offline_campaign_channel", "is_live": False}],
             "rewards": [{
                 "id": "gta6-reward",
                 "name": "GTA VI Reward",
@@ -117,9 +131,10 @@ fake_drops_client = FakeOpenKickDropsClient()
 fake_drops_app = FakeKickDropsApp()
 KickDropsWorker(fake_drops_app, fake_drops_client, 1).run()
 check(fake_drops_app.result and not fake_drops_app.result["error"], "Kick open Drops campaign discovery must complete without an error.")
-check(fake_drops_client.directory_calls == [("1234", "grand-theft-auto-vi-gta", "Grand Theft Auto VI (GTA)")], "Open Kick campaigns must request the live directory using their category ID.")
+check(fake_drops_client.directory_calls == [("1234", "grand-theft-auto-vi", "Grand Theft Auto VI (GTA)")], "Kick Drops must use category kick_id and the canonical slug, then query the category when listed channels are offline.")
 check(len(fake_drops_app.result["campaigns"]) == 1, "The open Kick campaign must remain visible.")
-check([item["login"] for item in fake_drops_app.result["campaigns"][0]["streamers"]] == ["kick:gta_streamer"], "Open Kick campaigns must show currently-live streams from the matching category.")
+check([item["login"] for item in fake_drops_app.result["campaigns"][0]["streamers"]] == ["kick:gta_streamer"], "Kick campaigns must show currently-live streams from the matching category after listed channels are offline.")
+check(fake_drops_app.result["campaigns"][0]["drops"][0]["image_url"] == "https://ext.cdn.kick.com/drops/reward-image/test.png", "Kick Drops campaign rewards must resolve to the public reward CDN.")
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
 check(channel_api.normalize_channel("https://kick.com/SomeChannel") == "kick:somechannel", "Kick channel URLs must retain their platform identity.")
