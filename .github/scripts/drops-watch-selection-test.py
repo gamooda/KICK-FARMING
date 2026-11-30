@@ -800,6 +800,16 @@ assert "Authorization" not in public_catalog_headers and "Cookie" not in public_
 assert public_catalog_request.call_args.kwargs["timeout"] == (3, 8)
 assert public_catalog_first[0]["status"] == "ACTIVE", "A started campaign marked UPCOMING by a stale catalog status must be normalized using its date range."
 
+twitch_module._PUBLIC_REWARD_CATALOG_CACHE_AT = 0.0
+twitch_module._PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
+rate_limited_response = SimpleNamespace(status_code=429, headers={"Retry-After": "120"})
+with patch("TwitchChannelPointsMiner.classes.Twitch.requests.get", return_value=rate_limited_response) as rate_limited_request:
+    stale_catalog_first = twitch_module._get_public_twitch_reward_campaigns()
+    stale_catalog_second = twitch_module._get_public_twitch_reward_campaigns()
+assert len(stale_catalog_first) == 1 and len(stale_catalog_second) == 1, "Rate limiting must keep the last valid campaign catalog available."
+assert rate_limited_request.call_count == 1, "The Retry-After window must prevent immediate repeated public catalog requests."
+assert twitch_module._PUBLIC_REWARD_CATALOG_RETRY_AT > __import__("time").monotonic()
+
 assert GQLOperations.Inventory["variables"]["fetchRewardCampaigns"] is True
 assert GQLOperations.ViewerDropsDashboard["variables"]["fetchRewardCampaigns"] is True
 assert GQLOperations.Inventory["extensions"]["persistedQuery"]["sha256Hash"] == "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b"
