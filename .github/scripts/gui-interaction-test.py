@@ -308,7 +308,7 @@ def main():
     avatar_requests = []
     original_avatar_request = window.image_cache.request
     window.image_cache.request = lambda target, url, force=False: avatar_requests.append((id(target), url))
-    window._last_followed_signature = None
+    window._followers_data_signature = None
     window._render_followers()
     check(window.followers_grid.count() == 1200, "The full followed list was not rendered into the scroll layout.")
     follower_widget_ids = tuple(
@@ -316,6 +316,12 @@ def main():
         for index in range(window.followers_grid.count())
     )
     initial_avatar_requests = len(avatar_requests)
+    window._render_followers()
+    check(
+        tuple(id(window.followers_grid.itemAt(index).widget()) for index in range(window.followers_grid.count())) == follower_widget_ids,
+        "An unchanged follower snapshot recreated its existing cards.",
+    )
+    check(len(avatar_requests) == initial_avatar_requests, "An unchanged follower snapshot requested avatars again.")
     scroll_bar = window.followers_scroll.verticalScrollBar()
     check(scroll_bar.maximum() > 0, "The full follower list did not create a vertical scroll range.")
     scroll_bar.setValue(scroll_bar.maximum())

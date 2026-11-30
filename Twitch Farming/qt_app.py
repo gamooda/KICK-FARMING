@@ -2386,7 +2386,7 @@ class MainWindow(QMainWindow):
         self._last_campaign_signature = None
         self._last_slot_signature = None
         self._log_cache = []
-        self._last_followed_signature = None
+        self._followers_data_signature = None
         self._last_log_signature = None
         self._last_events_signature = None
         self._last_reward_signature = None
@@ -4171,7 +4171,7 @@ class MainWindow(QMainWindow):
         self._last_channel_signature = None
         self._last_campaign_signature = None
         self._last_slot_signature = None
-        self._last_followed_signature = None
+        self._followers_data_signature = None
         self._last_log_html = None
         self._last_events_signature = None
         self._last_reward_signature = None
@@ -5695,7 +5695,21 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "followers_grid"):
             return
         configured = {str(login).strip().lower() for login in self.latest_state.get("channels", [])}
-        items = [dict(item) for item in self.followed_state.get("channels", []) if isinstance(item, dict)]
+        session_running = bool(self.latest_state.get("session_running"))
+        raw_items = self.followed_state.get("channels") or []
+        updated_at = float(self.followed_state.get("updated_at") or 0)
+        data_signature = (
+            updated_at,
+            len(raw_items),
+            bool(self.followed_state.get("loading")),
+            str(self.followed_state.get("error") or ""),
+            tuple(sorted(configured)),
+            session_running,
+        )
+        if data_signature == self._followers_data_signature:
+            return
+        self._followers_data_signature = data_signature
+        items = [dict(item) for item in raw_items if isinstance(item, dict)]
         items.sort(
             key=lambda item: (
                 str(item.get("login") or "").strip().lower() in configured,
@@ -5704,21 +5718,6 @@ class MainWindow(QMainWindow):
             ),
             reverse=True,
         )
-        session_running = bool(self.latest_state.get("session_running"))
-        signature = json.dumps(
-            [
-                items,
-                session_running,
-                sorted(configured),
-                bool(self.followed_state.get("loading")),
-                str(self.followed_state.get("error") or ""),
-            ],
-            sort_keys=True,
-            ensure_ascii=False,
-        )
-        if signature == self._last_followed_signature:
-            return
-        self._last_followed_signature = signature
         self._clear_layout(self.followers_grid)
         self.followers_status.setText(
             "Загрузка подписок…" if self.followed_state.get("loading")
@@ -5817,6 +5816,7 @@ class MainWindow(QMainWindow):
                 return
             self.image_cache.data.clear()
             self._last_channel_signature = None
+            self._followers_data_signature = None
             self._poll_state()
             self._notify(str((result or {}).get("message") or "Кэш изображений очищен."))
         self._run_task(method, getattr(self.api, method), (), completed)
