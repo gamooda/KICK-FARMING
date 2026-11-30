@@ -388,7 +388,7 @@ check("self.update_progress.setTextVisible(False)" in qt, "The application updat
 toast_source = qt[qt.index("    def _position_toast(self):"):qt.index("    def _install_ready(self):")]
 check("self._toast_queue.append(text_value)" in toast_source and "def _show_next_toast(self):" in toast_source and "self.toast.setTextFormat(Qt.TextFormat.PlainText)" in toast_source and "self.toast.show()" in toast_source and "or not self.toast.isVisible()" not in toast_source[:toast_source.index("    def _show_next_toast(self):")], "Toast messages must be queued, rendered as plain text, sized before positioning, and never depend on visibility before first show.")
 campaign_card_source = qt[qt.index("class CampaignCard(QFrame):"):qt.index("class ModalOverlay", qt.index("class CampaignCard(QFrame):"))]
-check("self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)" in campaign_card_source and "layout.setSpacing(10)" in campaign_card_source, "Drops campaign cards must preserve their natural content height and keep spacing between rewards.")
+check("self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)" in campaign_card_source and "layout.setSpacing(10)" in campaign_card_source and "Qt.AlignmentFlag.AlignTop" in qt[qt.index("def _render_drops(self):"):qt.index("def _toggle_drops_campaign_focus", qt.index("def _render_drops(self):"))], "Drops campaign cards must keep their own content height instead of stretching to the tallest card in a row.")
 check("reward_layout.setContentsMargins(10, 10, 10, 10)" in qt and "reward_layout.setSpacing(6)" in qt and "reward_row.setMinimumHeight(96)" in qt and "reward_name.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)" in qt and "status.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)" in qt and "Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop" in qt and "footer.setContentsMargins(0, 6, 0, 0)" in qt, "Reward titles must wrap, status badges must stay at the right, and reward rows must have enough height for wrapped titles.")
 check("filters.layout().setAlignment(Qt.AlignmentFlag.AlignTop)" in qt, "Prediction participant filter contents must align to the top.")
 check('QComboBox::down-arrow { image: url("@COMBO_ARROW@");' in qt and (APP / "assets" / "combo_chevron.svg").is_file(), "Combo boxes must use the bundled SVG chevron.")
@@ -413,10 +413,32 @@ image_task_source = qt[qt.index("class ImageTask(QRunnable):"):qt.index("class I
 check("d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b" in constants_source and "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619" in constants_source and "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f" in constants_source and "cb5dc816e139dcb8a118f14b4b677d59abc224a4b016c4bc2bb00a47fe0ddec4" in constants_source, "Twitch Drops GraphQL operations must use the current persisted-query hashes.")
 check('[(item, "available") for item in available_campaigns]' in twitch_source and '[(item, "details") for item in detailed_campaigns]' in twitch_source, "Twitch campaign snapshots must merge raw available campaigns with optional detailed campaign data.")
 check('"/api/v2/channels/followed"' in kick_source and "def _followed_page(payload)" in kick_source and 'item.get("user_username")' in kick_source, "Kick followers must use the v2 route and support the current response shape.")
-check('curl_requests.get(' in image_task_source and '"Referer": "https://kick.com/"' in image_task_source and 'impersonate="chrome"' in image_task_source, "Kick CDN images must be fetched with a browser-like request.")
+check('self.image_fetcher(self.url)' in image_task_source and 'self.api.fetch_kick_image' in qt and 'Cookie": "session_token="' in kick_source and 'parsed.hostname != "files.kick.com"' in kick_source, "Kick reward images must use the authenticated session cookie and must never send it to another host.")
 check('self.kick_active_panel' in qt and 'def _render_kick_active_slots(self, state):' in qt and 'state.get("twitch_farm_running")' in qt, "Kick farm must have a separate active panel and must not occupy Twitch slots.")
+check('frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)' in qt and 'grid.setAlignment(Qt.AlignmentFlag.AlignTop)' in qt and 'grid.addWidget(updater, 0, 1, Qt.AlignmentFlag.AlignTop)' in qt, "Settings panels must preserve their own height and align to the top of each grid cell.")
+check('top.addWidget(queue_badge, 0, Qt.AlignmentFlag.AlignVCenter)' in qt and 'badges.addWidget(activity_badge' not in qt, "The queued channel badge must stay beside the live status instead of floating on a separate row.")
 
 from kick_api import KickClient
+account_client = KickClient.__new__(KickClient)
+account_client.request = lambda method, url: {
+    "id": 123,
+    "username": "kick_avatar_test",
+    "user": {"username": "kick_avatar_test"},
+    "profilepic": "https://files.kick.com/profiles/account-avatar.webp"
+}
+account_client.get_current_user()
+check(account_client.avatar_url == "https://files.kick.com/profiles/account-avatar.webp", "Kick account avatar must be read from the root profilepic field even when a nested user object exists.")
+
+fallback_account_client = KickClient.__new__(KickClient)
+fallback_account_client.request = lambda method, url: {
+    "id": 124,
+    "username": "kick_avatar_fallback",
+    "user": {"username": "kick_avatar_fallback"}
+}
+fallback_account_client.get_channel_profile = lambda slug: {"avatar_url": "https://files.kick.com/profiles/fallback-avatar.webp"}
+fallback_account_client.get_current_user()
+check(fallback_account_client.avatar_url == "https://files.kick.com/profiles/fallback-avatar.webp", "Kick account avatar must fall back to the channel profile when /api/v1/user omits it.")
+
 followed_client = KickClient.__new__(KickClient)
 followed_client._cloudflare_json = lambda url, params=None: {
     "nextCursor": "",

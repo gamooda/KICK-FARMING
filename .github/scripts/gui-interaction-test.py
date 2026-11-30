@@ -203,6 +203,24 @@ def main():
     heights = {card.login: card.height() for card in channel_cards}
     check(heights["offline_channel"] < heights["alpha_live"], "Offline channel card is not shorter than a live card.")
 
+    queued_probe = qt_app.ChannelCard(
+        "queued_probe",
+        {"display_name": "Queued Probe", "is_live": True},
+        0,
+        {},
+        None,
+        False,
+        window.image_cache,
+        lambda value: None,
+        lambda value: None,
+        lambda value: None,
+        queued=True,
+    )
+    queue_badge = queued_probe.findChild(qt_app.QtLabel, "channelQueueBadge")
+    live_badge = queued_probe.findChild(qt_app.QtLabel, "liveBadge")
+    check(queue_badge is not None and live_badge is not None, "A queued live channel must show both status badges.")
+    check(queue_badge.y() == live_badge.y(), "The queue badge must sit on the same row as the live status, not float above the avatar.")
+
     window._startup_snapshot_received = True
     window.latest_auth_state = {"authenticated": True}
     window.latest_state.update({
@@ -264,9 +282,14 @@ def main():
         if isinstance(window.drops_grid.itemAt(i).widget(), qt_app.CampaignCard)
     ]
     check(len(kick_cards) == 1, "The Kick Drops campaign card did not render.")
+    check(kick_cards[0].sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "Drops campaign cards must not stretch to match taller cards in the same row.")
     screenshot(window, "04-drops.png")
 
     click(window.nav_buttons[3])
+    update_panel = window.settings_grid.itemAtPosition(0, 1).widget()
+    account_panel = window.settings_grid.itemAtPosition(0, 0).widget()
+    check(update_panel.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "The Update settings panel must keep its own content height.")
+    check(account_panel.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "The Twitch/Kick account panel must keep its own content height.")
     screenshot(window, "05-settings.png")
     window.toast_timer.stop()
     window.toast.hide()

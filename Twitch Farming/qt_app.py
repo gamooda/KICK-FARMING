@@ -668,10 +668,11 @@ class ImageSignals(QObject):
 
 
 class ImageTask(QRunnable):
-    def __init__(self, url, cache_path):
+    def __init__(self, url, cache_path, image_fetcher=None):
         super().__init__()
         self.url = url
         self.cache_path = cache_path
+        self.image_fetcher = image_fetcher
         self.signals = ImageSignals()
 
     def run(self):
@@ -680,26 +681,28 @@ class ImageTask(QRunnable):
                 data = self.cache_path.read_bytes()
             else:
                 if self.url.startswith("https://files.kick.com/"):
-                    from curl_cffi import requests as curl_requests
-                    response = curl_requests.get(
-                        self.url,
-                        headers={
-                            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-                            "Accept-Language": "en-US,en;q=0.9",
-                            "Origin": "https://kick.com",
-                            "Referer": "https://kick.com/",
-                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
-                            "Sec-Fetch-Dest": "image",
-                            "Sec-Fetch-Mode": "no-cors",
-                            "Sec-Fetch-Site": "cross-site",
-                        },
-                        timeout=12,
-                        impersonate="chrome",
-                        allow_redirects=True,
-                    )
-                    if response.status_code != 200:
-                        raise RuntimeError(f"HTTP Error {response.status_code}: {response.reason}")
-                    data = response.content[:4 * 1024 * 1024 + 1]
+                    data = self.image_fetcher(self.url) if callable(self.image_fetcher) else None
+                    if data is None:
+                        from curl_cffi import requests as curl_requests
+                        response = curl_requests.get(
+                            self.url,
+                            headers={
+                                "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                                "Accept-Language": "en-US,en;q=0.9",
+                                "Origin": "https://kick.com",
+                                "Referer": "https://kick.com/",
+                                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+                                "Sec-Fetch-Dest": "image",
+                                "Sec-Fetch-Mode": "no-cors",
+                                "Sec-Fetch-Site": "cross-site",
+                            },
+                            timeout=12,
+                            impersonate="chrome",
+                            allow_redirects=True,
+                        )
+                        if response.status_code != 200:
+                            raise RuntimeError(f"HTTP Error {response.status_code}: {response.reason}")
+                        data = response.content[:4 * 1024 * 1024 + 1]
                 else:
                     request = urllib.request.Request(self.url, headers={"User-Agent": "Twitch-Farming/Qt"})
                     with urllib.request.urlopen(request, timeout=12) as response:
@@ -714,9 +717,10 @@ class ImageTask(QRunnable):
 
 
 class ImageCache(QObject):
-    def __init__(self, pool, parent=None):
+    def __init__(self, pool, parent=None, image_fetcher=None):
         super().__init__(parent)
         self.pool = pool
+        self.image_fetcher = image_fetcher
         self.data = {}
         self.pending = set()
         self.waiting = {}
@@ -740,7 +744,7 @@ class ImageCache(QObject):
             key = hashlib.sha256(value.encode("utf-8")).hexdigest()
             folder = "avatars" if circular else str(cache_group or "currency")
             cache_path = APP_DIR / "image_cache" / folder / (key + suffix)
-            task = ImageTask(value, cache_path)
+            task = ImageTask(value, cache_path, self.image_fetcher)
             task.signals.finished.connect(self._image_ready)
             self.pool.start(task)
         except Exception as error:
@@ -1140,6 +1144,13 @@ class ChannelCard(QFrame):
             platform_badge = QLabel("KICK")
             platform_badge.setObjectName("purpleBadge")
             top.addWidget(platform_badge, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        queue_badge = None
+        if not loading and not slot and queued:
+            queue_badge = QLabel("В очереди")
+            queue_badge.setObjectName("channelQueueBadge")
+            queue_badge.setToolTip("Канал в эфире и ожидает свободного слота просмотра.")
+            queue_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            top.addWidget(queue_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addStretch(1)
 
         self.actions_panel = QFrame(self)
@@ -1213,18 +1224,8 @@ class ChannelCard(QFrame):
             temporary_badge.setObjectName("temporaryBadge")
             badges.addWidget(temporary_badge)
         badges.addStretch(1)
-        if not loading and slot:
-            activity_badge = None
-        elif not loading and queued:
-            activity_badge = QLabel("В очереди")
-            activity_badge.setObjectName("channelQueueBadge")
-            activity_badge.setToolTip("Канал в эфире и ожидает свободного слота просмотра.")
-        else:
-            activity_badge = None
-        if activity_badge is not None:
-            activity_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            badges.addWidget(activity_badge, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        root.addLayout(badges)
+        if slot or temporary:
+            root.addLayout(badges)
 
         avatar_row = QHBoxLayout()
         avatar_row.addStretch(1)
@@ -1695,7 +1696,7 @@ class CampaignCard(QFrame):
         self.setObjectName("campaignCard")
         self.setMinimumWidth(220)
         self.setMaximumWidth(440)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
@@ -2117,7 +2118,7 @@ class MainWindow(QMainWindow):
         self.api = TwitchFarmingApi()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(8)
-        self.image_cache = ImageCache(self.pool, self)
+        self.image_cache = ImageCache(self.pool, self, self.api.fetch_kick_image)
         self.pending_callbacks = {}
         self.poll_running = False
         self.last_log_id = 0
@@ -3425,6 +3426,8 @@ class MainWindow(QMainWindow):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(10)
+        grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.settings_grid = grid
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         account = self._setting_panel("АККАУНТ TWITCH", "Подключение и сохранённая сессия.")
@@ -3509,7 +3512,7 @@ class MainWindow(QMainWindow):
         self.kick_logout_button.clicked.connect(self._logout_kick)
         kick_actions.addWidget(self.kick_logout_button)
         account.layout().addLayout(kick_actions)
-        grid.addWidget(account, 0, 0)
+        grid.addWidget(account, 0, 0, Qt.AlignmentFlag.AlignTop)
         updater = self._setting_panel("ОБНОВЛЕНИЕ", "Проверка GitHub Releases и установка новой версии.")
         self.update_version = QLabel("Текущая версия: v" + APP_VERSION)
         self.update_version.setObjectName("statusHint")
@@ -3540,7 +3543,8 @@ class MainWindow(QMainWindow):
         self.update_speed = QLabel("")
         self.update_speed.setObjectName("smallMuted")
         updater.layout().addWidget(self.update_speed)
-        grid.addWidget(updater, 0, 1)
+        grid.addWidget(updater, 0, 1, Qt.AlignmentFlag.AlignTop)
+        self.settings_update_panel = updater
         options = self._setting_panel("ДЕЙСТВИЯ ФАРМА", "Включи только нужные автоматические действия.")
         self.farm_actions_panel = options
         self.option_checks = {}
@@ -3554,7 +3558,7 @@ class MainWindow(QMainWindow):
             check.toggled.connect(lambda value, target=check: target.setProperty("dirty", True))
             checks_grid.addWidget(check, index // 2, index % 2)
         options.layout().addLayout(checks_grid)
-        grid.addWidget(options, 1, 0)
+        grid.addWidget(options, 1, 0, Qt.AlignmentFlag.AlignTop)
         app_settings = self._setting_panel("ПРИЛОЖЕНИЕ", "Поведение окна и локальный кэш.")
         self.application_settings_panel = app_settings
         language_row = QHBoxLayout()
@@ -3603,7 +3607,7 @@ class MainWindow(QMainWindow):
         refresh_branding.clicked.connect(lambda: self._call("refresh_channel_points_branding", message="Обновление оформления запущено."))
         cache_grid.addWidget(refresh_branding, 1, 0, 1, 2)
         app_settings.layout().addLayout(cache_grid)
-        grid.addWidget(app_settings, 1, 1)
+        grid.addWidget(app_settings, 1, 1, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(grid_wrap)
         save = QPushButton("Сохранить настройки")
         save.setSvgIcon("save", 15)
@@ -3615,6 +3619,7 @@ class MainWindow(QMainWindow):
     def _setting_panel(self, eyebrow, description):
         frame = QFrame()
         frame.setObjectName("settingCard")
+        frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         box = QVBoxLayout(frame)
         box.setContentsMargins(12, 10, 12, 10)
         box.setSpacing(6)
@@ -5108,7 +5113,7 @@ class MainWindow(QMainWindow):
                     focused_campaign_id=focus_campaign_id,
                 )
                 card.setFixedWidth(card_width)
-                self.drops_grid.addWidget(card, index // 3, index % 3)
+                self.drops_grid.addWidget(card, index // 3, index % 3, Qt.AlignmentFlag.AlignTop)
 
 
     def _toggle_drops_campaign_focus(self, campaign_id):

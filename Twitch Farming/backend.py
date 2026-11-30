@@ -2011,6 +2011,13 @@ class TwitchFarmingApi:
             except Exception:
                 logging.getLogger("twitch_farming.kick").exception("Не удалось обновить данные Kick")
 
+    def fetch_kick_image(self, url):
+        with self.lock:
+            client = self.kick_client if self.kick_authenticated else None
+        if client is None:
+            return None
+        return client.fetch_image(url)
+
     def kick_farm_log(self, message):
         with self.lock:
             self._append_event_locked(str(message or "")[:240])
@@ -3289,11 +3296,22 @@ class TwitchFarmingApi:
                     cleared += 1
             if self.account_profile.pop("avatar_url", ""):
                 cleared += 1
+            if self.kick_account_profile.pop("avatar_url", ""):
+                cleared += 1
             for item in self.followed_channels:
                 if item.pop("avatar_url", ""):
                     cleared += 1
         self.refresh_channel_profiles()
         self.refresh_followed_channels(force=True)
+        with self.lock:
+            kick_client = self.kick_client if self.kick_authenticated else None
+        if kick_client is not None:
+            try:
+                kick_profile = kick_client.get_account_profile()
+                with self.lock:
+                    self.kick_account_profile = kick_profile
+            except Exception:
+                pass
         return {"ok": True, "cleared": cleared, "message": "Кэш аватарок очищен. Профили обновляются."}
 
     def clear_currency_cache(self):
@@ -4176,7 +4194,11 @@ class TwitchFarmingApi:
                 for item in self.followed_channels
                 if item.get("avatar_url") and item.get("login")
             )
-            avatar_cache_count = len(avatar_cache_logins) + int(bool(self.account_profile.get("avatar_url")))
+            avatar_cache_count = (
+                len(avatar_cache_logins)
+                + int(bool(self.account_profile.get("avatar_url")))
+                + int(bool(self.kick_account_profile.get("avatar_url")))
+            )
             return {
                 "username": self.username,
                 "channels": list(self.channels),

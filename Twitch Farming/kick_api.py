@@ -3,7 +3,7 @@ import random
 import secrets
 import time
 import uuid
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 import websocket
@@ -163,15 +163,36 @@ class KickClient:
         self.username = str(user.get("username") or user.get("name") or user.get("slug") or "")
         if not self.username:
             self.username = "Kick User"
-        account_user = user.get("user") if isinstance(user.get("user"), dict) else user
-        self.avatar_url = str(
-            account_user.get("profilepic")
-            or account_user.get("profile_pic")
-            or account_user.get("profile_picture")
-            or account_user.get("avatar")
-            or account_user.get("avatar_url")
-            or ""
+        account_user = user.get("user") if isinstance(user.get("user"), dict) else {}
+        profile_sources = (
+            account_user,
+            user,
+            user.get("profile") if isinstance(user.get("profile"), dict) else {},
         )
+        avatar_fields = (
+            "profilepic",
+            "profile_pic",
+            "profile_picture",
+            "profilePicture",
+            "avatar",
+            "avatar_url",
+            "avatarUrl",
+        )
+        self.avatar_url = next(
+            (
+                str(source.get(key) or "").strip()
+                for source in profile_sources
+                for key in avatar_fields
+                if str(source.get(key) or "").strip().startswith("https://")
+            ),
+            "",
+        )
+        if not self.avatar_url and self.username:
+            try:
+                profile = self.get_channel_profile(self.username)
+                self.avatar_url = str(profile.get("avatar_url") or "")
+            except Exception:
+                self.avatar_url = ""
         return dict(user)
 
     def get_account_profile(self):
@@ -182,6 +203,45 @@ class KickClient:
             "avatar_url": self.avatar_url if self.avatar_url.startswith("https://") else "",
             "error": "",
         }
+
+    def fetch_image(self, url):
+        parsed = urlsplit(str(url or ""))
+        if parsed.scheme != "https" or parsed.hostname != "files.kick.com":
+            raise KickApiError("Загрузка изображения разрешена только с files.kick.com.")
+        try:
+            from curl_cffi import requests as curl_requests
+        except ImportError as error:
+            raise KickApiError("Не найден модуль curl_cffi для загрузки изображения Kick.") from error
+        headers = {
+            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Authorization": "Bearer " + self.session_token,
+            "Cookie": "session_token=" + self.session_token,
+            "Origin": KICK_MAIN,
+            "Referer": KICK_MAIN + "/",
+            "User-Agent": KICK_USER_AGENT,
+            "Sec-Fetch-Dest": "image",
+            "Sec-Fetch-Mode": "no-cors",
+            "Sec-Fetch-Site": "cross-site",
+        }
+        try:
+            response = curl_requests.get(
+                str(url),
+                headers=headers,
+                timeout=15,
+                impersonate="chrome",
+                allow_redirects=True,
+            )
+        except Exception as error:
+            raise KickApiError("Ошибка загрузки изображения Kick: " + str(error)[:180]) from error
+        if response.status_code == 401:
+            raise KickApiError("Kick отклонил сессию при загрузке изображения.")
+        if response.status_code != 200:
+            raise KickApiError("Kick image CDN вернул HTTP %s." % response.status_code)
+        data = bytes(response.content or b"")
+        if not data or len(data) > 4 * 1024 * 1024:
+            raise KickApiError("Изображение Kick пустое или превышает 4 МБ.")
+        return data
 
     def _cloudflare_json(self, url, params=None, authenticated=True, timeout=25):
         try:
