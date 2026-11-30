@@ -507,8 +507,12 @@ check(all(path.is_file() for path in sound_paths), "Every Kenney CC0 sound must 
 check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "Kenney source audio files must be distinct.")
 check("UI_BUTTON_SOUND_MAP" in sound_source and '"primaryButton": "action"' in sound_source and '"navButton": "nav"' in sound_source and '"cardAction": "card"' in sound_source, "Button categories must use different soft sound cues.")
 check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and '"toggle_on" if checked else "toggle_off"' in qt, "Combo selection and switch directions must have distinct cues.")
-check("_play_hover_ui_sound()" in qt and '"hover": "kenney_rollover2.wav"' in sound_source, "Hover must use a quiet Kenney rollover sound.")
+check("_play_hover_ui_sound" not in qt and '"hover": "kenney_rollover2.wav"' not in qt and 'self.enterEvent(event)' in qt, "Hover events must not trigger interface sounds while normal click sounds remain available.")
 check("waveOutOpen" in qt and "waveOutWrite" in qt and "self._voices" in qt and "self.queue" not in qt and "SND_NOSTOP" not in qt, "UI sounds must use independent overlapping Windows playback voices instead of a serial queue.")
+check("_PUBLIC_REWARD_CATALOG_URL = \"https://drops.sunkwi.com/api/twitch/rewards\"" in twitch_source and "def _get_public_twitch_reward_campaigns():" in twitch_source, "Twitch must have a public fallback source for sitewide reward campaigns.")
+check("_PUBLIC_REWARD_CATALOG_TTL = 600.0" in twitch_source and 'headers["If-None-Match"]' in twitch_source and "status_code == 304" in twitch_source and "status_code == 429" in twitch_source, "The public reward catalog must use a cache, ETag and rate-limit handling.")
+check('[(item, "public-reward-catalog") for item in public_reward_campaigns]' in twitch_source and "public_reward_campaigns = _get_public_twitch_reward_campaigns()" in twitch_source, "The public reward campaign fallback must merge into the Twitch Drops snapshot.")
+check('public_reward_campaigns' in twitch_source and 'not sending Twitch account credentials' not in twitch_source, "The public reward fallback must remain independent of Twitch authentication.")
 check("UI_SOUND_DEFAULT_VOLUME = 15" in qt and "self._load_ui_sound_volume()" in qt and "self.ui_sound_volume_slider" in qt and "def _set_ui_sound_volume(self, value):" in qt and '"sound_volume": self.ui_sound_volume' in qt, "UI sound volume must default low, be adjustable and persist across launches.")
 
 
