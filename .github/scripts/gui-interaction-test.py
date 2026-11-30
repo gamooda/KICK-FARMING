@@ -226,6 +226,14 @@ def main():
     check(window.kick_active_panel.isVisible(), "The separate Kick active-farm panel did not appear.")
     check(window.slot_cards[0].property("login") == "alpha_live", "A Kick channel leaked into the Twitch active slots.")
     check(window.kick_slot_cards[0].property("login") == "kick:kick_test_live", "The Kick active slot did not render its own channel.")
+    window.latest_state.update({
+        "session_running": False,
+        "twitch_farm_running": False,
+        "kick_farm_running": False,
+        "watch_slots": {},
+        "kick_watch_slots": []
+    })
+    window._render_active_slots()
     window._render_channels()
 
     click(window.add_channel_button)
