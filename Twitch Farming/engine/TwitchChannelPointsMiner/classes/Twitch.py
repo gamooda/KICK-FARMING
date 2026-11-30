@@ -1607,11 +1607,7 @@ class Twitch(object):
             if not isinstance(candidate, dict):
                 continue
             candidate_id = campaign_id_of(candidate)
-            candidate_has_drop_data = any(
-                candidate.get(key)
-                for key in ("timeBasedDrops", "time_based_drops", "gameEventDrops", "drops", "benefitEdges")
-            )
-            if candidate_id and candidate_id not in channel_campaign_ids and not candidate_has_drop_data:
+            if candidate_id and candidate_id not in channel_campaign_ids:
                 detail_candidates[candidate_id] = candidate
         detailed_campaigns = (
             self.__get_campaigns_details(list(detail_candidates.values()))
