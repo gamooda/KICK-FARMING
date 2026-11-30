@@ -1,6 +1,6 @@
 # Twitch Farming
 
-Нативное настольное приложение для Twitch Channel Points и Drops с отдельным экспериментальным Kick Channel Points фармом.
+Нативное настольное приложение для Twitch Channel Points, Kick Channel Points и Drops обеих платформ.
 
 ## Технологии
 
@@ -15,7 +15,7 @@
 
 Открой Twitch Farming.exe из GitHub Releases или запусти start.bat.
 
-При первом подключении введи логин Twitch и подтверди авторизацию на официальной странице. Для Kick войди на kick.com в браузере, открой F12 → Application → Cookies → https://kick.com, скопируй cookie `session_token` целиком и вставь её в Настройки → Аккаунт Kick. Developer App, Client ID и Client Secret не нужны. Токен хранится отдельно в зашифрованном файле через Windows DPAPI. Пароль Twitch приложение не запрашивает и не сохраняет. Kick-каналы отображаются в общей сетке; после включения переключателя «Экспериментальный фарм Kick» приложение отправляет viewer-события через внутренний WebSocket Kick и получает Channel Points не более чем на двух эфирах одновременно. Twitch-движок и Kick-движок работают отдельно. Каналы и переключатели сохраняются в JSON в %APPDATA%\Twitch Farming\config.json.
+При первом подключении введи логин Twitch и подтверди авторизацию на официальной странице. Для Kick нажми «Подключить Kick» и отсканируй QR-код камерой телефона, затем подтверди вход в официальном приложении Kick. Сессия сохраняется отдельно в зашифрованном файле через Windows DPAPI. Пароли приложение не запрашивает и не сохраняет. Twitch- и Kick-каналы отображаются в общей сетке. Когда в списке есть Kick-каналы и аккаунт Kick подключён, Kick-фарм запускается автоматически вместе с Twitch; отдельное переключение не требуется. Twitch-движок и Kick-движок работают отдельно. Подписки Twitch и Kick можно просматривать в разделе «Фолловеры», а кампании обеих платформ — в «Инвентаре Drops». Каналы и настройки сохраняются в JSON в %APPDATA%\Twitch Farming\config.json.
 
 **Риск:** Kick-фарм основан на undocumented API веб-плеера, не на официальном API. Kick может менять протокол или ограничить аккаунт за автоматизацию. Используй на свой риск. Не передавай `session_token` другим людям.
 
@@ -27,7 +27,7 @@
 - `generate_ui_sounds.py` — подготовка оригинальных WAV-эффектов из Kenney UI Audio.
 - `assets/sounds/KENNEY-CC0-LICENSE.txt` — лицензия CC0 на звуки Kenney UI Audio.
 - `backend.py` — Twitch API, Kick API, состояние, Drops, кэширование и обновление.
-- `kick_api.py` — работа с локальной Kick-сессией, Channel Points API и viewer WebSocket.
+- `kick_api.py` — Kick-сессия, профиль и аватар аккаунта, подписки, Drops, Channel Points API и viewer WebSocket.
 - `engine/` — движок Channel Points Miner.
 - `requirements.txt` — зависимости.
 
