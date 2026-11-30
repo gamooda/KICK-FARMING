@@ -1353,19 +1353,12 @@ class KickDropsWorker(threading.Thread):
             except Exception as progress_error:
                 progress = []
                 logging.getLogger("twitch_farming.kick").debug("Kick Drops progress is unavailable: %s", progress_error)
-            progress_by_reward = {}
-            for entry in progress if isinstance(progress, list) else []:
-                if not isinstance(entry, dict):
-                    continue
-                reward_id = str(
-                    entry.get("reward_id")
-                    or entry.get("rewardId")
-                    or entry.get("drop_id")
-                    or entry.get("dropId")
-                    or ""
-                ).strip()
-                if reward_id:
-                    progress_by_reward[reward_id] = dict(entry)
+            progress_by_campaign = {
+                str(entry.get("id") or entry.get("campaign_id") or entry.get("campaignId") or "").strip(): dict(entry)
+                for entry in (progress if isinstance(progress, list) else [])
+                if isinstance(entry, dict)
+                and str(entry.get("id") or entry.get("campaign_id") or entry.get("campaignId") or "").strip()
+            }
             for raw in raw_campaigns if isinstance(raw_campaigns, list) else []:
                 if not isinstance(raw, dict):
                     continue
@@ -1374,6 +1367,23 @@ class KickDropsWorker(threading.Thread):
                     continue
                 category = raw.get("category") if isinstance(raw.get("category"), dict) else {}
                 game_name = str(category.get("name") or raw.get("game") or "Kick").strip()
+                campaign_id = str(raw.get("id") or "")
+                progress_campaign = progress_by_campaign.get(campaign_id, {})
+                campaign_units = next(
+                    (
+                        progress_campaign.get(key)
+                        for key in ("progress_units", "progress_minutes", "minutes")
+                        if progress_campaign.get(key) is not None
+                    ),
+                    None,
+                )
+                progress_rewards = progress_campaign.get("rewards") or []
+                progress_by_reward = {
+                    str(item.get("id") or item.get("reward_id") or item.get("drop_id") or "").strip(): dict(item)
+                    for item in progress_rewards
+                    if isinstance(item, dict)
+                    and str(item.get("id") or item.get("reward_id") or item.get("drop_id") or "").strip()
+                } if isinstance(progress_rewards, list) else {}
                 rewards = []
                 raw_rewards = raw.get("rewards") or []
                 for raw_reward in raw_rewards if isinstance(raw_rewards, list) else []:
@@ -1381,15 +1391,22 @@ class KickDropsWorker(threading.Thread):
                         continue
                     reward_id = str(raw_reward.get("id") or "")
                     progress_item = progress_by_reward.get(reward_id, {})
-                    required_units = raw_reward.get("requiredUnits", raw_reward.get("required_units", 0))
+                    required_units = (
+                        raw_reward.get("requiredUnits")
+                        or raw_reward.get("required_units")
+                        or progress_item.get("required_units")
+                        or progress_item.get("requiredMinutes")
+                        or 0
+                    )
                     watched_units = next(
                         (
                             progress_item.get(key)
-                            for key in ("watchedUnits", "watched_units", "currentUnits", "current_units", "progress")
+                            for key in ("progress_units", "progress_minutes", "watched_units", "watchedUnits", "current_units", "currentUnits", "minutes")
                             if progress_item.get(key) is not None
                         ),
-                        raw_reward.get("watchedUnits", raw_reward.get("watched_units", 0)),
+                        campaign_units,
                     )
+                    progress_fraction = progress_item.get("progress")
                     try:
                         required_minutes = max(0, int(float(required_units or 0)))
                     except (TypeError, ValueError):
@@ -1398,6 +1415,11 @@ class KickDropsWorker(threading.Thread):
                         watched_minutes = max(0, int(float(watched_units or 0)))
                     except (TypeError, ValueError):
                         watched_minutes = 0
+                    if watched_units is None and progress_fraction is not None and required_minutes:
+                        try:
+                            watched_minutes = max(0, int(float(progress_fraction) * required_minutes))
+                        except (TypeError, ValueError):
+                            watched_minutes = 0
                     percentage = progress_item.get("percentage", progress_item.get("progressPercentage"))
                     if percentage is None:
                         percentage = min(100, (watched_minutes * 100.0 / required_minutes)) if required_minutes else 0
@@ -1408,7 +1430,7 @@ class KickDropsWorker(threading.Thread):
                     )
                     rewards.append({
                         "id": reward_id,
-                        "name": str(raw_reward.get("name") or raw_reward.get("title") or "Награда Kick"),
+                        "name": str(raw_reward.get("name") or raw_reward.get("title") or progress_item.get("name") or "Награда Kick"),
                         "image_url": image,
                         "type": "WATCH",
                         "source_type": "WATCH",
@@ -1416,7 +1438,7 @@ class KickDropsWorker(threading.Thread):
                         "watched_minutes": watched_minutes,
                         "remaining_minutes": max(0, required_minutes - watched_minutes),
                         "percentage": max(0, min(100, int(float(percentage or 0)))),
-                        "claimed": bool(progress_item.get("claimed") or progress_item.get("isClaimed") or raw_reward.get("claimed")),
+                        "claimed": bool(progress_item.get("claimed") or progress_item.get("is_claimed") or progress_item.get("isClaimed") or raw_reward.get("claimed")),
                     })
                 if not rewards:
                     continue
@@ -1444,7 +1466,6 @@ class KickDropsWorker(threading.Thread):
                         "is_live": bool(channel.get("is_live")),
                         "url": "https://kick.com/" + slug,
                     })
-                campaign_id = str(raw.get("id") or "")
                 if not campaign_id:
                     continue
                 campaigns.append({
