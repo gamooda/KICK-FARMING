@@ -4909,48 +4909,67 @@ class TwitchFarmingApi:
         backup_dir = Path(backup_dir)
         process_id = os.getpid()
         try:
-            quote_path = lambda value: str(value).replace('"', "")
-            target_value = quote_path(install_dir)
-            stage_value = quote_path(staging_dir)
-            backup_value = quote_path(backup_dir)
-            exe_name = quote_path(executable.name)
-            script = (
-                "@echo off\r\n"
-                "chcp 65001 >nul\r\n"
-                "set \"PID=" + str(process_id) + "\"\r\n"
-                "set \"TARGET=" + target_value + "\"\r\n"
-                "set \"STAGE=" + stage_value + "\"\r\n"
-                "set \"BACKUP=" + backup_value + "\"\r\n"
-                "set \"UPDATE_BATCH=%~f0\"\r\n"
-                ":wait_for_app\r\n"
-                "tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n"
-                "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait_for_app)\r\n"
-                "if exist \"%BACKUP%\" rmdir /s /q \"%BACKUP%\"\r\n"
-                "move \"%TARGET%\" \"%BACKUP%\" >nul\r\n"
-                "if errorlevel 1 goto update_failed\r\n"
-                "move \"%STAGE%\" \"%TARGET%\" >nul\r\n"
-                "if errorlevel 1 (move \"%BACKUP%\" \"%TARGET%\" >nul & goto update_failed)\r\n"
-                "start \"\" \"%TARGET%\\" + exe_name + "\"\r\n"
-                "timeout /t 3 /nobreak >nul\r\n"
-                "rmdir /s /q \"%BACKUP%\"\r\n"
-                "start \"\" /b powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Sleep -Seconds 5; Remove-Item -LiteralPath $env:UPDATE_BATCH -Force -ErrorAction SilentlyContinue\"\r\n"
-                "exit /b 0\r\n"
-                ":update_failed\r\n"
-                "start \"\" /b powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Sleep -Seconds 2; Remove-Item -LiteralPath $env:UPDATE_BATCH -Force -ErrorAction SilentlyContinue\"\r\n"
-                "exit /b 1\r\n"
-            )
-            batch_fd, batch_name = tempfile.mkstemp(
+            vb = lambda value: '"' + str(value).replace('"', '""') + '"'
+            target_value = vb(install_dir)
+            stage_value = vb(staging_dir)
+            backup_value = vb(backup_dir)
+            exe_name = vb(executable.name)
+            script = "\r\n".join((
+                "Option Explicit",
+                "Dim fso, shell, svc, processes, processId, targetDir, stageDir, backupDir, exeName, targetExe, scriptPath",
+                "Set fso = CreateObject(\"Scripting.FileSystemObject\")",
+                "Set shell = CreateObject(\"WScript.Shell\")",
+                "Set svc = GetObject(\"winmgmts:\\\\.\\root\\cimv2\")",
+                "processId = " + str(process_id),
+                "targetDir = " + target_value,
+                "stageDir = " + stage_value,
+                "backupDir = " + backup_value,
+                "exeName = " + exe_name,
+                "scriptPath = WScript.ScriptFullName",
+                "Do",
+                "  Set processes = svc.ExecQuery(\"SELECT ProcessId FROM Win32_Process WHERE ProcessId = \" & processId)",
+                "  If processes.Count = 0 Then Exit Do",
+                "  WScript.Sleep 500",
+                "Loop",
+                "On Error Resume Next",
+                "If fso.FolderExists(backupDir) Then fso.DeleteFolder backupDir, True",
+                "Err.Clear",
+                "If fso.FolderExists(targetDir) Then fso.MoveFolder targetDir, backupDir",
+                "If Err.Number <> 0 Then WScript.Quit 2",
+                "Err.Clear",
+                "fso.MoveFolder stageDir, targetDir",
+                "If Err.Number <> 0 Then",
+                "  If fso.FolderExists(backupDir) Then fso.MoveFolder backupDir, targetDir",
+                "  WScript.Quit 3",
+                "End If",
+                "Err.Clear",
+                "targetExe = targetDir & Chr(92) & exeName",
+                "If Not fso.FileExists(targetExe) Then",
+                "  If fso.FolderExists(backupDir) Then fso.MoveFolder backupDir, targetDir",
+                "  WScript.Quit 4",
+                "End If",
+                "shell.Run Chr(34) & targetExe & Chr(34) & \" --restore-window\", 1, False",
+                "WScript.Sleep 7000",
+                "If fso.FolderExists(backupDir) Then fso.DeleteFolder backupDir, True",
+                "WScript.Sleep 500",
+                "If fso.FileExists(scriptPath) Then fso.DeleteFile scriptPath, True",
+            ))
+            script_fd, script_name = tempfile.mkstemp(
                 prefix="TwitchFarming-update-" + str(process_id) + "-",
-                suffix=".bat",
+                suffix=".vbs",
                 dir=tempfile.gettempdir(),
             )
-            batch_path = Path(batch_name)
-            with os.fdopen(batch_fd, "w", encoding="utf-8", newline="") as batch_file:
-                batch_file.write(script)
+            script_path = Path(script_name)
+            with os.fdopen(script_fd, "w", encoding="utf-16", newline="") as script_file:
+                script_file.write(script)
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
             creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
             subprocess.Popen(
-                ["cmd.exe", "/c", "start", "", "/min", str(batch_path)],
+                ["wscript.exe", "//B", str(script_path)],
                 cwd=str(install_parent),
+                startupinfo=startupinfo,
                 creationflags=creation_flags,
                 close_fds=True,
             )

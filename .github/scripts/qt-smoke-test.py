@@ -366,13 +366,17 @@ check("any(self._allow_drop_notification(reference) for reference in drop_refere
 check("QGuiApplication.primaryScreen()" in qt and "screen.availableGeometry()" in qt and "def _center_on_primary_screen(self):" in qt, "The main window must be centered on the primary screen.")
 check("def showEvent(self, event):" in qt and "QTimer.singleShot(0, self._center_on_primary_screen)" in qt and "QTimer.singleShot(100, self._center_on_primary_screen)" in qt, "Window centering must be repeated after the window becomes visible.")
 check('QFrame#followerCard[live="true"]' in qt and "QLabel#followerLiveBadge" in qt and "title_row.addWidget(live_badge" in qt and "font-size:9px; font-weight:900" in qt, "Live followers must have a prominent badge and accented card.")
-follower_source = qt[qt.index("    def _render_followers(self):"):qt.index("    def _clear_image_cache(", qt.index("    def _render_followers(self):"))]
+follower_source = qt[qt.index("    def _create_follower_card(self):"):qt.index("    def _clear_image_cache(", qt.index("    def _create_follower_card(self):"))]
 check("name = ElidedLabel(" in follower_source and "QSizePolicy.Policy.Ignored" in follower_source and "name.setMinimumWidth(0)" in follower_source, "Long follower names must elide to preserve the LIVE badge and button.")
 check("add.setFixedWidth(76)" in follower_source and "add.setFixedHeight(25)" in follower_source and "padding:3px 5px" in qt and "padding:2px 5px; font-size:9px" in qt, "Follower controls must use compact spacing and padding.")
+check("self._follower_card_pool = []" in qt and "def _update_follower_card(" in follower_source and "self._clear_layout(self.followers_grid)" not in follower_source and "frame.deleteLater()" not in follower_source, "Follower scrolling must reuse a fixed widget pool instead of destroying and recreating cards.")
 check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 'self._show_dialog(\n            "Добавить каналы"' in qt, "The Add Channels dialog must have explicit Cancel and Add actions.")
 check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 'box.setSpacing(4 if input_mode == "multiline" else 7)' in qt and "self.editor.setMinimumHeight(145)" in qt, "The Add Channels dialog must have compact spacing, an enlarged text field, and Cancel/Add buttons.")
 
 check("def install_update(self):" in backend and 'phase="downloaded"' in backend and 'phase == "downloaded"' in qt, "Updater must split download preparation from applying the update.")
+update_worker = backend[backend.index("    def _install_update_worker("):backend.index("    def open_url(", backend.index("    def _install_update_worker("))]
+check('suffix=".vbs"' in update_worker and '"wscript.exe", "//B"' in update_worker and '"cmd.exe"' not in update_worker and 'encoding="utf-16"' in update_worker, "The update bootstrapper must run without a flashing console window.")
+check('" --restore-window"' in update_worker and 'def _activate_after_update(self):' in qt and "SetForegroundWindow(hwnd)" in qt and '"--restore-window" in sys.argv[1:]' in qt, "The updated application must restore its main window in the foreground.")
 check('self.update_install_requested = True' in backend and 'self.stop_farm()' in backend and '_prepare_update_install_worker' in backend and 'deadline = time.monotonic() + 120.0' in backend and 'phase="stopping"' in backend, "Applying an update must stop the active farm safely, wait for the engine, and then restart the app.")
 stop_method = backend[backend.index("    def stop_farm(self):"):backend.index("    def enqueue_ui_state(", backend.index("    def stop_farm(self):"))]
 engine_worker_source = backend[backend.index("class EngineWorker"):backend.index("class ChannelProfileWorker")]
