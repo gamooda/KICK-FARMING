@@ -399,7 +399,6 @@ def main():
     check(window.ui_sound_volume == 32 and qt_app._UI_SOUND_PLAYER.volume == 32, "The interface sound volume slider must update the live audio mixer.")
     window.ui_sound_volume_slider.setValue(15)
     screenshot(window, "05-settings.png")
-    screenshot(window, "05-settings.png")
     window.toast_timer.stop()
     window.toast.hide()
     window._toast_queue.clear()
