@@ -1002,11 +1002,12 @@ class DropsInventoryWorker(threading.Thread):
                 allowed = set(str(value) for value in campaign.get("allowed_channel_ids") or [])
                 game_id = str(campaign.get("game_id") or "")
                 candidates = []
+                is_reward_campaign = bool(campaign.get("is_reward_campaign"))
                 for streamer in live_channels:
                     login = str(streamer.get("login") or "").lower()
                     channel_id = str(streamer.get("channel_id") or "")
                     streamer_game_id = str(streamer.get("game_id") or "")
-                    if campaign_id not in set(str(value) for value in campaign_ids_by_login.get(login, [])):
+                    if not is_reward_campaign and campaign_id not in set(str(value) for value in campaign_ids_by_login.get(login, [])):
                         continue
                     if game_id and streamer_game_id and game_id != streamer_game_id:
                         continue
@@ -1162,6 +1163,11 @@ class DropsInventoryWorker(threading.Thread):
             campaign_lookup_rows = [
                 item for item in candidate_rows.values()
                 if not item.get("drops_enabled")
+                and not any(
+                    bool(campaign.get("is_reward_campaign"))
+                    and str(item.get("game_id") or "") == str(campaign.get("game_id") or "")
+                    for campaign in catalog_targets
+                )
             ]
             catalog_ids_by_login = (
                 self.client.get_drop_campaign_ids_for_channels(campaign_lookup_rows)
@@ -1181,7 +1187,8 @@ class DropsInventoryWorker(threading.Thread):
                     if row is None:
                         continue
                     if (
-                        campaign_id not in set(str(value) for value in catalog_ids_by_login.get(login, []))
+                        not campaign.get("is_reward_campaign")
+                        and campaign_id not in set(str(value) for value in catalog_ids_by_login.get(login, []))
                         and not row.get("drops_enabled")
                     ):
                         continue
