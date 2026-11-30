@@ -538,7 +538,7 @@ check('"/api/v2/channels/followed"' in kick_source and "def _followed_page(paylo
 check('self.image_fetcher(self.url)' in image_task_source and 'getattr(self.api, "fetch_kick_image", None)' in qt and 'headers["Cookie"] = "session_token="' in kick_source and 'parsed.hostname not in ("files.kick.com", "ext.cdn.kick.com")' in kick_source and 'if parsed.hostname == "files.kick.com":' in kick_source, "Kick reward images must use the session cookie only for files.kick.com and must never send it to the public reward CDN.")
 check('self.kick_active_panel' in qt and 'def _render_kick_active_slots(self, state):' in qt and 'state.get("twitch_farm_running")' in qt, "Kick farm must have a separate active panel and must not occupy Twitch slots.")
 check('frame.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)' in qt and 'right_column.setAlignment(Qt.AlignmentFlag.AlignTop)' in qt and 'right_column.addWidget(updater, 0, Qt.AlignmentFlag.AlignTop)' in qt, "Settings panels must preserve their own height and align to the top of independent columns.")
-check('top.addWidget(queue_badge, 0, Qt.AlignmentFlag.AlignVCenter)' in qt and 'badges.addWidget(activity_badge' not in qt, "The queued channel badge must stay beside the live status instead of floating on a separate row.")
+check('top.addWidget(queue_badge, 0, Qt.AlignmentFlag.AlignVCenter)' in qt and 'badges.addWidget(activity_badge)' in qt, "The queue badge must stay beside live status while the watch result uses its dedicated badge row.")
 
 from kick_api import KickClient
 account_client = KickClient.__new__(KickClient)
