@@ -1301,6 +1301,7 @@ class ChannelCard(QFrame):
         self.live_badge = live
         top.addWidget(live, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         watch_state = str(watch_state or "").lower()
+        activity_badge = None
         if watch_state in ("watching", "accepted", "error"):
             activity_text = {
                 "watching": "СМОТРИМ",
@@ -1319,7 +1320,6 @@ class ChannelCard(QFrame):
                 "error": "Последняя проверка просмотра завершилась ошибкой.",
             }[watch_state]))
             activity_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            top.addWidget(activity_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         if self.is_kick:
             platform_badge = QLabel("KICK")
             platform_badge.setObjectName("purpleBadge")
@@ -1403,8 +1403,10 @@ class ChannelCard(QFrame):
             temporary_badge = QLabel("DROPS")
             temporary_badge.setObjectName("temporaryBadge")
             badges.addWidget(temporary_badge)
+        if activity_badge is not None:
+            badges.addWidget(activity_badge)
         badges.addStretch(1)
-        if slot or temporary:
+        if slot or temporary or activity_badge is not None:
             root.addLayout(badges)
 
         avatar_row = QHBoxLayout()
@@ -4482,7 +4484,8 @@ class MainWindow(QMainWindow):
         self._update_channel_card_balances(state)
         try:
             channels_signature = tuple(str(item).strip().lower() for item in state.get("channels") or [] if str(item).strip())
-            profiles = state.get("channel_profiles") or {}
+            profiles = state.get("channel_profiles")
+            profiles = profiles if isinstance(profiles, dict) else {}
             profiles_signature = tuple(
                 (
                     login,
@@ -4498,7 +4501,8 @@ class MainWindow(QMainWindow):
                 for login in channels_signature
                 if isinstance(profiles.get(login) if isinstance(profiles, dict) else None, dict)
             )
-            currency = state.get("channel_currency") or {}
+            currency = state.get("channel_currency")
+            currency = currency if isinstance(currency, dict) else {}
             currency_signature = tuple(
                 (login, str((currency.get(login) or {}).get("name") or ""), str((currency.get(login) or {}).get("icon_url") or ""))
                 for login in channels_signature
@@ -5071,6 +5075,9 @@ class MainWindow(QMainWindow):
 
             for row in range(getattr(self, "_channel_row_count", 0)):
                 self.channels_grid.setRowMinimumHeight(row, 0)
+            if self._channels_empty_widget is not None:
+                self.channels_grid.removeWidget(self._channels_empty_widget)
+                self._channels_empty_widget.hide()
             for card in tuple(self._channel_card_widgets.values()):
                 self.channels_grid.removeWidget(card)
                 card.hide()
