@@ -198,6 +198,7 @@ class KickClient:
         }
         if authenticated:
             headers["Authorization"] = "Bearer " + self.session_token
+            headers["Cookie"] = "session_token=" + self.session_token
         session = None
         try:
             session = curl_requests.Session(impersonate="chrome")
