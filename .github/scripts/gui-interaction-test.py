@@ -131,7 +131,34 @@ def main():
         "app_settings": {},
         "options": {}
     }
-    window.drops_state = {"loaded": True, "campaigns": []}
+    window.drops_state = {
+        "loaded": True,
+        "campaigns": [],
+        "kick_campaigns": [
+            {
+                "id": "kick:gui-test-campaign",
+                "platform": "kick",
+                "status": "ACTIVE",
+                "started": True,
+                "in_inventory": True,
+                "name": "GUI Kick Drops test",
+                "game": "Test Game",
+                "game_name": "Test Game",
+                "campaign_url": "https://kick.com/drops/campaigns",
+                "drops": [
+                    {
+                        "id": "gui-test-reward",
+                        "name": "GUI Kick reward",
+                        "required_minutes": 60,
+                        "watched_minutes": 20,
+                        "percentage": 33,
+                        "claimed": False
+                    }
+                ],
+                "streamers": []
+            }
+        ]
+    }
     window.followed_state = {
         "loaded": True,
         "channels": [
@@ -194,6 +221,12 @@ def main():
 
     click(window.nav_buttons[1])
     window._render_drops()
+    kick_cards = [
+        window.drops_grid.itemAt(i).widget()
+        for i in range(window.drops_grid.count())
+        if isinstance(window.drops_grid.itemAt(i).widget(), qt_app.CampaignCard)
+    ]
+    check(len(kick_cards) == 1, "The Kick Drops campaign card did not render.")
     screenshot(window, "04-drops.png")
 
     click(window.nav_buttons[3])
