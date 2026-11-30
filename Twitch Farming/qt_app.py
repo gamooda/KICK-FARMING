@@ -3669,8 +3669,6 @@ class MainWindow(QMainWindow):
         self.settings_right_column_widget = right_column_widget
         columns.addWidget(left_column_widget, 1)
         columns.addWidget(right_column_widget, 1)
-        left_column.addStretch(1)
-        right_column.addStretch(1)
         account = self._setting_panel("АККАУНТ TWITCH", "Подключение и сохранённая сессия.")
         identity_row = QHBoxLayout()
         identity_row.setSpacing(10)
@@ -3868,6 +3866,8 @@ class MainWindow(QMainWindow):
         cache_grid.addWidget(refresh_branding, 1, 0, 1, 2)
         app_settings.layout().addLayout(cache_grid)
         right_column.addWidget(app_settings, 0, Qt.AlignmentFlag.AlignTop)
+        left_column.addStretch(1)
+        right_column.addStretch(1)
         layout.addWidget(grid_wrap)
         save = QPushButton("Сохранить настройки")
         save.setSvgIcon("save", 15)
