@@ -28,10 +28,13 @@ check('if str(login).startswith("kick:") and not self.kick_authenticated:' in ba
 check('self._save_kick_credentials(credentials)' in backend_source and '"session_token": session_token' in backend_source, "Kick session tokens must be stored through the protected local storage.")
 check('twitch_channels = [item for item in self.channels if not str(item).startswith("kick:")]' in backend_source and "EngineWorker(self, username, twitch_channels" in backend_source, "Kick channels must never be passed into the Twitch farming engine.")
 check("class KickFarmWorker(threading.Thread)" in backend_source and "self.client.watch_event(item)" in backend_source and "self.client.handshake(item.get(\"channel_id\"))" in backend_source, "Kick farm must use its own viewer WebSocket worker and channel handshake.")
-check("self.app.kick_session_invalid(self, message)" in backend_source and "kick_experimental_farm" in backend_source, "Kick farming must be opt-in and stop on expired session tokens.")
+check("class KickFollowedChannelsWorker(threading.Thread)" in backend_source and "class KickDropsWorker(threading.Thread)" in backend_source, "Kick follows and Drops must load independently from Twitch.")
+kick_api_source = (APP / "kick_api.py").read_text(encoding="utf-8")
+check('"/api/v2/channels/followed"' in kick_api_source and '"/api/v1/drops/campaigns"' in kick_api_source and "nextCursor" in kick_api_source, "Kick follows must paginate and Kick Drops campaigns must use Kick endpoints.")
+check("self.app.kick_session_invalid(self, message)" in backend_source and "use_kick = bool(kick_channels)" in backend_source and "kick_experimental_farm" not in backend_source, "Kick farming must start automatically for configured Kick channels and stop on expired sessions.")
 check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
 check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
-check("qrcode.make(verification_url)" in qt_source and "kick_experimental_farm" in qt_source and "отсканируй QR-код" in qt_source, "Kick settings must provide QR-based mobile approval and a separate experimental farm switch.")
+check("qrcode.make(verification_url)" in qt_source and "отсканируй QR-код" in qt_source and "kick_account_avatar" in qt_source, "Kick settings must provide QR-based mobile approval and account avatar.")
 
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
@@ -371,7 +374,7 @@ check('self.drops_filter_index = 1' in qt and 'QPushButton("Начатые (Ин
 campaign_card_source = qt[qt.index("class CampaignCard(QFrame):"):qt.index("class ModalOverlay", qt.index("class CampaignCard(QFrame):"))]
 check('streamers = [item for item in campaign.get("streamers", []) if isinstance(item, dict) and item.get("login")]' in campaign_card_source, "The Drops cards must display both followed and general-catalog streamers.")
 check('"Подходящие стримеры"' in campaign_card_source and '"Подходящие стримеры из фолловеров"' not in campaign_card_source, "The streamer section label must no longer imply that only followed channels are shown.")
-check('"https://www.twitch.tv/directory/category/" + slug + "?filter=drops"' in campaign_card_source, "The category button must open the Twitch Drops directory for the campaign game.")
+check('"https://www.twitch.tv/directory/category/" + category_slug + "?filter=drops"' in campaign_card_source and '"https://kick.com/drops/campaigns"' in campaign_card_source and '"Открыть кампании Kick"' in campaign_card_source, "Drops cards must open the matching Twitch or Kick campaign page.")
 check('count.setFixedSize(22, 20)' in campaign_card_source and 'count.setObjectName("dropStreamerCount")' in campaign_card_source, "The streamer count must remain a compact fixed-size badge.")
 check('QPushButton("+ В фарм")' in campaign_card_source and 'add_button.setObjectName("dropAddButton")' in campaign_card_source and 'add_button.setEnabled(bool(add_enabled))' in campaign_card_source, "Drops add action must stay compact and be disabled while the farm is running.")
 check('class ElidedLabel(QLabel)' in qt and 'Qt.TextElideMode.ElideRight' in qt and 'title = ElidedLabel(' in campaign_card_source, "Long streamer names must elide instead of colliding with the LIVE badge.")
