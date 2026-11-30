@@ -512,7 +512,8 @@ check("waveOutOpen" in qt and "waveOutWrite" in qt and "self._voices" in qt and 
 check("_PUBLIC_REWARD_CATALOG_URL = \"https://drops.sunkwi.com/api/twitch/rewards\"" in twitch_source and "def _get_public_twitch_reward_campaigns():" in twitch_source, "Twitch must have a public fallback source for sitewide reward campaigns.")
 check("_PUBLIC_REWARD_CATALOG_TTL = 600.0" in twitch_source and 'headers["If-None-Match"]' in twitch_source and "status_code == 304" in twitch_source and "status_code == 429" in twitch_source, "The public reward catalog must use a cache, ETag and rate-limit handling.")
 check('[(item, "public-reward-catalog") for item in public_reward_campaigns]' in twitch_source and "public_reward_campaigns = _get_public_twitch_reward_campaigns()" in twitch_source, "The public reward campaign fallback must merge into the Twitch Drops snapshot.")
-check('public_reward_campaigns' in twitch_source and 'not sending Twitch account credentials' not in twitch_source, "The public reward fallback must remain independent of Twitch authentication.")
+public_reward_helper_source = twitch_source[twitch_source.index("def _get_public_twitch_reward_campaigns():"):twitch_source.index("class Twitch(object):")]
+check('"Authorization"' not in public_reward_helper_source and '"Cookie"' not in public_reward_helper_source, "The public reward fallback must never receive Twitch OAuth credentials or cookies.")
 check("UI_SOUND_DEFAULT_VOLUME = 15" in qt and "self._load_ui_sound_volume()" in qt and "self.ui_sound_volume_slider" in qt and "def _set_ui_sound_volume(self, value):" in qt and '"sound_volume": self.ui_sound_volume' in qt, "UI sound volume must default low, be adjustable and persist across launches.")
 
 
