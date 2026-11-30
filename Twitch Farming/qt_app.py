@@ -3415,7 +3415,7 @@ class MainWindow(QMainWindow):
         self.kick_account_error.setObjectName("mutedText")
         self.kick_account_error.setWordWrap(True)
         account.layout().addWidget(self.kick_account_error)
-        kick_auth_help = QLabel(translate_text("Нажми «Подключить Kick»: откроется страница привязки устройства. Подтверди вход в своём аккаунте Kick — сессия сохранится автоматически."))
+        kick_auth_help = QLabel(translate_text("Нажми «Подключить Kick» и отсканируй QR-код камерой телефона. Официальное приложение Kick откроется для подтверждения входа."))
         kick_auth_help.setObjectName("smallMuted")
         kick_auth_help.setWordWrap(True)
         account.layout().addWidget(kick_auth_help)
@@ -4020,7 +4020,7 @@ class MainWindow(QMainWindow):
                 kick_error = str(state.get("kick_error") or "")
                 kick_auth_code = str(state.get("kick_auth_code") or "").strip()
                 if kick_auth_code:
-                    kick_error = "Код подтверждения: " + kick_auth_code + "\nПодтверди вход в открытом браузере."
+                    kick_error = "Код подтверждения: " + kick_auth_code + "\nПодтверди вход в приложении Kick на телефоне."
                 self.kick_account_error.setText(kick_error)
                 kick_authenticated = bool(state.get("kick_authenticated"))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
