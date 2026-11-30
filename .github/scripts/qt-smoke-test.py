@@ -476,7 +476,7 @@ check('state.get("channel_currency", {})' in qt and 'state.get("temporary_channe
 check("def _choose_slot_channel" in qt and "def _clear_slot_priority" in qt and "if has_active" not in qt, "Existing slot priority handlers must remain syntactically valid.")
 check("def _campaign_game_art_url(campaign)" in qt and "_campaign_game_art_url(campaign)" in qt and "game_id" in qt and "ttv-boxart/" in qt and '"game_art"' in qt, "Campaign game cover URLs must be resolved from raw art fields or the flattened game_id, then loaded through the async image cache.")
 check('self.drops_filter_index = 1' in qt and 'QPushButton("Активные Drops")' in qt and '"Все Drops"' not in qt and "campaigns = started_watch_campaigns(watch_campaigns)" in qt and 'or _flag_enabled(campaign.get("is_reward_campaign"))' in qt, "The Drops page must show started campaigns and currently available Twitch reward campaigns without exposing an unrestricted all-Drops list.")
-check('"variables": {"fetchRewardCampaigns": True}' in constants_source if "constants_source" in globals() else True, "Twitch Inventory and ViewerDropsDashboard must request global reward campaigns.")
+
 campaign_card_source = qt[qt.index("class CampaignCard(QFrame):"):qt.index("class ModalOverlay", qt.index("class CampaignCard(QFrame):"))]
 check('streamers = [item for item in campaign.get("streamers", []) if isinstance(item, dict) and item.get("login")]' in campaign_card_source, "The Drops cards must display both followed and general-catalog streamers.")
 check('"Подходящие стримеры"' in campaign_card_source and '"Подходящие стримеры из фолловеров"' not in campaign_card_source, "The streamer section label must no longer imply that only followed channels are shown.")
@@ -514,6 +514,7 @@ check("UI_SOUND_DEFAULT_VOLUME = 15" in qt and "self._load_ui_sound_volume()" in
 
 constants_source = (APP / "engine" / "TwitchChannelPointsMiner" / "constants.py").read_text(encoding="utf-8")
 twitch_source = (APP / "engine" / "TwitchChannelPointsMiner" / "classes" / "Twitch.py").read_text(encoding="utf-8")
+check(constants_source.count('"variables": {"fetchRewardCampaigns": True}') == 2, "Twitch Inventory and ViewerDropsDashboard must request global reward campaigns.")
 kick_source = (APP / "kick_api.py").read_text(encoding="utf-8")
 image_task_source = qt[qt.index("class ImageTask(QRunnable):"):qt.index("class ImageCache(QObject):")]
 check("d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b" in constants_source and "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619" in constants_source and "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f" in constants_source and "cb5dc816e139dcb8a118f14b4b677d59abc224a4b016c4bc2bb00a47fe0ddec4" in constants_source, "Twitch Drops GraphQL operations must use the current persisted-query hashes.")
