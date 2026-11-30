@@ -451,6 +451,20 @@ class KickClient:
             "slug": str(data.get("slug") or slug),
         }
 
+    @staticmethod
+    def _category_slug(value):
+        source = str(value or "").strip().lower()
+        source = re.sub(r"\s*\(gta\)\s*$", "", source, flags=re.IGNORECASE)
+        source = source.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+        slug = re.sub(r"[^a-z0-9]+", "-", source).strip("-")
+        aliases = {
+            "gta-6": "grand-theft-auto-vi",
+            "gta-vi": "grand-theft-auto-vi",
+            "grand-theft-auto-6": "grand-theft-auto-vi",
+            "grand-theft-auto-vi-gta": "grand-theft-auto-vi"
+        }
+        return aliases.get(slug, slug)
+
     def get_live_channels_for_category(self, category_id, category_slug="", game_name=""):
         category_id = str(category_id or "").strip()
         if not category_id:
@@ -458,7 +472,7 @@ class KickClient:
         payload = self._cloudflare_json(
             KICK_WEB + "/v1/livestreams",
             params={
-                "limit": 24,
+                "limit": 100,
                 "sort": "viewer_count_desc",
                 "category_id": category_id,
             },
@@ -470,24 +484,39 @@ class KickClient:
             rows = data
         elif isinstance(data, dict):
             rows = data.get("livestreams") or data.get("streams") or data.get("data") or []
+            if isinstance(rows, dict):
+                rows = rows.get("livestreams") or rows.get("streams") or rows.get("data") or []
         else:
             rows = []
-        expected_slug = str(category_slug or "").strip().lower()
-        expected_name = re.sub(r"[^a-z0-9]+", "", str(game_name or "").casefold())
+        expected_slug = self._category_slug(category_slug or game_name)
+        expected_name = re.sub(r"[^a-z0-9]+", "", re.sub(r"\s*\(gta\)\s*$", "", str(game_name or "").casefold()))
         channels = {}
         for item in rows if isinstance(rows, list) else []:
             if not isinstance(item, dict):
                 continue
             channel = item.get("channel") if isinstance(item.get("channel"), dict) else {}
+            livestream = item.get("livestream") if isinstance(item.get("livestream"), dict) else {}
+            if not livestream:
+                livestream = item.get("stream") if isinstance(item.get("stream"), dict) else {}
+            if not livestream:
+                livestream = channel.get("livestream") if isinstance(channel.get("livestream"), dict) else {}
             category = item.get("category") if isinstance(item.get("category"), dict) else {}
             if not category:
+                category = livestream.get("category") if isinstance(livestream.get("category"), dict) else {}
+            if not category:
                 categories = item.get("categories") if isinstance(item.get("categories"), list) else []
+                if not categories:
+                    categories = livestream.get("categories") if isinstance(livestream.get("categories"), list) else []
+                if not categories and isinstance(channel.get("categories"), list):
+                    categories = channel.get("categories")
                 category = next((value for value in categories if isinstance(value, dict)), {})
             user = item.get("user") if isinstance(item.get("user"), dict) else {}
             if not user:
                 user = channel.get("user") if isinstance(channel.get("user"), dict) else {}
             if not user:
                 user = item.get("broadcaster_user") if isinstance(item.get("broadcaster_user"), dict) else {}
+            if not user:
+                user = item.get("broadcaster") if isinstance(item.get("broadcaster"), dict) else {}
             slug = str(
                 channel.get("slug")
                 or channel.get("username")
@@ -499,11 +528,19 @@ class KickClient:
             ).strip().lower()
             if not slug:
                 continue
-            returned_id = str(category.get("id") or category.get("category_id") or "").strip()
-            returned_slug = str(category.get("slug") or "").strip().lower()
-            returned_name = str(category.get("name") or category.get("display_name") or "").strip()
-            returned_name_key = re.sub(r"[^a-z0-9]+", "", returned_name.casefold())
-            category_matches = bool(
+            returned_id = str(
+                category.get("kick_id")
+                or category.get("id")
+                or category.get("category_id")
+                or item.get("category_id")
+                or livestream.get("category_id")
+                or ""
+            ).strip()
+            returned_slug = self._category_slug(category.get("slug") or item.get("category_slug") or "")
+            returned_name = str(category.get("name") or category.get("display_name") or item.get("category_name") or "").strip()
+            returned_name_key = re.sub(r"[^a-z0-9]+", "", re.sub(r"\s*\(gta\)\s*$", "", returned_name.casefold()))
+            category_fields_present = bool(returned_id or returned_slug or returned_name)
+            category_matches = not category_fields_present or bool(
                 (returned_id and returned_id == category_id)
                 or (expected_slug and returned_slug and returned_slug == expected_slug)
                 or (expected_name and returned_name_key and returned_name_key == expected_name)
@@ -513,12 +550,14 @@ class KickClient:
             live_value = item.get("is_live")
             if live_value is None:
                 live_value = item.get("isLive")
+            if live_value is None:
+                live_value = livestream.get("is_live", livestream.get("isLive"))
             if isinstance(live_value, str) and live_value.strip().lower() not in ("1", "true", "yes", "on", "live"):
                 continue
             if live_value is False:
                 continue
             try:
-                viewers = max(0, int(item.get("viewer_count") or item.get("viewers") or 0))
+                viewers = max(0, int(item.get("viewer_count") or item.get("viewerCount") or item.get("viewers") or livestream.get("viewer_count") or livestream.get("viewerCount") or 0))
             except (TypeError, ValueError):
                 viewers = 0
             avatar = str(
