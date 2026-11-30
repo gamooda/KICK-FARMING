@@ -261,6 +261,15 @@ def main():
     })
     window._render_active_slots()
     window._render_channels()
+    check(
+        all(card.parentWidget() is window.channels_wrap and not card.isWindow() for card in window._channel_card_widgets.values()),
+        "Rendered channel cards must remain children of the main channels container and never become desktop windows."
+    )
+    top_level_windows = [
+        widget for widget in QApplication.topLevelWidgets()
+        if widget.isVisible() and widget is not window and widget.windowTitle() == "Twitch Farming"
+    ]
+    check(not top_level_windows, "Rendering channel cards created a separate Twitch Farming top-level window.")
 
     click(window.add_channel_button)
     modal = window._modal_overlay

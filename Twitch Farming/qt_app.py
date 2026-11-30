@@ -4224,14 +4224,15 @@ class MainWindow(QMainWindow):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return
         self.tray = QSystemTrayIcon(QIcon(str(ICON_FILE)), self)
-        menu = QMenu()
+        self.tray_menu = QMenu(self)
+        self.tray_menu.setObjectName("trayContextMenu")
         show_action = QAction(translate_text("Открыть Twitch Farming"), self)
         show_action.triggered.connect(self._restore_from_tray)
-        menu.addAction(show_action)
+        self.tray_menu.addAction(show_action)
         exit_action = QAction(translate_text("Выход"), self)
         exit_action.triggered.connect(self._exit_from_tray)
-        menu.addAction(exit_action)
-        self.tray.setContextMenu(menu)
+        self.tray_menu.addAction(exit_action)
+        self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(lambda reason: self._restore_from_tray() if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.tray.setToolTip("Twitch Farming")
         self.tray.show()
@@ -5146,6 +5147,7 @@ class MainWindow(QMainWindow):
                             self._remove_channel,
                             self._edit_channel,
                             self._select_channel,
+                            parent=self.channels_wrap,
                             loading=loading,
                             queued=queued,
                             watch_state=watch_state,
@@ -5160,12 +5162,12 @@ class MainWindow(QMainWindow):
                         card.setProperty("selected", selected)
                         card.style().unpolish(card)
                         card.style().polish(card)
-                    card.show()
                     self.channels_grid.addWidget(card, index // columns, index % columns, Qt.AlignmentFlag.AlignTop)
+                    card.show()
                     visible_cards.append(card)
                 except Exception as error:
                     _log_ui_exception("создание карточки канала @" + login, error)
-                    fallback = QLabel("@" + login + " · Ошибка отображения")
+                    fallback = QLabel("@" + login + " · Ошибка отображения", self.channels_wrap)
                     fallback.setObjectName("mutedText")
                     fallback.setMinimumHeight(72)
                     self.channels_grid.addWidget(fallback, index // columns, index % columns, Qt.AlignmentFlag.AlignTop)
@@ -5178,7 +5180,7 @@ class MainWindow(QMainWindow):
                 empty_text = ""
             if empty_text:
                 if self._channels_empty_widget is None:
-                    self._channels_empty_widget = QLabel()
+                    self._channels_empty_widget = QLabel(self.channels_wrap)
                     self._channels_empty_widget.setObjectName("mutedText")
                 self._channels_empty_widget.setText(empty_text)
                 self.channels_grid.addWidget(self._channels_empty_widget, 0, 0)
