@@ -175,7 +175,6 @@ DEFAULT_OPTIONS = {
 DEFAULT_APP_SETTINGS = {
     "minimize_to_tray": False,
     "auto_start_farm": False,
-    "kick_experimental_farm": False,
 }
 OPTION_NAMES = [
     ("claim_drops", "Twitch Drops"),
@@ -329,6 +328,24 @@ class KickDeviceLoginWorker(threading.Thread):
         finally:
             if tv_login is not None:
                 tv_login.close()
+
+
+class KickFollowedChannelsWorker(threading.Thread):
+    def __init__(self, app, client, request_id):
+        super().__init__(name="KickFollowedChannels", daemon=True)
+        self.app = app
+        self.client = client
+        self.request_id = request_id
+
+    def run(self):
+        channels = []
+        error = ""
+        try:
+            channels = self.client.get_followed_channels()
+        except BaseException as exception:
+            error = str(exception)[:500] or exception.__class__.__name__
+            logging.getLogger("twitch_farming.kick").exception("Kick followed channels request failed")
+        self.app.finish_kick_followed_channels_worker(self, self.request_id, channels, error)
 
 
 class KickFarmWorker(threading.Thread):
@@ -1308,6 +1325,152 @@ def _drops_reward_log_identity(value):
 
 
 
+class KickDropsWorker(threading.Thread):
+    def __init__(self, app, client, request_id):
+        super().__init__(name="KickDropsCampaigns", daemon=True)
+        self.app = app
+        self.client = client
+        self.request_id = request_id
+
+    @staticmethod
+    def _image_url(value):
+        value = str(value or "").strip()
+        if not value:
+            return ""
+        if value.startswith("//"):
+            return "https:" + value
+        if value.startswith("https://"):
+            return value
+        return "https://files.kick.com/" + value.lstrip("/")
+
+    def run(self):
+        campaigns = []
+        error = ""
+        try:
+            raw_campaigns = self.client.get_drop_campaigns()
+            try:
+                progress = self.client.get_drop_progress()
+            except Exception as progress_error:
+                progress = []
+                logging.getLogger("twitch_farming.kick").debug("Kick Drops progress is unavailable: %s", progress_error)
+            progress_by_reward = {}
+            for entry in progress if isinstance(progress, list) else []:
+                if not isinstance(entry, dict):
+                    continue
+                reward_id = str(
+                    entry.get("reward_id")
+                    or entry.get("rewardId")
+                    or entry.get("drop_id")
+                    or entry.get("dropId")
+                    or ""
+                ).strip()
+                if reward_id:
+                    progress_by_reward[reward_id] = dict(entry)
+            for raw in raw_campaigns if isinstance(raw_campaigns, list) else []:
+                if not isinstance(raw, dict):
+                    continue
+                status = str(raw.get("status") or "active").strip().lower()
+                if status in ("expired", "ended", "completed", "cancelled", "canceled", "inactive"):
+                    continue
+                category = raw.get("category") if isinstance(raw.get("category"), dict) else {}
+                game_name = str(category.get("name") or raw.get("game") or "Kick").strip()
+                rewards = []
+                raw_rewards = raw.get("rewards") or []
+                for raw_reward in raw_rewards if isinstance(raw_rewards, list) else []:
+                    if not isinstance(raw_reward, dict):
+                        continue
+                    reward_id = str(raw_reward.get("id") or "")
+                    progress_item = progress_by_reward.get(reward_id, {})
+                    required_units = raw_reward.get("requiredUnits", raw_reward.get("required_units", 0))
+                    watched_units = next(
+                        (
+                            progress_item.get(key)
+                            for key in ("watchedUnits", "watched_units", "currentUnits", "current_units", "progress")
+                            if progress_item.get(key) is not None
+                        ),
+                        raw_reward.get("watchedUnits", raw_reward.get("watched_units", 0)),
+                    )
+                    try:
+                        required_minutes = max(0, int(float(required_units or 0)))
+                    except (TypeError, ValueError):
+                        required_minutes = 0
+                    try:
+                        watched_minutes = max(0, int(float(watched_units or 0)))
+                    except (TypeError, ValueError):
+                        watched_minutes = 0
+                    percentage = progress_item.get("percentage", progress_item.get("progressPercentage"))
+                    if percentage is None:
+                        percentage = min(100, (watched_minutes * 100.0 / required_minutes)) if required_minutes else 0
+                    image = self._image_url(
+                        raw_reward.get("imageUrl")
+                        or raw_reward.get("image_url")
+                        or raw_reward.get("image")
+                    )
+                    rewards.append({
+                        "id": reward_id,
+                        "name": str(raw_reward.get("name") or raw_reward.get("title") or "Награда Kick"),
+                        "image_url": image,
+                        "type": "WATCH",
+                        "source_type": "WATCH",
+                        "required_minutes": required_minutes,
+                        "watched_minutes": watched_minutes,
+                        "remaining_minutes": max(0, required_minutes - watched_minutes),
+                        "percentage": max(0, min(100, int(float(percentage or 0)))),
+                        "claimed": bool(progress_item.get("claimed") or progress_item.get("isClaimed") or raw_reward.get("claimed")),
+                    })
+                if not rewards:
+                    continue
+                streamers = []
+                raw_channels = raw.get("channels") or []
+                for channel in raw_channels if isinstance(raw_channels, list) else []:
+                    if not isinstance(channel, dict):
+                        continue
+                    user = channel.get("user") if isinstance(channel.get("user"), dict) else {}
+                    slug = str(channel.get("slug") or channel.get("channel_slug") or "").strip().lower()
+                    if not slug:
+                        continue
+                    avatar = str(
+                        user.get("profile_picture")
+                        or user.get("profile_pic")
+                        or channel.get("profile_picture")
+                        or ""
+                    )
+                    streamers.append({
+                        "login": "kick:" + slug,
+                        "platform": "kick",
+                        "display_name": str(user.get("username") or channel.get("username") or slug),
+                        "avatar_url": avatar if avatar.startswith("https://") else "",
+                        "viewer_count": max(0, int(channel.get("viewer_count") or 0)),
+                        "is_live": bool(channel.get("is_live")),
+                        "url": "https://kick.com/" + slug,
+                    })
+                campaign_id = str(raw.get("id") or "")
+                if not campaign_id:
+                    continue
+                campaigns.append({
+                    "id": "kick:" + campaign_id,
+                    "external_id": campaign_id,
+                    "platform": "kick",
+                    "status": "ACTIVE",
+                    "started": True,
+                    "in_inventory": True,
+                    "name": str(raw.get("name") or "Кампания Kick"),
+                    "game": game_name,
+                    "game_name": game_name,
+                    "game_slug": str(category.get("slug") or ""),
+                    "game_image_url": self._image_url(category.get("image_url") or category.get("imageUrl")),
+                    "starts_at": raw.get("starts_at") or raw.get("startsAt"),
+                    "ends_at": raw.get("ends_at") or raw.get("endsAt"),
+                    "campaign_url": "https://kick.com/drops/campaigns",
+                    "drops": rewards,
+                    "streamers": streamers[:12],
+                })
+        except BaseException as exception:
+            error = str(exception)[:500] or exception.__class__.__name__
+            logging.getLogger("twitch_farming.kick").exception("Kick Drops campaigns request failed")
+        self.app.finish_kick_drops_worker(self, self.request_id, campaigns, error)
+
+
 class DropsFocusWorker(threading.Thread):
     def __init__(self, app):
         super().__init__(name="TwitchDropsCampaignFocus", daemon=True)
@@ -1428,6 +1591,13 @@ class TwitchFarmingApi:
         self.followed_channels_worker = None
         self.followed_channels_request_id = 0
         self.followed_channels_event = threading.Event()
+        self.kick_followed_channels = []
+        self.kick_followed_loading = False
+        self.kick_followed_loaded = False
+        self.kick_followed_error = ""
+        self.kick_followed_updated_at = 0.0
+        self.kick_followed_worker = None
+        self.kick_followed_request_id = 0
         self.drops_campaigns = []
         self.drops_catalog_streamers = {}
         self.drops_focus_campaign_id = ""
@@ -1443,6 +1613,13 @@ class TwitchFarmingApi:
         self.drops_worker = None
         self.drops_request_id = 0
         self.drops_event = threading.Event()
+        self.kick_drops_campaigns = []
+        self.kick_drops_loading = False
+        self.kick_drops_loaded = False
+        self.kick_drops_error = ""
+        self.kick_drops_updated_at = 0.0
+        self.kick_drops_worker = None
+        self.kick_drops_request_id = 0
         self.app_settings = dict(DEFAULT_APP_SETTINGS)
         self.authenticated = False
         self.authenticated_username = ""
@@ -1460,6 +1637,7 @@ class TwitchFarmingApi:
         self.kick_credentials = {}
         self.kick_authenticated = False
         self.kick_username = ""
+        self.kick_account_profile = {}
         self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
         self.kick_error = ""
         self.kick_auth_code = ""
@@ -1727,6 +1905,7 @@ class TwitchFarmingApi:
                 self.kick_credentials = client.token_data()
                 self.kick_authenticated = True
                 self.kick_username = client.username
+                self.kick_account_profile = client.get_account_profile()
                 self.kick_status = "KICK ПОДКЛЮЧЁН · " + client.username
                 self.kick_error = ""
                 self._append_event_locked("Аккаунт Kick подключён · " + client.username)
@@ -1744,8 +1923,10 @@ class TwitchFarmingApi:
                 logging.getLogger("twitch_farming.kick").exception("Не удалось сохранить session_token Kick")
             try:
                 self.refresh_channel_profiles()
+                self.refresh_followed_channels(force=True)
+                self.refresh_drops_inventory(True)
             except Exception:
-                logging.getLogger("twitch_farming.kick").exception("Не удалось обновить каналы Kick")
+                logging.getLogger("twitch_farming.kick").exception("Не удалось обновить данные Kick")
 
     def kick_farm_log(self, message):
         with self.lock:
@@ -1810,6 +1991,7 @@ class TwitchFarmingApi:
             self.kick_client = None
             self.kick_authenticated = False
             self.kick_username = ""
+            self.kick_account_profile = {}
             self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
             self.kick_error = ""
             self.kick_auth_code = ""
@@ -1817,6 +1999,14 @@ class TwitchFarmingApi:
             self.kick_points = {}
             self.kick_watch_slots = []
             self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
+            self.kick_followed_channels = []
+            self.kick_followed_loaded = False
+            self.kick_followed_loading = False
+            self.kick_followed_error = ""
+            self.kick_drops_campaigns = []
+            self.kick_drops_loaded = False
+            self.kick_drops_loading = False
+            self.kick_drops_error = ""
             for channel_id in [item for item in self.channels if str(item).startswith("kick:")]:
                 self.channel_profiles.pop(channel_id, None)
                 self.online_channels.discard(channel_id)
@@ -2280,45 +2470,87 @@ class TwitchFarmingApi:
         worker.start()
 
     def refresh_followed_channels(self, force=False):
+        workers = []
         with self.lock:
-            if not self.authenticated or self.api_client is None:
-                return {"ok": False, "message": "Сначала подключи аккаунт Twitch."}
-            if self.followed_channels_worker is not None and self.followed_channels_worker.is_alive():
-                return {"ok": True, "loading": True}
-            if (
-                not force
-                and self.followed_channels_loaded
-                and not self.followed_channels_error
-                and time.time() - self.followed_channels_updated_at < 300
-            ):
-                return {"ok": True, "cached": True}
-            self.followed_channels_loading = True
-            self.followed_channels_event.clear()
-            self.followed_channels_error = ""
-            self.followed_channels_requires_reauth = False
-            self.followed_channels_found_count = 0
-            self.followed_channels_request_id += 1
-            request_id = self.followed_channels_request_id
-            worker = FollowedChannelsWorker(self, self.api_client, request_id)
-            self.followed_channels_worker = worker
-        try:
-            worker.start()
-        except Exception as error:
-            self.finish_followed_channels_worker(worker, request_id, [], str(error), False)
-            return {"ok": False, "message": str(error)}
-        return {"ok": True, "loading": True}
+            twitch_ready = bool(self.authenticated and self.api_client is not None)
+            kick_ready = bool(self.kick_authenticated and self.kick_client is not None)
+            if not twitch_ready and not kick_ready:
+                return {"ok": False, "message": "Подключи аккаунт Twitch или Kick."}
+            now = time.time()
+            if twitch_ready and (self.followed_channels_worker is None or not self.followed_channels_worker.is_alive()):
+                stale = not self.followed_channels_loaded or now - self.followed_channels_updated_at >= 300
+                if force or stale or self.followed_channels_error:
+                    self.followed_channels_loading = True
+                    self.followed_channels_event.clear()
+                    self.followed_channels_error = ""
+                    self.followed_channels_requires_reauth = False
+                    self.followed_channels_found_count = 0
+                    self.followed_channels_request_id += 1
+                    request_id = self.followed_channels_request_id
+                    worker = FollowedChannelsWorker(self, self.api_client, request_id)
+                    self.followed_channels_worker = worker
+                    workers.append(worker)
+            if kick_ready and (self.kick_followed_worker is None or not self.kick_followed_worker.is_alive()):
+                stale = not self.kick_followed_loaded or now - self.kick_followed_updated_at >= 300
+                if force or stale or self.kick_followed_error:
+                    self.kick_followed_loading = True
+                    self.kick_followed_error = ""
+                    self.kick_followed_request_id += 1
+                    request_id = self.kick_followed_request_id
+                    worker = KickFollowedChannelsWorker(self, self.kick_client, request_id)
+                    self.kick_followed_worker = worker
+                    workers.append(worker)
+            active = bool(
+                (self.followed_channels_worker is not None and self.followed_channels_worker.is_alive())
+                or (self.kick_followed_worker is not None and self.kick_followed_worker.is_alive())
+            )
+        for worker in workers:
+            try:
+                worker.start()
+            except Exception as error:
+                if isinstance(worker, KickFollowedChannelsWorker):
+                    self.finish_kick_followed_channels_worker(worker, worker.request_id, [], str(error))
+                else:
+                    self.finish_followed_channels_worker(worker, worker.request_id, [], str(error), False)
+        return {"ok": True, "loading": bool(workers or active), "cached": not bool(workers)}
 
     def get_followed_channels_state(self):
         with self.lock:
+            channels = [dict(item) for item in self.followed_channels]
+            channels.extend(dict(item) for item in self.kick_followed_channels)
+            errors = []
+            if self.followed_channels_error:
+                errors.append("Twitch: " + self.followed_channels_error)
+            if self.kick_followed_error:
+                errors.append("Kick: " + self.kick_followed_error)
+            loading = bool(self.followed_channels_loading or self.kick_followed_loading)
+            loaded = bool(
+                (not self.authenticated or self.followed_channels_loaded)
+                and (not self.kick_authenticated or self.kick_followed_loaded)
+            )
             return {
-                "channels": [dict(item) for item in self.followed_channels],
-                "loading": bool(self.followed_channels_loading),
-                "loaded": bool(self.followed_channels_loaded),
-                "error": self.followed_channels_error,
+                "channels": channels,
+                "loading": loading,
+                "loaded": loaded,
+                "error": " · ".join(errors),
                 "requires_reauth": bool(self.followed_channels_requires_reauth),
-                "updated_at": self.followed_channels_updated_at,
-                "found_count": self.followed_channels_found_count,
+                "updated_at": max(self.followed_channels_updated_at, self.kick_followed_updated_at),
+                "found_count": len(channels),
+                "twitch_count": len(self.followed_channels),
+                "kick_count": len(self.kick_followed_channels),
             }
+
+    def finish_kick_followed_channels_worker(self, worker, request_id, channels, error=""):
+        with self.lock:
+            if self.kick_followed_worker is not worker or self.kick_followed_request_id != request_id:
+                return
+            self.kick_followed_worker = None
+            self.kick_followed_loading = False
+            self.kick_followed_loaded = True
+            self.kick_followed_error = str(error or "")[:500]
+            if not error:
+                self.kick_followed_channels = [dict(item) for item in channels if isinstance(item, dict)]
+                self.kick_followed_updated_at = time.time()
 
     def refresh_drops_inventory(self, force=False):
         with self.lock:
@@ -2977,8 +3209,8 @@ class TwitchFarmingApi:
             self.followed_channels_error = str(error or "")[:500]
             self.followed_channels_requires_reauth = bool(requires_reauth)
             self.followed_channels_event.set()
-            if not error:
-                self.followed_channels = [dict(item) for item in channels]
+            if channels or not error:
+                self.followed_channels = [dict(item) for item in channels if isinstance(item, dict)]
                 self.followed_channels_updated_at = time.time()
                 self.followed_channels_found_count = len(self.followed_channels)
 
@@ -2991,13 +3223,15 @@ class TwitchFarmingApi:
                 return {"ok": False, "message": "Остановите фарм, чтобы добавить канал из фолловеров."}
             if login in self.channels:
                 return {"ok": True, "message": "Канал уже добавлен.", "unchanged": True}
-            item = next((dict(row) for row in self.followed_channels if row.get("login") == login), None)
+            source_channels = list(self.followed_channels) + list(self.kick_followed_channels)
+            item = next((dict(row) for row in source_channels if row.get("login") == login), None)
             if item is None:
-                return {"ok": False, "message": "Канал не найден в списке фолловеров. Обнови список."}
+                return {"ok": False, "message": "Канал не найден в подписках Twitch или Kick. Обнови список."}
         profile = {
             "login": login,
             "loaded": True,
-            "display_name": item.get("display_name") or login,
+            "platform": "kick" if login.startswith("kick:") else "twitch",
+            "display_name": item.get("display_name") or login.split(":", 1)[-1],
             "avatar_url": item.get("avatar_url") or "",
             "is_live": bool(item.get("is_live")),
             "viewer_count": int(item.get("viewer_count") or 0),
