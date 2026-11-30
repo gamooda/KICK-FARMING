@@ -310,13 +310,29 @@ def main():
                 for index in range(reward_count)
             ],
             "streamers": (
-                [{
-                    "login": "kick:layout_test_streamer",
-                    "display_name": "Layout test streamer",
-                    "viewer_count": 4200,
-                    "avatar_url": "",
-                    "is_live": True
-                }]
+                [
+                    {
+                        "login": "kick:layout_test_streamer_1",
+                        "display_name": "Layout test streamer one",
+                        "viewer_count": 4200,
+                        "avatar_url": "",
+                        "is_live": True
+                    },
+                    {
+                        "login": "kick:layout_test_streamer_2",
+                        "display_name": "Layout test streamer two",
+                        "viewer_count": 2800,
+                        "avatar_url": "",
+                        "is_live": True
+                    },
+                    {
+                        "login": "kick:layout_test_streamer_3",
+                        "display_name": "Layout test streamer three",
+                        "viewer_count": 1600,
+                        "avatar_url": "",
+                        "is_live": True
+                    }
+                ]
                 if campaign_id == "layout-kick-1" else []
             )
         })
@@ -341,8 +357,14 @@ def main():
     target_card = next(card for card in campaign_cards if card.findChild(qt_app.QtPushButton, "campaignStreamerToggle") and card.property("platform") == "kick" and card.findChild(qt_app.QtLabel, "campaignGame").text().endswith("GTA VI"))
     previous_height = target_card.sizeHint().height()
     click(target_card.findChild(qt_app.QtPushButton, "campaignStreamerToggle"))
-    process(app, 12)
-    check(target_card.sizeHint().height() > previous_height, "Opening a campaign streamer list must increase that card's own height.")
+    process(app, 6)
+    check(target_card.sizeHint().height() > previous_height + 70, "Opening a campaign streamer list must expand the card enough to show all three rows.")
+    streamer_panel = target_card.findChild(qt_app.QFrame, "campaignStreamers")
+    streamer_buttons = target_card.findChildren(qt_app.QtPushButton, "dropAddButton")
+    streamer_button_positions = sorted(button.y() for button in streamer_buttons)
+    check(streamer_panel is not None and streamer_panel.height() >= 90, "The expanded streamer panel must reserve space for all three rows.")
+    check(len(streamer_buttons) == 3, "The expanded campaign must contain all three streamer actions.")
+    check(all(second - first >= 24 for first, second in zip(streamer_button_positions, streamer_button_positions[1:])), "Streamer action buttons must occupy separate rows without overlap.")
     reflowed_cards = [
         item.widget()
         for column in window.drops_card_columns
@@ -352,13 +374,31 @@ def main():
     ]
     check(len(reflowed_cards) == 6 and len({id(card) for card in reflowed_cards}) == 6, "Masonry reflow must keep every Drops card exactly once after expanding a card.")
     check(all(column.maximumWidth() == window._drops_card_width for column in window.drops_card_column_widgets), "Masonry columns must preserve fixed card widths.")
+    for column in window.drops_card_columns:
+        column_cards = [
+            column.itemAt(index).widget()
+            for index in range(column.count())
+            if isinstance(column.itemAt(index).widget(), qt_app.CampaignCard)
+        ]
+        column_cards.sort(key=lambda card: card.geometry().top())
+        check(all(first.geometry().bottom() < second.geometry().top() for first, second in zip(column_cards, column_cards[1:])), "Expanded Drops cards must not overlap inside a masonry column.")
     screenshot(window, "04-drops.png")
 
     click(window.nav_buttons[3])
-    update_panel = window.settings_grid.itemAtPosition(0, 1).widget()
-    account_panel = window.settings_grid.itemAtPosition(0, 0).widget()
+    process(app, 4)
+    update_panel = window.settings_update_panel
+    account_panel = window.account_settings_panel
+    app_panel = window.application_settings_panel
     check(update_panel.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "The Update settings panel must keep its own content height.")
     check(account_panel.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum, "The Twitch/Kick account panel must keep its own content height.")
+    check(update_panel.parentWidget() is window.settings_right_column_widget and app_panel.parentWidget() is window.settings_right_column_widget, "Update and Application settings must share an independent vertical column.")
+    app_gap = app_panel.y() - (update_panel.y() + update_panel.height())
+    check(0 <= app_gap <= 20, "The Application settings card must follow Update closely without a row-height gap.")
+    check(window.ui_sound_volume_slider.value() == qt_app.UI_SOUND_DEFAULT_VOLUME == 15, "The default interface sound volume must be low.")
+    window.ui_sound_volume_slider.setValue(32)
+    check(window.ui_sound_volume == 32 and qt_app._UI_SOUND_PLAYER.volume == 32, "The interface sound volume slider must update the live audio mixer.")
+    window.ui_sound_volume_slider.setValue(15)
+    screenshot(window, "05-settings.png")
     screenshot(window, "05-settings.png")
     window.toast_timer.stop()
     window.toast.hide()
