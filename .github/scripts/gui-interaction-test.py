@@ -300,24 +300,39 @@ def main():
                 "is_live": index % 3 == 0,
                 "viewer_count": 2500 - index,
                 "game_name": "GTA VI" if index % 3 == 0 else "",
-                "avatar_url": "",
+                "avatar_url": f"https://avatar.invalid/{index}.png",
             }
             for index in range(1200)
         ],
     }
-    window._followers_data_signature = None
+    avatar_requests = []
+    original_avatar_request = window.image_cache.request
+    window.image_cache.request = lambda target, url, force=False: avatar_requests.append((id(target), url))
+    window._last_followed_signature = None
     window._render_followers()
-    check(len(window._followers_items) == 1200, "The follower data model did not retain the complete list.")
-    check(len(window._follower_card_pool) <= 45, "Follower virtualization rendered too many card widgets at once.")
-    pool_ids = tuple(id(card) for card in window._follower_card_pool)
-    window.followers_scroll.verticalScrollBar().setValue(window.followers_scroll.verticalScrollBar().maximum())
-    window._render_followers()
+    check(window.followers_grid.count() == 1200, "The full followed list was not rendered into the scroll layout.")
+    follower_widget_ids = tuple(
+        id(window.followers_grid.itemAt(index).widget())
+        for index in range(window.followers_grid.count())
+    )
+    initial_avatar_requests = len(avatar_requests)
+    scroll_bar = window.followers_scroll.verticalScrollBar()
+    check(scroll_bar.maximum() > 0, "The full follower list did not create a vertical scroll range.")
+    scroll_bar.setValue(scroll_bar.maximum())
     process(app)
-    check(len(window._follower_card_pool) <= 45, "Scrolling followers rendered the full list instead of the visible window.")
-    check(tuple(id(card) for card in window._follower_card_pool) == pool_ids, "Follower scrolling recreated the card widgets instead of reusing the pool.")
-    window.followers_scroll.verticalScrollBar().setValue(0)
-    window._render_followers()
-    check(tuple(id(card) for card in window._follower_card_pool) == pool_ids, "Scrolling back to the top recreated follower card widgets.")
+    check(window.followers_grid.count() == 1200, "Scrolling followers removed cards from the original layout.")
+    check(
+        tuple(id(window.followers_grid.itemAt(index).widget()) for index in range(window.followers_grid.count())) == follower_widget_ids,
+        "Scrolling followers recreated cards instead of preserving the existing widgets.",
+    )
+    check(len(avatar_requests) == initial_avatar_requests, "Scrolling followers requested their avatars again.")
+    scroll_bar.setValue(0)
+    process(app)
+    check(
+        tuple(id(window.followers_grid.itemAt(index).widget()) for index in range(window.followers_grid.count())) == follower_widget_ids,
+        "Returning to the top changed the follower cards or avatar widgets.",
+    )
+    window.image_cache.request = original_avatar_request
 
     click(window.nav_buttons[1])
     window._render_drops()

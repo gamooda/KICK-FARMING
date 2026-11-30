@@ -1305,7 +1305,7 @@ class ChannelCard(QFrame):
         if watch_state in ("watching", "accepted", "error"):
             activity_text = {
                 "watching": "СМОТРИМ",
-                "accepted": "МИНУТА OK",
+                "accepted": "ЗАСЧИТАНО",
                 "error": "ПРОБЛЕМА",
             }[watch_state]
             activity_badge = QLabel(activity_text)
@@ -1314,11 +1314,16 @@ class ChannelCard(QFrame):
                 "accepted": "channelAcceptedBadge",
                 "error": "channelErrorBadge",
             }[watch_state])
-            activity_badge.setToolTip(str(watch_detail or {
+            activity_tooltips = {
                 "watching": "Канал назначен в активный слот просмотра.",
-                "accepted": "Twitch принял событие просмотра.",
+                "accepted": "Twitch подтвердил событие просмотра. Минута засчитана.",
                 "error": "Последняя проверка просмотра завершилась ошибкой.",
-            }[watch_state]))
+            }
+            activity_badge.setToolTip(
+                activity_tooltips[watch_state]
+                if watch_state == "accepted"
+                else str(watch_detail or activity_tooltips[watch_state])
+            )
             activity_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         if self.is_kick:
             platform_badge = QLabel("KICK")
@@ -2369,14 +2374,6 @@ class MainWindow(QMainWindow):
         self._channel_grid_timer.setSingleShot(True)
         self._channel_grid_timer.setInterval(70)
         self._channel_grid_timer.timeout.connect(self._update_channel_grid_columns)
-        self._followers_items = []
-        self._follower_card_pool = []
-        self._followers_data_signature = None
-        self._followers_window_signature = None
-        self._followers_render_timer = QTimer(self)
-        self._followers_render_timer.setSingleShot(True)
-        self._followers_render_timer.setInterval(35)
-        self._followers_render_timer.timeout.connect(self._render_followers)
         self.drops_state = {}
         self._drops_auto_initial_requested = False
         self.followed_state = {}
@@ -3708,22 +3705,14 @@ class MainWindow(QMainWindow):
         self.followers_status.setObjectName("statusHint")
         layout.addWidget(self.followers_status)
         self.followers_wrap = QWidget()
-        self.followers_wrap.setObjectName("followersVirtualContent")
-        self.followers_wrap.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.followers_outer = QVBoxLayout(self.followers_wrap)
-        self.followers_outer.setContentsMargins(0, 0, 0, 0)
-        self.followers_outer.setSpacing(0)
-        self.followers_grid_host = QWidget(self.followers_wrap)
-        self.followers_grid_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.followers_grid_host.setMinimumHeight(0)
-        self.followers_grid = self.followers_grid_host
-        self.followers_outer.addWidget(self.followers_grid_host)
-        self.followers_empty_label = QLabel("Подписок не найдено. Подключи Twitch или Kick и обнови список.", self.followers_grid_host)
-        self.followers_empty_label.setObjectName("mutedText")
-        self.followers_empty_label.hide()
+        self.followers_grid = QGridLayout(self.followers_wrap)
+        self.followers_grid.setContentsMargins(0, 0, 0, 0)
+        self.followers_grid.setHorizontalSpacing(10)
+        self.followers_grid.setVerticalSpacing(10)
+        for column in range(3):
+            self.followers_grid.setColumnStretch(column, 1)
         layout.addWidget(self.followers_wrap)
         layout.addStretch()
-        self.followers_scroll.verticalScrollBar().valueChanged.connect(self._schedule_followers_render)
 
     def _build_settings_page(self):
         layout = self._page("Настройки", "Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.")
@@ -5702,235 +5691,125 @@ class MainWindow(QMainWindow):
             return
         self._call("add_drop_channel_to_farm", login, campaign_id, message="Запуск временного Drops-фарма отправлен.")
 
-    def _create_follower_card(self):
-        frame = QFrame()
-        frame.setObjectName("followerCard")
-        frame.setProperty("added", False)
-        frame.setProperty("live", False)
-        frame.setFixedHeight(72)
-        row = QHBoxLayout(frame)
-        row.setContentsMargins(7, 6, 7, 6)
-        row.setSpacing(5)
-        avatar = QLabel()
-        avatar.setFixedSize(40, 40)
-        avatar.setObjectName("miniAvatar")
-        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(avatar)
-        details = QVBoxLayout()
-        details.setSpacing(3)
-        details.setContentsMargins(0, 0, 0, 0)
-        details.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(0, 0, 0, 0)
-        title_row.setSpacing(4)
-        name = ElidedLabel("Канал")
-        name.setObjectName("streamerName")
-        name.setMinimumWidth(0)
-        name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        title_row.addWidget(name, 1)
-        platform = QLabel("TWITCH")
-        platform.setObjectName("followerTwitchBadge")
-        platform.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        title_row.addWidget(platform, 0, Qt.AlignmentFlag.AlignVCenter)
-        live = QLabel("● В ЭФИРЕ")
-        live.setObjectName("followerLiveBadge")
-        live.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        live.hide()
-        title_row.addWidget(live, 0, Qt.AlignmentFlag.AlignVCenter)
-        details.addLayout(title_row)
-        meta = QLabel("")
-        meta.setObjectName("followerMeta")
-        details.addWidget(meta)
-        row.addLayout(details, 1)
-        add = QPushButton("Добавить")
-        add.setSvgIcon("plus", 14)
-        add.setObjectName("followerAddButton")
-        add.setFixedWidth(76)
-        add.setFixedHeight(25)
-        row.addWidget(add)
-        frame._follower_avatar = avatar
-        frame._follower_name = name
-        frame._follower_platform = platform
-        frame._follower_live = live
-        frame._follower_meta = meta
-        frame._follower_add = add
-        frame._follower_login = ""
-        frame._follower_avatar_url = ""
-        frame._follower_added = None
-        avatar_timer = QTimer(frame)
-        avatar_timer.setSingleShot(True)
-        avatar_timer.setInterval(180)
-        avatar_timer.timeout.connect(lambda target=frame: self._load_follower_avatar(target))
-        frame._follower_avatar_timer = avatar_timer
-        add.clicked.connect(lambda checked=False, target=frame: self._add_followed_channel(target._follower_login))
-        frame.hide()
-        return frame
-
-    def _load_follower_avatar(self, frame):
-        avatar_url = str(frame._follower_avatar_url or "")
-        if avatar_url.startswith("https://"):
-            self.image_cache.request(frame._follower_avatar, avatar_url, True)
-
-    def _update_follower_card(self, frame, item, configured, session_running):
-        login = str(item.get("login") or "").strip().lower()
-        added = login in configured
-        platform = "kick" if str(item.get("platform") or "").lower() == "kick" or login.startswith("kick:") else "twitch"
-        is_live = bool(item.get("is_live"))
-        display_name = str(item.get("display_name") or login or "Канал")
-        avatar_url = str(item.get("avatar_url") or "").strip()
-        category = str(item.get("game_name") or item.get("category_name") or "").strip()
-        followed_at = str(item.get("followed_at") or "").strip()
-        if bool(frame.property("added")) != added or bool(frame.property("live")) != is_live:
-            frame.setProperty("added", added)
-            frame.setProperty("live", is_live)
-            frame.style().unpolish(frame)
-            frame.style().polish(frame)
-        if frame._follower_name.text() != display_name:
-            frame._follower_name.setText(display_name)
-        platform_text = "KICK" if platform == "kick" else "TWITCH"
-        platform_object = "followerKickBadge" if platform == "kick" else "followerTwitchBadge"
-        if frame._follower_platform.text() != platform_text or frame._follower_platform.objectName() != platform_object:
-            frame._follower_platform.setText(platform_text)
-            frame._follower_platform.setObjectName(platform_object)
-            frame._follower_platform.style().unpolish(frame._follower_platform)
-            frame._follower_platform.style().polish(frame._follower_platform)
-        if frame._follower_live.isHidden() == is_live:
-            frame._follower_live.setVisible(is_live)
-        display_login = login.split(":", 1)[-1] if platform == "kick" else login
-        meta_text = platform_text + " · @" + display_login
-        if platform == "twitch" and followed_at:
-            try:
-                meta_text += " · с " + datetime.fromisoformat(followed_at.replace("Z", "+00:00")).strftime("%d.%m.%Y")
-            except (TypeError, ValueError):
-                meta_text += " · с " + followed_at[:10]
-        if is_live and category:
-            meta_text += " · " + category[:28]
-        if frame._follower_meta.text() != meta_text:
-            frame._follower_meta.setText(meta_text)
-        frame._follower_meta.setToolTip(str(item.get("stream_title") or category))
-        add = frame._follower_add
-        if frame._follower_added is None or frame._follower_added != added:
-            add.setText("Добавлен" if added else "Добавить")
-            add.setSvgIcon("check" if added else "plus", 14)
-            add.setObjectName("followerAddedButton" if added else "followerAddButton")
-            add.style().unpolish(add)
-            add.style().polish(add)
-            add.setEnabled(not added)
-            frame._follower_added = added
-        add.setToolTip("Канал уже находится в списке." if added else ("Останови фарм, чтобы добавить канал." if session_running else "Добавить " + platform_text.title() + "-канал в список фарма"))
-        frame._follower_login = login
-        if frame._follower_avatar_url != avatar_url:
-            frame._follower_avatar_url = avatar_url
-            avatar = frame._follower_avatar
-            avatar.clear()
-            avatar.setText(display_name[:1].upper() if display_name else "?")
-            if avatar_url.startswith("https://"):
-                frame._follower_avatar_timer.start()
-            else:
-                frame._follower_avatar_timer.stop()
-                avatar.setProperty("imageUrl", "")
-        frame.show()
-
-    def _schedule_followers_render(self, *args):
-        if hasattr(self, "_followers_render_timer") and not self._followers_render_timer.isActive():
-            self._followers_render_timer.start()
-
     def _render_followers(self):
-        if not hasattr(self, "followers_grid_host"):
+        if not hasattr(self, "followers_grid"):
             return
         configured = {str(login).strip().lower() for login in self.latest_state.get("channels", [])}
-        session_running = bool(self.latest_state.get("session_running"))
-        raw_items = self.followed_state.get("channels") or []
-        updated_at = float(self.followed_state.get("updated_at") or 0)
-        data_signature = (
-            updated_at,
-            len(raw_items),
-            bool(self.followed_state.get("loading")),
-            str(self.followed_state.get("error") or ""),
-            tuple(sorted(configured)),
-            session_running,
+        items = [dict(item) for item in self.followed_state.get("channels", []) if isinstance(item, dict)]
+        items.sort(
+            key=lambda item: (
+                str(item.get("login") or "").strip().lower() in configured,
+                bool(item.get("is_live")),
+                max(0, int(item.get("viewer_count") or 0)),
+            ),
+            reverse=True,
         )
-        if data_signature != self._followers_data_signature:
-            items = [dict(item) for item in raw_items if isinstance(item, dict)]
-            items.sort(
-                key=lambda item: (
-                    str(item.get("login") or "").strip().lower() in configured,
-                    bool(item.get("is_live")),
-                    max(0, int(item.get("viewer_count") or 0)),
-                ),
-                reverse=True,
-            )
-            self._followers_items = items
-            self._followers_data_signature = data_signature
-            self.followers_status.setText(
-                "Загрузка подписок…" if self.followed_state.get("loading")
-                else str(self.followed_state.get("error") or f"Найдено подписок: {len(items)}")
-            )
-            self._followers_window_signature = None
-
-        items = self._followers_items
-        total_rows = (len(items) + 2) // 3
-        row_height = 72
-        row_spacing = 10
-        row_extent = row_height + row_spacing
-        scroll_value = self.followers_scroll.verticalScrollBar().value()
-        content_offset = max(0, scroll_value - self.followers_wrap.y())
-        viewport_height = max(1, self.followers_scroll.viewport().height())
-        viewport_width = max(1, self.followers_scroll.viewport().width())
-        first_row = max(0, int(content_offset // max(1, row_extent)) - 1)
-        visible_rows = max(8, int(math.ceil(viewport_height / max(1, row_extent))) + 2)
-        first_row = min(first_row, max(0, total_rows - visible_rows))
-        last_row = min(total_rows, first_row + visible_rows)
-        required_pool_size = visible_rows * 3
-        card_spacing = 10
-        card_width = max(1, (viewport_width - card_spacing * 2) // 3)
-        window_signature = (first_row, last_row, data_signature, required_pool_size, viewport_width)
-        if window_signature == self._followers_window_signature:
+        session_running = bool(self.latest_state.get("session_running"))
+        signature = json.dumps(
+            [
+                items,
+                session_running,
+                sorted(configured),
+                bool(self.followed_state.get("loading")),
+                str(self.followed_state.get("error") or ""),
+            ],
+            sort_keys=True,
+            ensure_ascii=False,
+        )
+        if signature == self._last_followed_signature:
             return
-        self._followers_window_signature = window_signature
+        self._last_followed_signature = signature
+        self._clear_layout(self.followers_grid)
+        self.followers_status.setText(
+            "Загрузка подписок…" if self.followed_state.get("loading")
+            else str(self.followed_state.get("error") or f"Найдено подписок: {len(items)}")
+        )
+        for index, item in enumerate(items):
+            login = str(item.get("login") or "").strip().lower()
+            added = login in configured
+            platform = "kick" if str(item.get("platform") or "").lower() == "kick" or login.startswith("kick:") else "twitch"
+            is_live = bool(item.get("is_live"))
+            display_name = str(item.get("display_name") or login or "Канал")
+            avatar_url = str(item.get("avatar_url") or "").strip()
+            category = str(item.get("game_name") or item.get("category_name") or "").strip()
+            frame = QFrame(self.followers_wrap)
+            frame.setObjectName("followerCard")
+            frame.setProperty("added", added)
+            frame.setProperty("live", is_live)
+            frame.setFixedHeight(72)
+            frame.style().unpolish(frame)
+            frame.style().polish(frame)
+            row = QHBoxLayout(frame)
+            row.setContentsMargins(7, 6, 7, 6)
+            row.setSpacing(5)
+            avatar = QLabel()
+            avatar.setFixedSize(40, 40)
+            avatar.setObjectName("miniAvatar")
+            avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            avatar.setText(display_name[:1].upper() if display_name else "?")
+            row.addWidget(avatar)
+            details = QVBoxLayout()
+            details.setSpacing(3)
+            details.setContentsMargins(0, 0, 0, 0)
+            details.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+            title_row = QHBoxLayout()
+            title_row.setContentsMargins(0, 0, 0, 0)
+            title_row.setSpacing(4)
+            name = ElidedLabel(display_name)
+            name.setObjectName("streamerName")
+            name.setMinimumWidth(0)
+            name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            title_row.addWidget(name, 1)
+            platform_text = "KICK" if platform == "kick" else "TWITCH"
+            platform_badge = QLabel(platform_text)
+            platform_badge.setObjectName("followerKickBadge" if platform == "kick" else "followerTwitchBadge")
+            platform_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            title_row.addWidget(platform_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            if is_live:
+                live_badge = QLabel("● В ЭФИРЕ")
+                live_badge.setObjectName("followerLiveBadge")
+                live_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                title_row.addWidget(live_badge, 0, Qt.AlignmentFlag.AlignVCenter)
+            details.addLayout(title_row)
+            followed_at = str(item.get("followed_at") or "").strip()
+            followed_date = ""
+            if followed_at:
+                try:
+                    followed_date = datetime.fromisoformat(followed_at.replace("Z", "+00:00")).strftime("%d.%m.%Y")
+                except (TypeError, ValueError):
+                    followed_date = followed_at[:10]
+            display_login = login.split(":", 1)[-1] if platform == "kick" else login
+            meta_text = platform_text + " · @" + display_login
+            if platform == "twitch" and followed_date:
+                meta_text += " · с " + followed_date
+            if is_live and category:
+                meta_text += " · " + category[:28]
+            meta = QLabel(meta_text)
+            meta.setObjectName("followerMeta")
+            meta.setToolTip(str(item.get("stream_title") or category))
+            details.addWidget(meta)
+            row.addLayout(details, 1)
+            add = QPushButton("Добавлен" if added else "Добавить")
+            add.setSvgIcon("check" if added else "plus", 14)
+            add.setObjectName("followerAddedButton" if added else "followerAddButton")
+            add.setFixedWidth(76)
+            add.setFixedHeight(25)
+            add.setEnabled(not added)
+            add.setToolTip(
+                "Канал уже находится в списке."
+                if added
+                else ("Останови фарм, чтобы добавить канал." if session_running else "Добавить " + platform_text.title() + "-канал в список фарма")
+            )
+            add.clicked.connect(lambda checked=False, value=login: self._add_followed_channel(value))
+            row.addWidget(add)
+            self.followers_grid.addWidget(frame, index // 3, index % 3)
+            if avatar_url.startswith("https://"):
+                self.image_cache.request(avatar, avatar_url, True)
+        if not items and not self.followed_state.get("loading") and not self.followed_state.get("error"):
+            empty = QLabel("Подписок не найдено. Подключи Twitch или Kick и обнови список.", self.followers_wrap)
+            empty.setObjectName("mutedText")
+            self.followers_grid.addWidget(empty, 0, 0)
 
-        if not items:
-            for frame in self._follower_card_pool:
-                frame.hide()
-            empty_height = 40 if not self.followed_state.get("loading") and not self.followed_state.get("error") else 0
-            if self.followers_grid_host.minimumHeight() != empty_height:
-                self.followers_grid_host.setFixedHeight(empty_height)
-            if empty_height:
-                self.followers_empty_label.setGeometry(0, 0, viewport_width, empty_height)
-                self.followers_empty_label.show()
-            else:
-                self.followers_empty_label.hide()
-            return
-
-        self.followers_empty_label.hide()
-        total_height = total_rows * row_height + max(0, total_rows - 1) * row_spacing
-        if self.followers_grid_host.minimumHeight() != total_height:
-            self.followers_grid_host.setFixedHeight(total_height)
-
-        while len(self._follower_card_pool) < required_pool_size:
-            frame = self._create_follower_card()
-            frame.setParent(self.followers_grid_host)
-            self._follower_card_pool.append(frame)
-
-        pool_index = 0
-        for row_index in range(first_row, last_row):
-            for column in range(3):
-                index = row_index * 3 + column
-                if index >= len(items):
-                    break
-                frame = self._follower_card_pool[pool_index]
-                self._update_follower_card(frame, items[index], configured, session_running)
-                target_geometry = QRect(
-                    column * (card_width + card_spacing),
-                    row_index * row_extent,
-                    card_width,
-                    row_height,
-                )
-                if frame.geometry() != target_geometry:
-                    frame.setGeometry(target_geometry)
-                pool_index += 1
-        for frame in self._follower_card_pool[pool_index:]:
-            frame.hide()
 
     def _clear_image_cache(self, method, category):
         def completed(result, error):
@@ -6249,8 +6128,6 @@ class MainWindow(QMainWindow):
         self._position_toast()
         if hasattr(self, "channels_grid"):
             self._schedule_channel_grid_columns()
-        if hasattr(self, "followers_grid"):
-            self._schedule_followers_render()
         if hasattr(self, "drops_grid"):
             QTimer.singleShot(0, self._update_drops_card_widths)
         if self._tutorial_active and self.tutorial_overlay.isVisible():
