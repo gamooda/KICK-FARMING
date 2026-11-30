@@ -99,6 +99,7 @@ class KickClient:
             raise KickApiError("Введённый session_token выглядит неполным.")
         self.username = str(data.get("username") or "")
         self.user_id = str(data.get("user_id") or "")
+        self.avatar_url = str(data.get("avatar_url") or "")
         self.session = requests.Session()
         self.session.headers.update({
             "Accept": "application/json",
@@ -162,7 +163,151 @@ class KickClient:
         self.username = str(user.get("username") or user.get("name") or user.get("slug") or "")
         if not self.username:
             self.username = "Kick User"
+        self.avatar_url = str(
+            user.get("profile_pic")
+            or user.get("profile_picture")
+            or user.get("avatar")
+            or user.get("avatar_url")
+            or ""
+        )
         return dict(user)
+
+    def get_account_profile(self):
+        return {
+            "loaded": True,
+            "platform": "kick",
+            "display_name": self.username,
+            "avatar_url": self.avatar_url if self.avatar_url.startswith("https://") else "",
+            "error": "",
+        }
+
+    def _cloudflare_json(self, url, params=None, authenticated=True, timeout=25):
+        try:
+            from curl_cffi import requests as curl_requests
+        except ImportError as error:
+            raise KickApiError("Не найден модуль curl_cffi для запросов Kick.") from error
+        headers = {
+            "Accept": "application/json",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Origin": KICK_MAIN,
+            "Referer": KICK_MAIN + "/",
+            "User-Agent": KICK_USER_AGENT,
+            "x-app-platform": "web",
+        }
+        if authenticated:
+            headers["Authorization"] = "Bearer " + self.session_token
+        session = None
+        try:
+            session = curl_requests.Session(impersonate="chrome")
+            response = session.get(url, params=params, headers=headers, timeout=timeout)
+            status = int(getattr(response, "status_code", 0) or 0)
+            if status == 401:
+                raise KickApiError("Сессия Kick истекла или отозвана.")
+            if status == 429:
+                raise KickApiError("Kick временно ограничил запросы. Подожди и повтори.")
+            if status == 403:
+                raise KickApiError("Kick отклонил запрос (403). Сработала защита или изменилась внутренняя API.")
+            if status >= 400:
+                raise KickApiError("Kick вернул HTTP %s: %s" % (status, str(getattr(response, "text", ""))[:180]))
+            try:
+                payload = response.json()
+            except ValueError as error:
+                raise KickApiError("Kick вернул неожиданный ответ вместо JSON.") from error
+            return payload if isinstance(payload, (dict, list)) else {}
+        except KickApiError:
+            raise
+        except Exception as error:
+            raise KickApiError("Ошибка запроса Kick: " + str(error)[:180]) from error
+        finally:
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+
+    def get_followed_channels(self):
+        channels = []
+        cursor = ""
+        seen_cursors = set()
+        for _ in range(500):
+            params = {"cursor": cursor} if cursor else None
+            payload = self._cloudflare_json(KICK_MAIN + "/api/v2/channels/followed", params=params)
+            data = self._data(payload)
+            rows = data.get("channels") if isinstance(data, dict) else None
+            if not isinstance(rows, list) and isinstance(payload, dict):
+                rows = payload.get("channels")
+            if not isinstance(rows, list):
+                rows = []
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                user = item.get("user") if isinstance(item.get("user"), dict) else {}
+                channel = item.get("channel") if isinstance(item.get("channel"), dict) else {}
+                slug = str(
+                    item.get("channel_slug")
+                    or item.get("slug")
+                    or channel.get("slug")
+                    or ""
+                ).strip().lower()
+                if not slug:
+                    continue
+                display_name = str(
+                    item.get("user_username")
+                    or user.get("username")
+                    or channel.get("username")
+                    or slug
+                )
+                avatar = str(
+                    item.get("profile_picture")
+                    or user.get("profile_pic")
+                    or user.get("profile_picture")
+                    or channel.get("profile_pic")
+                    or ""
+                )
+                try:
+                    viewers = max(0, int(item.get("viewer_count") or 0))
+                except (TypeError, ValueError):
+                    viewers = 0
+                channels.append({
+                    "login": "kick:" + slug,
+                    "platform": "kick",
+                    "display_name": display_name,
+                    "avatar_url": avatar if avatar.startswith("https://") else "",
+                    "is_live": bool(item.get("is_live")),
+                    "viewer_count": viewers,
+                    "game_name": str(item.get("category_name") or ""),
+                    "followed_at": str(item.get("followed_at") or ""),
+                    "error": "",
+                })
+            next_cursor = str(
+                (data.get("nextCursor") or data.get("next_cursor") or "")
+                if isinstance(data, dict) else ""
+            ).strip()
+            if not next_cursor and isinstance(payload, dict):
+                next_cursor = str(payload.get("nextCursor") or payload.get("next_cursor") or "").strip()
+            if not next_cursor or next_cursor in seen_cursors:
+                break
+            seen_cursors.add(next_cursor)
+            cursor = next_cursor
+        return channels
+
+    def get_drop_campaigns(self):
+        payload = self._cloudflare_json("https://web.kick.com/api/v1/drops/campaigns", authenticated=False, timeout=35)
+        data = payload.get("data", payload) if isinstance(payload, dict) else payload
+        if isinstance(data, dict):
+            campaigns = data.get("campaigns") or data.get("data") or []
+        elif isinstance(data, list):
+            campaigns = data
+        else:
+            campaigns = []
+        return [dict(item) for item in campaigns if isinstance(item, dict)]
+
+    def get_drop_progress(self):
+        payload = self._cloudflare_json("https://web.kick.com/api/v1/drops/progress", authenticated=True, timeout=25)
+        data = payload.get("data", payload) if isinstance(payload, dict) else payload
+        if isinstance(data, dict):
+            data = data.get("progress") or data.get("campaigns") or data.get("data") or []
+        return data if isinstance(data, list) else []
 
     def get_channel_info(self, slug):
         slug = str(slug or "").strip().lower()
