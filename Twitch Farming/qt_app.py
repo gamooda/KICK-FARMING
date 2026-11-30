@@ -2118,7 +2118,7 @@ class MainWindow(QMainWindow):
         self.api = TwitchFarmingApi()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(8)
-        self.image_cache = ImageCache(self.pool, self, self.api.fetch_kick_image)
+        self.image_cache = ImageCache(self.pool, self, getattr(self.api, "fetch_kick_image", None))
         self.pending_callbacks = {}
         self.poll_running = False
         self.last_log_id = 0
