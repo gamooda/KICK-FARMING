@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "Twitch Farming"
 sys.path.insert(0, str(APP))
 
-from qt_app import _campaign_game_art_url, eligible_twitch_campaigns, eligible_watch_campaigns, started_watch_campaigns, format_duration, log_entry_matches_level
+from qt_app import _campaign_game_art_url, _normalize_kick_reward_image_url, eligible_twitch_campaigns, eligible_watch_campaigns, started_watch_campaigns, format_duration, log_entry_matches_level
 from i18n import set_language, translate_text
 
 
@@ -30,6 +30,10 @@ check('twitch_channels = [item for item in self.channels if not str(item).starts
 check("class KickFarmWorker(threading.Thread)" in backend_source and "self.client.watch_event(item)" in backend_source and "self.client.handshake(item.get(\"channel_id\"))" in backend_source, "Kick farm must use its own viewer WebSocket worker and channel handshake.")
 check("class KickFollowedChannelsWorker(threading.Thread)" in backend_source and "class KickDropsWorker(threading.Thread)" in backend_source and "progress_by_campaign" in backend_source and "campaign_units" in backend_source, "Kick follows and Drops must load independently and merge campaign-level progress.")
 check('if str(login).strip() and not str(login).strip().lower().startswith("kick:")' in backend_source, "Kick channel logins must never be sent to Twitch Helix streams.")
+check(_normalize_kick_reward_image_url("https://files.kick.com/drops/reward-image/test.png") == "https://ext.cdn.kick.com/drops/reward-image/test.png", "Every legacy Kick reward URL must be normalized before it enters the image cache.")
+check(_normalize_kick_reward_image_url("//files.kick.com/drops/reward-image/test.png?size=2") == "https://ext.cdn.kick.com/drops/reward-image/test.png?size=2", "Protocol-relative legacy reward URLs must be normalized without losing their query string.")
+check(_normalize_kick_reward_image_url("https://files.kick.com/images/user/1/avatar.webp") == "https://files.kick.com/images/user/1/avatar.webp", "Kick avatars and unrelated files.kick.com images must keep their original host.")
+check("value = _normalize_kick_reward_image_url(url)" in qt_source and "self.url = _normalize_kick_reward_image_url(url)" in qt_source, "Both ImageCache and ImageTask must normalize legacy reward URLs.")
 kick_api_source = (APP / "kick_api.py").read_text(encoding="utf-8")
 check('"/api/v1/channels/followed"' in kick_api_source and '"https://web.kick.com/api/v1/drops/campaigns"' in kick_api_source and "profilepic" in kick_api_source and "recent_livestream" in kick_api_source, "Kick follows must use the followed-channel route and parse profile pictures and recent livestream data.")
 check('def get_live_channels_for_category(' in kick_api_source and '"/v1/livestreams"' in kick_api_source and '"category_id": category_id' in kick_api_source and 'sort": "viewer_count_desc"' in kick_api_source and 'def get_subcategory(' in kick_api_source, "Open Kick Drops campaigns must query live broadcasts by numeric category ID, not the generic directory.")
