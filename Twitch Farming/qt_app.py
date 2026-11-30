@@ -1,6 +1,7 @@
 import ctypes
 import hashlib
 import html
+import io
 import json
 import logging
 import math
@@ -11,6 +12,8 @@ import time
 import urllib.request
 import weakref
 from datetime import datetime
+
+import qrcode
 from pathlib import Path
 
 try:
@@ -1915,7 +1918,7 @@ class CampaignCard(QFrame):
 class ModalOverlay(QWidget):
     completed = Signal(bool, str)
 
-    def __init__(self, parent, title, message, buttons=None, input_mode="", initial_value="", danger=False):
+    def __init__(self, parent, title, message, buttons=None, input_mode="", initial_value="", danger=False, image_pixmap=None):
         super().__init__(parent)
         self.setObjectName("modalOverlay")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -1942,6 +1945,17 @@ class ModalOverlay(QWidget):
         body.setObjectName("modalMessage")
         body.setWordWrap(True)
         box.addWidget(body)
+        if image_pixmap is not None and not image_pixmap.isNull():
+            qr_image = QLabel()
+            qr_image.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            qr_image.setFixedSize(208, 208)
+            qr_image.setPixmap(image_pixmap.scaled(
+                192,
+                192,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ))
+            box.addWidget(qr_image, 0, Qt.AlignmentFlag.AlignHCenter)
         if input_mode == "single":
             self.editor = QLineEdit()
             self.editor.setObjectName("modalInput")
@@ -4006,7 +4020,7 @@ class MainWindow(QMainWindow):
                 kick_error = str(state.get("kick_error") or "")
                 kick_auth_code = str(state.get("kick_auth_code") or "").strip()
                 if kick_auth_code:
-                    kick_error = "Код подтверждения: " + kick_auth_code + "\\nПодтверди вход в открытом браузере."
+                    kick_error = "Код подтверждения: " + kick_auth_code + "\nПодтверди вход в открытом браузере."
                 self.kick_account_error.setText(kick_error)
                 kick_authenticated = bool(state.get("kick_authenticated"))
                 self.kick_login_button.setEnabled(not bool(state.get("kick_worker_alive")) and not kick_authenticated)
@@ -4631,16 +4645,22 @@ class MainWindow(QMainWindow):
                 return
             verification_url = str(result.get("verification_url") or "").strip()
             user_code = str(result.get("user_code") or "").strip()
-            opened = bool(verification_url and QDesktopServices.openUrl(QUrl(verification_url)))
-            if not opened and verification_url:
-                QApplication.clipboard().setText(verification_url)
-            message = "В браузере откроется страница Kick. Подтверди привязку устройства в аккаунте, в который хочешь войти."
+            try:
+                qr_buffer = io.BytesIO()
+                qrcode.make(verification_url).save(qr_buffer, format="PNG")
+                qr_pixmap = QPixmap()
+                if not qr_pixmap.loadFromData(qr_buffer.getvalue(), "PNG"):
+                    raise RuntimeError("Не удалось подготовить QR-код Kick.")
+            except Exception as qr_error:
+                self.kick_login_button.setEnabled(True)
+                self._notify(str(qr_error))
+                return
+            QApplication.clipboard().setText(verification_url)
+            message = "Отсканируй QR-код камерой телефона. Ссылка откроет официальное приложение Kick, где нужно подтвердить вход в нужный аккаунт."
             if user_code:
-                message += "\\n\\nКод подтверждения: " + user_code
-            message += "\\n\\nКод действует 5 минут. Не сообщай его другим людям. После подтверждения аккаунт подключится автоматически."
-            if not opened:
-                message += "\\n\\nНе удалось открыть браузер автоматически. Ссылка скопирована в буфер обмена."
-            self._show_dialog("Подтверждение Kick", message, buttons=[("Понятно", True)])
+                message += "\n\nКод подтверждения: " + user_code
+            message += "\n\nКод действует 5 минут. Не отправляй QR-код или ссылку другим людям. После подтверждения аккаунт подключится автоматически."
+            self._show_dialog("Подтверждение Kick", message, buttons=[("Понятно", True)], image_pixmap=qr_pixmap)
         self._run_task("kick-login", self.api.login_kick, (), completed)
 
     def _logout_kick(self):
@@ -5162,12 +5182,12 @@ class MainWindow(QMainWindow):
             self.showMaximized()
         self.title_bar.set_maximized(self.isMaximized())
 
-    def _show_dialog(self, title, message, buttons=None, input_mode="", initial_value="", danger=False, callback=None):
+    def _show_dialog(self, title, message, buttons=None, input_mode="", initial_value="", danger=False, callback=None, image_pixmap=None):
         if self._modal_overlay is not None:
             self._modal_overlay.hide()
             self._modal_overlay.deleteLater()
         parent = self.centralWidget()
-        overlay = ModalOverlay(parent, title, message, buttons, input_mode, initial_value, danger)
+        overlay = ModalOverlay(parent, title, message, buttons, input_mode, initial_value, danger, image_pixmap)
         self._modal_overlay = overlay
         def finished(accepted, value):
             if self._modal_overlay is overlay:
