@@ -1348,6 +1348,7 @@ class KickDropsWorker(threading.Thread):
         error = ""
         try:
             raw_campaigns = self.client.get_drop_campaigns()
+            kick_profile_cache = {}
             try:
                 progress = self.client.get_drop_progress()
             except Exception as progress_error:
@@ -1444,28 +1445,89 @@ class KickDropsWorker(threading.Thread):
                     continue
                 streamers = []
                 raw_channels = raw.get("channels") or []
-                for channel in raw_channels if isinstance(raw_channels, list) else []:
+                for channel in raw_channels[:40] if isinstance(raw_channels, list) else []:
                     if not isinstance(channel, dict):
                         continue
                     user = channel.get("user") if isinstance(channel.get("user"), dict) else {}
-                    slug = str(channel.get("slug") or channel.get("channel_slug") or "").strip().lower()
+                    slug = str(
+                        channel.get("slug")
+                        or channel.get("channel_slug")
+                        or channel.get("channelSlug")
+                        or user.get("username")
+                        or ""
+                    ).strip().lower()
                     if not slug:
                         continue
+                    live_source = channel.get("livestream") if isinstance(channel.get("livestream"), dict) else channel.get("recent_livestream")
+                    if not isinstance(live_source, dict):
+                        live_source = {}
+                    live_value = channel.get("is_live")
+                    if live_value is None:
+                        live_value = channel.get("isLive")
+                    info_user = {}
+                    if live_value is None and not live_source and slug not in kick_profile_cache and len(kick_profile_cache) < 60:
+                        try:
+                            info = self.client.get_channel_info(slug)
+                            if isinstance(info, dict):
+                                kick_profile_cache[slug] = info
+                        except Exception as profile_error:
+                            kick_profile_cache[slug] = {}
+                            logging.getLogger("twitch_farming.kick").debug(
+                                "Kick Drops channel lookup failed for %s: %s",
+                                slug,
+                                profile_error,
+                            )
+                    info = kick_profile_cache.get(slug, {})
+                    if isinstance(info, dict):
+                        info_user = info.get("user") if isinstance(info.get("user"), dict) else {}
+                        info_stream = info.get("livestream") if isinstance(info.get("livestream"), dict) else {}
+                        if not live_source:
+                            live_source = info_stream
+                    if live_value is None:
+                        live_value = live_source.get("is_live") if live_source else None
+                    if isinstance(live_value, str):
+                        is_live = live_value.strip().lower() in ("1", "true", "yes", "on", "live")
+                    else:
+                        is_live = bool(live_value) if live_value is not None else bool(live_source)
+                    if not is_live:
+                        continue
+                    categories = live_source.get("categories") if isinstance(live_source.get("categories"), list) else []
+                    category = categories[0] if categories and isinstance(categories[0], dict) else {}
                     avatar = str(
                         user.get("profile_picture")
+                        or user.get("profilepic")
                         or user.get("profile_pic")
+                        or info_user.get("profile_picture")
+                        or info_user.get("profilepic")
                         or channel.get("profile_picture")
                         or ""
                     )
+                    try:
+                        viewer_count = max(0, int(
+                            live_source.get("viewer_count")
+                            or live_source.get("viewers")
+                            or channel.get("viewer_count")
+                            or 0
+                        ))
+                    except (TypeError, ValueError):
+                        viewer_count = 0
                     streamers.append({
                         "login": "kick:" + slug,
                         "platform": "kick",
-                        "display_name": str(user.get("username") or channel.get("username") or slug),
+                        "display_name": str(
+                            user.get("username")
+                            or info_user.get("username")
+                            or channel.get("user_username")
+                            or channel.get("username")
+                            or slug
+                        ),
                         "avatar_url": avatar if avatar.startswith("https://") else "",
-                        "viewer_count": max(0, int(channel.get("viewer_count") or 0)),
-                        "is_live": bool(channel.get("is_live")),
+                        "viewer_count": viewer_count,
+                        "game_name": str(category.get("name") or channel.get("category_name") or ""),
+                        "is_live": True,
                         "url": "https://kick.com/" + slug,
                     })
+                streamers.sort(key=lambda item: int(item.get("viewer_count") or 0), reverse=True)
                 if not campaign_id:
                     continue
                 campaigns.append({
@@ -4096,8 +4158,6 @@ class TwitchFarmingApi:
                     watch_slots = list(getattr(twitch_client, "active_watch_channels", []) or [])
                 if twitch_client is not None and callable(getattr(twitch_client, "get_watch_rotation_state", None)):
                     watch_rotation = twitch_client.get_watch_rotation_state()
-            if not watch_slots and kick_watch_slots:
-                watch_slots = kick_watch_slots[:2]
             channel_balances.update({
                 login: max(0, int(points))
                 for login, points in self.kick_points.items()
@@ -4153,6 +4213,7 @@ class TwitchFarmingApi:
                 "kick_auth_code": self.kick_auth_code,
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
                 "kick_token_saved": bool(self.kick_credentials.get("session_token")),
+                "twitch_farm_running": bool(self.engine_worker is not None and self.engine_worker.is_alive()),
                 "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
                 "kick_farm_status": self.kick_farm_status,
                 "kick_watch_slots": kick_watch_slots,

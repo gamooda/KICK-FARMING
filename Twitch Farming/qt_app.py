@@ -679,9 +679,31 @@ class ImageTask(QRunnable):
             if self.cache_path.is_file():
                 data = self.cache_path.read_bytes()
             else:
-                request = urllib.request.Request(self.url, headers={"User-Agent": "Twitch-Farming/Qt"})
-                with urllib.request.urlopen(request, timeout=12) as response:
-                    data = response.read(4 * 1024 * 1024 + 1)
+                if self.url.startswith("https://files.kick.com/"):
+                    from curl_cffi import requests as curl_requests
+                    response = curl_requests.get(
+                        self.url,
+                        headers={
+                            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                            "Accept-Language": "en-US,en;q=0.9",
+                            "Origin": "https://kick.com",
+                            "Referer": "https://kick.com/",
+                            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36",
+                            "Sec-Fetch-Dest": "image",
+                            "Sec-Fetch-Mode": "no-cors",
+                            "Sec-Fetch-Site": "cross-site",
+                        },
+                        timeout=12,
+                        impersonate="chrome",
+                        allow_redirects=True,
+                    )
+                    if response.status_code != 200:
+                        raise RuntimeError(f"HTTP Error {response.status_code}: {response.reason}")
+                    data = response.content[:4 * 1024 * 1024 + 1]
+                else:
+                    request = urllib.request.Request(self.url, headers={"User-Agent": "Twitch-Farming/Qt"})
+                    with urllib.request.urlopen(request, timeout=12) as response:
+                        data = response.read(4 * 1024 * 1024 + 1)
                 if not data or len(data) > 4 * 1024 * 1024:
                     raise RuntimeError("Изображение пустое или слишком большое.")
                 self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3169,6 +3191,33 @@ class MainWindow(QMainWindow):
         self.active_animation.finished.connect(self._active_panel_animation_finished)
         layout.addWidget(self.active_panel)
 
+        self.kick_active_panel = QFrame()
+        self.kick_active_panel.setObjectName("panel")
+        kick_panel_layout = QVBoxLayout(self.kick_active_panel)
+        kick_panel_layout.setContentsMargins(12, 9, 12, 9)
+        kick_panel_layout.setSpacing(5)
+        kick_heading = QHBoxLayout()
+        kick_title = QLabel("АКТИВНЫЙ ФАРМ KICK")
+        kick_title.setObjectName("sectionEyebrow")
+        kick_heading.addWidget(kick_title)
+        kick_heading.addStretch(1)
+        self.kick_active_status = QLabel("ОЖИДАНИЕ ЭФИРОВ KICK")
+        self.kick_active_status.setObjectName("rotationTimer")
+        self.kick_active_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        kick_heading.addWidget(self.kick_active_status)
+        kick_panel_layout.addLayout(kick_heading)
+        self.kick_slot_layout = QHBoxLayout()
+        self.kick_slot_layout.setSpacing(8)
+        self.kick_slot_cards = []
+        for number in (1, 2):
+            card = ActiveSlotCard(number, "", {}, 0, self.image_cache, currency_name="баллов Kick")
+            self.kick_slot_cards.append(card)
+            self.kick_slot_layout.addWidget(card, 1)
+        kick_panel_layout.addLayout(self.kick_slot_layout)
+        self.kick_active_panel.setVisible(False)
+        self._last_kick_slot_signature = None
+        layout.addWidget(self.kick_active_panel)
+
         row = QHBoxLayout()
         channel_heading = QLabel("Список каналов")
         channel_heading.setObjectName("sectionTitle")
@@ -4216,7 +4265,7 @@ class MainWindow(QMainWindow):
 
     def _loading_channel_login(self, state=None):
         state = state if isinstance(state, dict) else self.latest_state
-        if not state.get("session_running"):
+        if not state.get("twitch_farm_running"):
             return ""
         active = ""
         for event in state.get("events") or []:
@@ -4259,7 +4308,7 @@ class MainWindow(QMainWindow):
     def _update_rotation_timer(self):
         if not hasattr(self, "active_rotation_label"):
             return
-        if not self.latest_state.get("session_running"):
+        if not self.latest_state.get("twitch_farm_running"):
             self.active_rotation_label.hide()
             return
         self.active_rotation_label.show()
@@ -4271,8 +4320,6 @@ class MainWindow(QMainWindow):
             text = "Все онлайн-каналы в слотах"
         elif self._rotation_mode == "pinned":
             text = translate_text("Слоты закреплены за Drops")
-        elif self._rotation_mode == "kick":
-            text = translate_text("Экспериментальный фарм Kick") + " · " + str(self.latest_state.get("kick_farm_status") or translate_text("Ожидание эфиров"))
         else:
             text = translate_text("Ожидание онлайна")
         if self.active_rotation_label.text() != text:
@@ -4280,6 +4327,13 @@ class MainWindow(QMainWindow):
 
     def _render_active_slots(self):
         state = self.latest_state if isinstance(self.latest_state, dict) else {}
+        self._render_kick_active_slots(state)
+        channels = [
+            str(item).strip().lower()
+            for item in (state.get("channels") or [])
+            if str(item).strip() and not str(item).strip().lower().startswith("kick:")
+        ]
+        twitch_running = bool(state.get("twitch_farm_running"))
         auth = self.latest_auth_state if isinstance(self.latest_auth_state, dict) else {}
         auth_state = str(auth.get("worker_state") or "").lower()
         auth_waiting = bool(auth.get("worker_alive") or auth.get("restore_pending") or auth_state in ("restoring", "running"))
@@ -4288,7 +4342,7 @@ class MainWindow(QMainWindow):
         data_ready = bool(self._startup_snapshot_received)
         overlay_ready = not hasattr(self, "initialization_overlay") or not self.initialization_overlay.isVisible()
         slots_ready = data_ready and account_ready and not auth_waiting and overlay_ready
-        target = 118 if slots_ready else 0
+        target = 118 if slots_ready and (channels or twitch_running) else 0
         if target != self._active_panel_target:
             self._active_panel_target = target
             self.active_animation.stop()
@@ -4298,9 +4352,7 @@ class MainWindow(QMainWindow):
             self.active_animation.setStartValue(current)
             self.active_animation.setEndValue(target)
             self.active_animation.start()
-        channels = state.get("channels") or []
-        channels = [str(item).strip().lower() for item in channels if str(item).strip()]
-        session_running = bool(state.get("session_running"))
+        session_running = twitch_running
         rotation = state.get("watch_rotation") if isinstance(state.get("watch_rotation"), dict) else {}
         self._rotation_deadline = float(rotation.get("deadline_monotonic") or 0.0)
         if rotation.get("can_rotate") and self._rotation_deadline:
@@ -4309,8 +4361,6 @@ class MainWindow(QMainWindow):
             self._rotation_mode = "all"
         elif int(rotation.get("online_count") or 0) > 0:
             self._rotation_mode = "pinned"
-        elif state.get("kick_farm_running"):
-            self._rotation_mode = "kick"
         else:
             self._rotation_mode = "waiting"
         self._update_rotation_timer()
@@ -4376,12 +4426,94 @@ class MainWindow(QMainWindow):
                 self.slot_layout.removeWidget(card)
                 card.deleteLater()
                 self.slot_layout.insertWidget(max(0, index), replacement, 1)
+                replacement.setProperty("login", login)
                 self.slot_cards[number - 1] = replacement
             except Exception as error:
                 _log_ui_exception("обновление активного слота " + str(number), error)
                 completed = False
         if completed:
             self._last_slot_signature = signature
+
+    def _render_kick_active_slots(self, state):
+        if not hasattr(self, "kick_active_panel"):
+            return
+        kick_running = bool(state.get("kick_farm_running"))
+        self.kick_active_panel.setVisible(kick_running)
+        if not kick_running:
+            return
+        profiles = state.get("channel_profiles") if isinstance(state.get("channel_profiles"), dict) else {}
+        balances = state.get("channel_balances") if isinstance(state.get("channel_balances"), dict) else {}
+        temporary = {
+            str(item).strip().lower()
+            for item in (state.get("temporary_channels") or [])
+            if str(item).strip()
+        }
+        channels = [
+            str(item).strip().lower()
+            for item in (state.get("channels") or [])
+            if str(item).strip().lower().startswith("kick:")
+        ]
+        active_slots = [dict(item) for item in (state.get("kick_watch_slots") or []) if isinstance(item, dict)]
+        slot_data = []
+        used = set()
+        for number in (1, 2):
+            active_item = active_slots[number - 1] if len(active_slots) >= number else {}
+            login = str(active_item.get("login") or "").strip().lower()
+            if login and not login.startswith("kick:"):
+                login = "kick:" + login
+            if not login:
+                login = next((value for value in channels if value not in used), "")
+            used.add(login)
+            profile = profiles.get(login, {}) if login else {}
+            profile = dict(profile) if isinstance(profile, dict) else {}
+            display_name = str(
+                profile.get("display_name")
+                or active_item.get("display_name")
+                or active_item.get("username")
+                or login.split(":", 1)[-1]
+                or ""
+            )
+            if display_name:
+                profile["display_name"] = display_name
+            avatar = str(profile.get("avatar_url") or active_item.get("avatar_url") or "")
+            if avatar:
+                profile["avatar_url"] = avatar
+            balance = _ui_int(balances.get(login, active_item.get("points", 0)))
+            watching = bool(active_item and login)
+            slot_data.append((login, profile, balance, watching, login in temporary))
+        status = str(state.get("kick_farm_status") or "ОЖИДАНИЕ ЭФИРОВ KICK")
+        self.kick_active_status.setText(status)
+        signature = tuple(
+            (login, profile.get("display_name"), profile.get("avatar_url"), balance, watching, is_temporary)
+            for login, profile, balance, watching, is_temporary in slot_data
+        ) + (status, kick_running)
+        if signature == self._last_kick_slot_signature:
+            return
+        completed = True
+        for number, card in enumerate(list(self.kick_slot_cards), 1):
+            login, profile, balance, watching, is_temporary = slot_data[number - 1]
+            try:
+                replacement = ActiveSlotCard(
+                    number,
+                    login,
+                    profile,
+                    balance,
+                    self.image_cache,
+                    watching=watching,
+                    temporary=is_temporary,
+                    currency_name="баллов Kick",
+                )
+                replacement.setProperty("login", login)
+                index = self.kick_slot_layout.indexOf(card)
+                self.kick_slot_layout.removeWidget(card)
+                card.deleteLater()
+                self.kick_slot_layout.insertWidget(max(0, index), replacement, 1)
+                self.kick_slot_cards[number - 1] = replacement
+            except Exception as error:
+                _log_ui_exception("обновление активного Kick-слота " + str(number), error)
+                completed = False
+        if completed:
+            self._last_kick_slot_signature = signature
 
     def _choose_slot_channel(self, slot_number):
         if self.latest_state.get("session_running"):
@@ -4487,7 +4619,7 @@ class MainWindow(QMainWindow):
                 for item in (state.get("online_channels") or [])
                 if str(item).strip()
             }
-            session_running = bool(state.get("session_running"))
+            session_running = bool(state.get("twitch_farm_running"))
             loading_login = self._loading_channel_login(state)
             actions_enabled = True
             search = str(getattr(self, "channel_search_text", "") or "").strip().lower()
@@ -5230,7 +5362,7 @@ class MainWindow(QMainWindow):
             button.setChecked(current == index)
         if index == 1 and self.latest_state.get("authenticated") and not self.drops_state.get("loaded"):
             self._call("refresh_drops_inventory", False)
-        if index == 2 and self.latest_state.get("authenticated") and not self.followed_state.get("loaded"):
+        if index == 2 and (self.latest_state.get("authenticated") or self.latest_state.get("kick_authenticated")) and not self.followed_state.get("loaded") and not self.followed_state.get("loading"):
             self._call("refresh_followed_channels", False)
 
     def _toggle_maximize(self):

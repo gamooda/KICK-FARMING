@@ -203,6 +203,31 @@ def main():
     heights = {card.login: card.height() for card in channel_cards}
     check(heights["offline_channel"] < heights["alpha_live"], "Offline channel card is not shorter than a live card.")
 
+    window._startup_snapshot_received = True
+    window.latest_auth_state = {"authenticated": True}
+    window.latest_state.update({
+        "channels": ["alpha_live", "beta_live", "offline_channel", "kick:kick_test_live"],
+        "channel_profiles": {
+            **window.latest_state["channel_profiles"],
+            "kick:kick_test_live": {"display_name": "Kick Test Live", "platform": "kick", "avatar_url": "", "is_live": True}
+        },
+        "channel_balances": {**window.latest_state["channel_balances"], "kick:kick_test_live": 420},
+        "online_channels": ["alpha_live", "beta_live", "kick:kick_test_live"],
+        "watch_slots": [{"username": "alpha_live"}, {"username": "beta_live"}],
+        "kick_watch_slots": [{"login": "kick:kick_test_live", "slug": "kick_test_live", "display_name": "Kick Test Live", "points": 420}],
+        "session_running": True,
+        "twitch_farm_running": True,
+        "kick_authenticated": True,
+        "kick_farm_running": True,
+        "kick_farm_status": "АКТИВНО: kick_test_live"
+    })
+    window._render_active_slots()
+    check(window.active_panel.isVisible() and window._active_panel_target == 118, "The Twitch active-farm panel did not render independently.")
+    check(window.kick_active_panel.isVisible(), "The separate Kick active-farm panel did not appear.")
+    check(window.slot_cards[0].property("login") == "alpha_live", "A Kick channel leaked into the Twitch active slots.")
+    check(window.kick_slot_cards[0].property("login") == "kick:kick_test_live", "The Kick active slot did not render its own channel.")
+    window._render_channels()
+
     click(window.add_channel_button)
     modal = window._modal_overlay
     check(modal is not None and modal.isVisible() and isinstance(modal.editor, QTextEdit), "The Add Channels dialog did not open.")
@@ -212,7 +237,11 @@ def main():
     click(add_button)
     check("save_channel_editor" in window.api.calls, "The Add Channels dialog did not invoke the save action.")
 
+    window.latest_state.update({"authenticated": False, "kick_authenticated": True})
+    window.followed_state = {"loaded": False, "loading": False, "channels": []}
+    followed_calls_before = window.api.calls.count("refresh_followed_channels")
     click(window.nav_buttons[2])
+    check(window.api.calls.count("refresh_followed_channels") > followed_calls_before, "The Followers page did not auto-load when only Kick is authenticated.")
     refresh_button = next((button for button in window.stack.widget(2).findChildren(QPushButton) if button.text() == "Обновить"), None)
     click(refresh_button)
     check("refresh_followed_channels" in window.api.calls, "The Followers refresh button did not invoke its action.")

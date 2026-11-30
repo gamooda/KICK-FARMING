@@ -405,4 +405,31 @@ check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and
 check("_play_hover_ui_sound()" in qt and '"hover": "kenney_rollover2.wav"' in sound_source, "Hover must use a quiet Kenney rollover sound.")
 check("self.queue" in qt and "self._play_next" in qt and "self.timer.setSingleShot(True)" in qt, "UI sounds must queue cleanly instead of cutting each other off.")
 
+
+constants_source = (APP / "engine" / "TwitchChannelPointsMiner" / "constants.py").read_text(encoding="utf-8")
+twitch_source = (APP / "engine" / "TwitchChannelPointsMiner" / "classes" / "Twitch.py").read_text(encoding="utf-8")
+kick_source = (APP / "kick_api.py").read_text(encoding="utf-8")
+image_task_source = qt[qt.index("class ImageTask(QRunnable):"):qt.index("class ImageCache(QObject):")]
+check("d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b" in constants_source and "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619" in constants_source and "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f" in constants_source and "cb5dc816e139dcb8a118f14b4b677d59abc224a4b016c4bc2bb00a47fe0ddec4" in constants_source, "Twitch Drops GraphQL operations must use the current persisted-query hashes.")
+check("candidate_has_drop_data" in twitch_source and "not candidate_has_drop_data" in twitch_source, "Campaign detail lookup must not discard campaign data already present in Inventory.")
+check('"/api/v2/channels/followed"' in kick_source and "def _followed_page(payload)" in kick_source and 'item.get("user_username")' in kick_source, "Kick followers must use the v2 route and support the current response shape.")
+check('curl_requests.get(' in image_task_source and '"Referer": "https://kick.com/"' in image_task_source and 'impersonate="chrome"' in image_task_source, "Kick CDN images must be fetched with a browser-like request.")
+check('self.kick_active_panel' in qt and 'def _render_kick_active_slots(self, state):' in qt and 'state.get("twitch_farm_running")' in qt, "Kick farm must have a separate active panel and must not occupy Twitch slots.")
+
+from kick_api import KickClient
+followed_client = KickClient.__new__(KickClient)
+followed_client._cloudflare_json = lambda url, params=None: {
+    "nextCursor": "",
+    "channels": [{
+        "channel_slug": "kick_test_live",
+        "user_username": "Kick Test Live",
+        "profile_picture": "https://files.kick.com/profiles/test.webp",
+        "is_live": True,
+        "viewer_count": 321,
+        "category_name": "Test Game"
+    }]
+}
+followed_rows = followed_client.get_followed_channels()
+check(len(followed_rows) == 1 and followed_rows[0]["login"] == "kick:kick_test_live" and followed_rows[0]["display_name"] == "Kick Test Live" and followed_rows[0]["is_live"] and followed_rows[0]["game_name"] == "Test Game", "Kick v2 followed response parsing failed.")
+
 print("Native Qt smoke tests passed.")
