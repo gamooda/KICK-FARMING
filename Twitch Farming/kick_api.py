@@ -441,11 +441,12 @@ class KickClient:
             timeout=20,
         )
         data = self._data(payload)
-        category_id = str(data.get("id") or data.get("category_id") or data.get("categoryId") or "").strip()
+        category_id = str(data.get("kick_id") or data.get("id") or data.get("category_id") or data.get("categoryId") or "").strip()
         if not category_id:
             raise KickApiError("Kick не вернул ID категории: " + str(slug))
         return {
             "id": category_id,
+            "kick_id": category_id,
             "name": str(data.get("name") or ""),
             "slug": str(data.get("slug") or slug),
         }
