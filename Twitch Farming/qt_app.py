@@ -4316,7 +4316,8 @@ class MainWindow(QMainWindow):
         def collect():
             state = self.api.get_state(self.last_log_id)
             drops = self.api.get_drops_inventory_state()
-            followed = self.api.get_followed_channels_state()
+            followed_at = float(self.followed_state.get("updated_at") or 0)
+            followed = self.api.get_followed_channels_state(followed_at)
             update = self.api.get_update_state()
             auth = self.api.get_auth_state()
             return state, drops, followed, update, auth
@@ -4343,7 +4344,11 @@ class MainWindow(QMainWindow):
         self.latest_auth_state = auth if isinstance(auth, dict) else {}
         self._startup_snapshot_received = True
         self.drops_state = drops or {}
-        self.followed_state = followed or {}
+        followed = followed or {}
+        if isinstance(followed, dict) and followed.get("unchanged"):
+            followed = dict(followed)
+            followed["channels"] = self.followed_state.get("channels") or []
+        self.followed_state = followed
         self.update_state = update or {}
         auth = auth or {}
         has_drops_account = bool(auth.get("authenticated") or state.get("kick_authenticated"))
@@ -5748,6 +5753,7 @@ class MainWindow(QMainWindow):
         viewport_height = max(1, self.followers_scroll.viewport().height())
         first_row = max(0, int(content_offset // max(1, row_extent)) - 1)
         visible_rows = max(8, int(math.ceil(viewport_height / max(1, row_extent))) + 2)
+        first_row = min(first_row, max(0, total_rows - visible_rows))
         last_row = min(total_rows, first_row + visible_rows)
         window_signature = (first_row, last_row, data_signature)
         if window_signature == self._followers_window_signature:

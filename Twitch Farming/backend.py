@@ -1875,6 +1875,7 @@ class TwitchFarmingApi:
         self.startup_event_id = 0
         self.restore_pending = False
         self.followed_channels = []
+        self.followed_avatar_logins = set()
         self.followed_channels_loading = False
         self.followed_channels_loaded = False
         self.followed_channels_error = ""
@@ -2312,6 +2313,12 @@ class TwitchFarmingApi:
             self.kick_watch_slots = []
             self.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН"
             self.kick_followed_channels = []
+            self.kick_followed_updated_at = time.time()
+            self.followed_avatar_logins = {
+                str(item.get("login") or "").strip().lower()
+                for item in self.followed_channels
+                if isinstance(item, dict) and item.get("avatar_url") and item.get("login")
+            }
             self.kick_followed_loaded = False
             self.kick_followed_loading = False
             self.kick_followed_error = ""
@@ -2826,10 +2833,16 @@ class TwitchFarmingApi:
                     self.finish_followed_channels_worker(worker, worker.request_id, [], str(error), False)
         return {"ok": True, "loading": bool(workers or active), "cached": not bool(workers)}
 
-    def get_followed_channels_state(self):
+    def get_followed_channels_state(self, known_updated_at=None):
         with self.lock:
-            channels = [dict(item) for item in self.followed_channels]
-            channels.extend(dict(item) for item in self.kick_followed_channels)
+            updated_at = max(self.followed_channels_updated_at, self.kick_followed_updated_at)
+            try:
+                unchanged = bool(known_updated_at is not None and updated_at > 0 and abs(float(known_updated_at) - updated_at) < 0.001)
+            except (TypeError, ValueError):
+                unchanged = False
+            channels = [] if unchanged else [dict(item) for item in self.followed_channels]
+            if not unchanged:
+                channels.extend(dict(item) for item in self.kick_followed_channels)
             errors = []
             if self.followed_channels_error:
                 errors.append("Twitch: " + self.followed_channels_error)
@@ -2842,11 +2855,12 @@ class TwitchFarmingApi:
             )
             return {
                 "channels": channels,
+                "unchanged": unchanged,
                 "loading": loading,
                 "loaded": loaded,
                 "error": " · ".join(errors),
                 "requires_reauth": bool(self.followed_channels_requires_reauth),
-                "updated_at": max(self.followed_channels_updated_at, self.kick_followed_updated_at),
+                "updated_at": updated_at,
                 "found_count": len(channels),
                 "twitch_count": len(self.followed_channels),
                 "kick_count": len(self.kick_followed_channels),
@@ -2863,6 +2877,11 @@ class TwitchFarmingApi:
             if not error:
                 self.kick_followed_channels = [dict(item) for item in channels if isinstance(item, dict)]
                 self.kick_followed_updated_at = time.time()
+                self.followed_avatar_logins = {
+                    str(item.get("login") or "").strip().lower()
+                    for item in self.followed_channels + self.kick_followed_channels
+                    if isinstance(item, dict) and item.get("avatar_url") and item.get("login")
+                }
 
     def refresh_drops_inventory(self, force=False):
         kick_result = self.refresh_kick_drops(force)
@@ -3511,6 +3530,10 @@ class TwitchFarmingApi:
             for item in self.followed_channels:
                 if item.pop("avatar_url", ""):
                     cleared += 1
+            for item in self.kick_followed_channels:
+                if item.pop("avatar_url", ""):
+                    cleared += 1
+            self.followed_avatar_logins.clear()
         self.refresh_channel_profiles()
         self.refresh_followed_channels(force=True)
         with self.lock:
@@ -3574,8 +3597,14 @@ class TwitchFarmingApi:
             self.auth_status = "АККАУНТ НЕ ПОДКЛЮЧЁН"
             self.account_profile = {}
             self.followed_channels = []
+            self.followed_channels_updated_at = time.time()
             self.followed_channels_loaded = False
             self.followed_channels_error = ""
+            self.followed_avatar_logins = {
+                str(item.get("login") or "").strip().lower()
+                for item in self.kick_followed_channels
+                if isinstance(item, dict) and item.get("avatar_url") and item.get("login")
+            }
             self.drops_campaigns = []
             self.drops_catalog_streamers = {}
             self.drops_loaded = False
@@ -3608,6 +3637,11 @@ class TwitchFarmingApi:
                 self.followed_channels = [dict(item) for item in channels if isinstance(item, dict)]
                 self.followed_channels_updated_at = time.time()
                 self.followed_channels_found_count = len(self.followed_channels)
+                self.followed_avatar_logins = {
+                    str(item.get("login") or "").strip().lower()
+                    for item in self.followed_channels + self.kick_followed_channels
+                    if isinstance(item, dict) and item.get("avatar_url") and item.get("login")
+                }
 
     def add_followed_channel(self, raw_login):
         login = self.normalize_channel(raw_login)
@@ -4398,17 +4432,15 @@ class TwitchFarmingApi:
                 if str(login).startswith("kick:"):
                     channel_currency[login] = {"name": "Channel Points", "icon_url": ""}
             logs = [dict(item) for item in self.log_records if item["id"] > after]
-            avatar_cache_logins = {
-                login for login, profile in self.channel_profiles.items()
-                if profile.get("avatar_url")
-            }
-            avatar_cache_logins.update(
-                str(item.get("login") or "").lower()
-                for item in self.followed_channels
-                if item.get("avatar_url") and item.get("login")
+            followed_avatar_logins = getattr(self, "followed_avatar_logins", set())
+            profile_avatar_count = sum(
+                1
+                for login, profile in self.channel_profiles.items()
+                if profile.get("avatar_url") and login not in followed_avatar_logins
             )
             avatar_cache_count = (
-                len(avatar_cache_logins)
+                len(followed_avatar_logins)
+                + profile_avatar_count
                 + int(bool(self.account_profile.get("avatar_url")))
                 + int(bool(self.kick_account_profile.get("avatar_url")))
             )
