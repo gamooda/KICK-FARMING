@@ -207,8 +207,8 @@ class KickClient:
 
     def fetch_image(self, url):
         parsed = urlsplit(str(url or ""))
-        if parsed.scheme != "https" or parsed.hostname != "files.kick.com":
-            raise KickApiError("Загрузка изображения разрешена только с files.kick.com.")
+        if parsed.scheme != "https" or parsed.hostname not in ("files.kick.com", "ext.cdn.kick.com"):
+            raise KickApiError("Загрузка изображения разрешена только с CDN Kick.")
         try:
             from curl_cffi import requests as curl_requests
         except ImportError as error:
@@ -216,8 +216,6 @@ class KickClient:
         headers = {
             "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.9",
-            "Authorization": "Bearer " + self.session_token,
-            "Cookie": "session_token=" + self.session_token,
             "Origin": KICK_MAIN,
             "Referer": KICK_MAIN + "/",
             "User-Agent": KICK_USER_AGENT,
@@ -225,6 +223,9 @@ class KickClient:
             "Sec-Fetch-Mode": "no-cors",
             "Sec-Fetch-Site": "cross-site",
         }
+        if parsed.hostname == "files.kick.com":
+            headers["Authorization"] = "Bearer " + self.session_token
+            headers["Cookie"] = "session_token=" + self.session_token
         try:
             response = curl_requests.get(
                 str(url),
