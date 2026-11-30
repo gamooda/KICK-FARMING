@@ -459,6 +459,18 @@ with (
     inventory_result = inventory_reader._Twitch__get_inventory()
 assert inventory_result["dropCampaignsInProgress"] == [{"id": "inventory-edge-campaign"}]
 
+null_progress_client = Twitch.__new__(Twitch)
+null_progress_warnings = []
+with (
+    patch.object(Twitch, "post_gql_request", lambda self, request: {
+        "data": {"currentUser": {"inventory": {"dropCampaignsInProgress": None, "gameEventDrops": []}}}
+    }),
+    patch.object(Twitch, "_warn_drops_response", lambda self, *args: null_progress_warnings.append(args)),
+):
+    null_progress_inventory = null_progress_client._Twitch__get_inventory()
+assert null_progress_inventory["dropCampaignsInProgress"] == []
+assert not any("dropCampaignsInProgress" in str(item) for item in null_progress_warnings), "A null progress array is a normal empty inventory state, not a malformed-response warning."
+
 snapshot_client = Twitch.__new__(Twitch)
 snapshot_details_requested = []
 
@@ -562,6 +574,39 @@ snapshot_campaign_no_image = {
         "benefitEdges": [{"benefit": {"name": "Reward", "distributionType": "DIRECT_ENTITLEMENT"}}],
     }],
 }
+snapshot_campaign_gta_vi = {
+    "id": "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0",
+    "status": "ACTIVE",
+    "name": "GTAVI Launch Celebration",
+    "isSitewide": True,
+    "game": {"id": "509663", "displayName": "Special Events", "slug": "special-events"},
+    "rewardGroups": [
+        {
+            "id": "gtavi-daily-watch",
+            "unlockRequirements": {"minuteWatchedGoal": 60, "subsGoal": 0},
+            "repeat": {"everyHours": 24, "times": 6},
+            "categories": [{"id": "1867279146", "displayName": "Grand Theft Auto VI", "slug": "grand-theft-auto-vi"}],
+            "rewards": [{
+                "id": "gtavi-dvd-chest",
+                "name": "GTA DVD Chest",
+                "thumbnailImage": {"image1xURL": "https://example.test/gta-dvd-chest.png"}
+            }]
+        },
+        {
+            "id": "gtavi-paid-subscription",
+            "unlockRequirements": {"minuteWatchedGoal": 0, "subsGoal": 1},
+            "categories": [{"id": "1867279146", "displayName": "Grand Theft Auto VI", "slug": "grand-theft-auto-vi"}],
+            "rewards": [{"id": "gtavi-sub-reward", "name": "GTA Sub Emote Chest"}]
+        },
+        {
+            "id": "gtavi-prerequisite-reward",
+            "unlockRequirements": {"minuteWatchedGoal": 60, "subsGoal": 0},
+            "preconditionDrops": [{"id": "all-previous-rewards"}],
+            "categories": [{"id": "1867279146", "displayName": "Grand Theft Auto VI", "slug": "grand-theft-auto-vi"}],
+            "rewards": [{"id": "golden-iguana", "name": "Golden Iguana"}]
+        }
+    ]
+}
 snapshot_campaign_marvel = {
     "id": "marvel-rivals",
     "status": "ACTIVE",
@@ -608,6 +653,7 @@ snapshot_dashboard = {
                 {"node": {"campaign": snapshot_campaign_no_time_drops}},
                 {"node": {"campaign": snapshot_campaign_no_image}},
                 {"node": {"campaign": snapshot_campaign_marvel}},
+                {"node": {"campaign": snapshot_campaign_gta_vi}},
                 {"node": {"campaign": {
                     "id": "global-twitch-rewards",
                     "status": "ACTIVE",
@@ -657,7 +703,7 @@ with (
     patch.object(Twitch, "_warn_drops_response", lambda self, *args: None),
 ):
     snapshot = snapshot_client.get_drop_inventory_snapshot()
-assert {campaign["id"] for campaign in snapshot} == {"campaign-one", "campaign-two", "campaign-no-image", "marvel-rivals", "campaign-upcoming", "campaign-empty-status", "campaign-in-progress", "pokemon-evolutions", "global-twitch-rewards"}
+assert {campaign["id"] for campaign in snapshot} == {"campaign-one", "campaign-two", "campaign-no-image", "marvel-rivals", "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0", "campaign-upcoming", "campaign-empty-status", "campaign-in-progress", "pokemon-evolutions", "global-twitch-rewards"}
 campaigns_by_id = {campaign["id"]: campaign for campaign in snapshot}
 assert {"campaign-one", "campaign-two", "marvel-rivals", "campaign-in-progress"}.issubset({str(item.get("id") or item.get("campaignID") or item.get("campaignId") or "") for item in snapshot_details_requested}), "Details must be requested for available campaigns before they are in inventory."
 assert campaigns_by_id["campaign-one"]["started"] is True
@@ -670,6 +716,11 @@ assert campaigns_by_id["campaign-empty-status"]["status"] == "ACTIVE"
 assert campaigns_by_id["campaign-in-progress"]["game"] == "Twitch"
 assert campaigns_by_id["pokemon-evolutions"]["game"] == "Twitch"
 assert campaigns_by_id["global-twitch-rewards"]["game"] == "Twitch"
+gta_campaign = campaigns_by_id["b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"]
+assert gta_campaign["game"] == "Grand Theft Auto VI", "A reward-group category must override the generic Special Events game."
+assert gta_campaign["game_id"] == "1867279146" and gta_campaign["game_slug"] == "grand-theft-auto-vi"
+assert gta_campaign["is_reward_campaign"] is True and gta_campaign["is_sitewide"] is True
+assert gta_campaign["started"] is False, "A fresh account must not be misreported as having started the campaign."
 for excluded in ("campaign-three", "campaign-empty-timebased", "campaign-paid-subs-goal"):
     assert excluded not in campaigns_by_id, f"Invalid Drops campaign must be hidden: {excluded}"
 snapshot_drops = {
@@ -677,7 +728,7 @@ snapshot_drops = {
     for campaign in snapshot
     for drop in campaign["drops"]
 }
-assert set(snapshot_drops) == {"badge-drop", "game-drop", "drop-no-image", "marvel-emote-drop", "upcoming-drop", "empty-status-drop", "available-emote-drop", "pokemon-drop", "global-badge-drop"}
+assert set(snapshot_drops) == {"badge-drop", "game-drop", "drop-no-image", "marvel-emote-drop", "upcoming-drop", "empty-status-drop", "available-emote-drop", "pokemon-drop", "global-badge-drop", "gtavi-dvd-chest"}
 assert snapshot_drops["badge-drop"]["category"] == "twitch"
 assert snapshot_drops["marvel-emote-drop"]["category"] == "twitch"
 assert snapshot_drops["game-drop"]["category"] == "game"
@@ -687,6 +738,11 @@ assert snapshot_drops["drop-no-image"]["image_url"] == ""
 assert snapshot_drops["upcoming-drop"]["image_url"] == "https://example.test/upcoming-box.png"
 assert snapshot_drops["empty-status-drop"]["image_url"] == "https://example.test/empty-status.png"
 assert snapshot_drops["global-badge-drop"]["benefit"] == "Global Badge"
+assert snapshot_drops["gtavi-dvd-chest"]["required_minutes"] == 60
+assert snapshot_drops["gtavi-dvd-chest"]["repeat_times"] == 6
+assert snapshot_drops["gtavi-dvd-chest"]["repeat_every_hours"] == 24
+assert snapshot_drops["gtavi-dvd-chest"]["image_url"] == "https://example.test/gta-dvd-chest.png"
+assert snapshot_drops["gtavi-dvd-chest"]["is_time_based"] is True
 assert snapshot_drops["badge-drop"]["is_twitch_view"] is True
 assert snapshot_drops["game-drop"]["is_twitch_view"] is False
 assert snapshot_drops["marvel-emote-drop"]["claimed"] is False
@@ -696,9 +752,11 @@ assert all(drop["type"] == "watch" for drop in snapshot_drops.values())
 assert "paid-drop" not in snapshot_drops
 assert "paid-subs-goal" not in snapshot_drops
 assert "only-subs-goal" not in snapshot_drops
+assert "gtavi-sub-reward" not in snapshot_drops
+assert "golden-iguana" not in snapshot_drops
 
-assert GQLOperations.Inventory["variables"]["fetchRewardCampaigns"] is False
-assert GQLOperations.ViewerDropsDashboard["variables"]["fetchRewardCampaigns"] is False
+assert GQLOperations.Inventory["variables"]["fetchRewardCampaigns"] is True
+assert GQLOperations.ViewerDropsDashboard["variables"]["fetchRewardCampaigns"] is True
 assert GQLOperations.Inventory["extensions"]["persistedQuery"]["sha256Hash"] == "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b"
 assert GQLOperations.ViewerDropsDashboard["extensions"]["persistedQuery"]["sha256Hash"] == "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619"
 assert GQLOperations.DropCampaignDetails["extensions"]["persistedQuery"]["sha256Hash"] == "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1"
@@ -874,6 +932,7 @@ backend_source = (ROOT / "Twitch Farming" / "backend.py").read_text(encoding="ut
 assert "get_drop_campaigns_for_channels(live_channels)" in backend_source, "Drops catalog must request full AvailableDrops campaign objects for all live farm/followed channels."
 assert "configured_logins = list(dict.fromkeys(" in backend_source and 'self.client.helix_get(\n                        "streams",' in backend_source, "Configured farm channels must be checked for live streams even when they are not followed."
 assert "get_drop_inventory_snapshot(" in backend_source and "available_campaigns_by_login\n            )" in backend_source, "AvailableDrops campaign summaries must be passed into catalog normalization."
+assert "is_reward_campaign = bool(campaign.get(\"is_reward_campaign\"))" in backend_source and "not campaign.get(\"is_reward_campaign\")" in backend_source, "Sitewide reward campaigns must discover live streams from their reward-group category without depending on per-channel AvailableDrops IDs."
 assert "get_drop_inventory_snapshot(" in backend_source and "helix_get_payload(\"streams\", helix_params)" in backend_source, "Drops streamer search must follow Helix pagination instead of stopping at the first 100 live channels."
 assert "get_drops_streams_for_game(" in backend_source, "Drops streamer search must also use Twitch's GameDirectory DROPS_ENABLED filter."
 assert "self.client.get_game_info(game_id, game_name)" in backend_source and "campaign_stream_keys" in backend_source, "Drops campaign search must resolve Twitch's canonical game ID and slug before finding live streams."
@@ -923,9 +982,9 @@ partially_completed_campaign = {
     ],
 }
 visible_campaigns = started_watch_campaigns(
-    eligible_watch_campaigns([completed_reward_set, partially_completed_campaign])
+    eligible_watch_campaigns([completed_reward_set, partially_completed_campaign, gta_campaign])
 )
-assert [item["id"] for item in visible_campaigns] == ["still-active"], "A campaign with every reward at 100%, Received or isClaimed must be hidden."
+assert [item["id"] for item in visible_campaigns] == ["still-active", "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"], "Active sitewide watch rewards must be visible even before the account has inventory progress; fully completed ordinary campaigns must still be hidden."
 assert [item["id"] for item in visible_campaigns[0]["visible_drops"]] == ["remaining"], "Completed rewards must not inflate active reward counts."
 assert all(_drop_is_claimed(drop) for drop in completed_reward_set["drops"]), "The UI must detect all completed Drops response shapes."
 assert _drops_campaign_completed({"drops": completed_reward_set["drops"]}), "The backend must recognize a fully completed campaign."
