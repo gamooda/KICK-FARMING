@@ -1708,7 +1708,11 @@ def started_watch_campaigns(campaigns):
         campaign
         for campaign in (campaigns if isinstance(campaigns, list) else [])
         if isinstance(campaign, dict)
-        and (_flag_enabled(campaign.get("started")) or _flag_enabled(campaign.get("in_inventory")))
+        and (
+            _flag_enabled(campaign.get("started"))
+            or _flag_enabled(campaign.get("in_inventory"))
+            or _flag_enabled(campaign.get("is_reward_campaign"))
+        )
     ]
 
 
@@ -3578,7 +3582,7 @@ class MainWindow(QMainWindow):
         self.drops_filter_index = 1
         self.drops_filter_group = QButtonGroup(self)
         self.drops_filter_group.setExclusive(True)
-        button = QPushButton("Начатые (Инвентарь)")
+        button = QPushButton("Активные Drops")
         button.setSvgIcon("inventory", 14)
         button.setObjectName("dropsFilter")
         button.setCheckable(True)
