@@ -31,7 +31,7 @@ check("class KickFarmWorker(threading.Thread)" in backend_source and "self.clien
 check("self.app.kick_session_invalid(self, message)" in backend_source and "kick_experimental_farm" in backend_source, "Kick farming must be opt-in and stop on expired session tokens.")
 check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
 check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
-check("kick_session_token_input" in qt_source and "kick_experimental_farm" in qt_source, "Kick settings must provide session token login and a separate experimental farm switch.")
+check("qrcode.make(verification_url)" in qt_source and "kick_experimental_farm" in qt_source and "отсканируй QR-код" in qt_source, "Kick settings must provide QR-based mobile approval and a separate experimental farm switch.")
 
 
 channel_api = TwitchFarmingApi.__new__(TwitchFarmingApi)
