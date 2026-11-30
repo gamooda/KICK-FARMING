@@ -2926,6 +2926,8 @@ class MainWindow(QMainWindow):
         QFrame#followerCard[live="true"] { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #38202C,stop:1 #1B1520); border:2px solid #D94B69; }
         QFrame#followerCard[live="true"]:hover { border-color:#FF6A86; background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #442332,stop:1 #211722); }
         QLabel#followerLiveBadge { color:#FFFFFF; background:#B82E50; border:1px solid #FF718C; border-radius:6px; padding:2px 5px; font-size:9px; font-weight:900; }
+        QLabel#followerKickBadge { color:#D6FFE9; background:#183B2B; border:1px solid #2D8A5E; border-radius:6px; padding:2px 5px; font-size:8px; font-weight:900; }
+        QLabel#followerTwitchBadge { color:#E5D7FF; background:#33224E; border:1px solid #7550A7; border-radius:6px; padding:2px 5px; font-size:8px; font-weight:900; }
         QPushButton#followerAddButton { background:#22212B; border:1px solid #383744; color:#C4BFCC; padding:3px 5px; border-radius:6px; font-size:8px; font-weight:700; }
         QPushButton#followerAddButton:hover { background:#2D2A38; border-color:#575164; }
         QPushButton#followerAddedButton { background:#302345; border:1px solid #7655A5; color:#DCCAFF; padding:3px 5px; border-radius:6px; font-size:8px; font-weight:800; }
@@ -3098,7 +3100,7 @@ class MainWindow(QMainWindow):
         title = QLabel("Каналы")
         title.setObjectName("pageTitle")
         header.addWidget(title)
-        subtitle = QLabel(translate_text("Twitch: официальный фарм. Kick: отдельный экспериментальный фарм через веб-плеер."))
+        subtitle = QLabel(translate_text("Twitch: официальный фарм. Kick: отдельный фармер через веб-плеер. Обе платформы запускаются вместе."))
         subtitle.setObjectName("pageSubtitle")
         subtitle.setWordWrap(True)
         header.addWidget(subtitle)
@@ -3228,7 +3230,7 @@ class MainWindow(QMainWindow):
         return frame
 
     def _build_drops_page(self):
-        layout = self._page("Инвентарь Drops", "Все бесплатные Drops за просмотр, включая игровые предметы и награды профиля Twitch. Платные Drops для подписки не отображаются.")
+        layout = self._page("Инвентарь Drops", "Кампании Twitch и Kick с наградами за просмотр. Источник каждой кампании помечен отдельно.")
 
         self.drops_summary = QFrame()
         self.drops_summary.setObjectName("dropsSummary")
@@ -3304,11 +3306,11 @@ class MainWindow(QMainWindow):
         refresh = QPushButton("Обновить кампании")
         refresh.setSvgIcon("refresh", 15)
         refresh.setObjectName("primaryButton")
-        refresh.clicked.connect(lambda: self._call("refresh_drops_inventory", True, message="Обновление каталога Twitch Drops запущено."))
+        refresh.clicked.connect(lambda: self._call("refresh_drops_inventory", True, message="Обновление кампаний Twitch и Kick запущено."))
         row.addWidget(refresh)
         layout.addLayout(row)
 
-        self.drops_status = QLabel("Подключи Twitch и нажми «Обновить кампании».")
+        self.drops_status = QLabel("Подключи Twitch или Kick и нажми «Обновить кампании».")
         self.drops_status.setObjectName("statusHint")
         layout.addWidget(self.drops_status)
         self.drops_cards_area = QWidget()
@@ -3326,7 +3328,7 @@ class MainWindow(QMainWindow):
 
 
     def _build_followers_page(self):
-        layout = self._page("Фолловеры", "Подписки Twitch. Добавляй нужные каналы в список для фарма.")
+        layout = self._page("Фолловеры", "Подписки Twitch и Kick. Платформа каждого канала отмечена отдельным значком.")
         row = QHBoxLayout()
         refresh = QPushButton("Обновить")
         refresh.setSvgIcon("refresh", 15)
@@ -3334,7 +3336,7 @@ class MainWindow(QMainWindow):
         refresh.clicked.connect(lambda: self._call("refresh_followed_channels", True, message="Загрузка списка подписок запущена."))
         row.addWidget(refresh)
         self.followed_input = QLineEdit()
-        self.followed_input.setPlaceholderText("Логин Twitch")
+        self.followed_input.setPlaceholderText("Логин Twitch или Kick")
         row.addWidget(self.followed_input, 1)
         add = QPushButton("Добавить")
         add.setSvgIcon("plus", 15)
@@ -3408,9 +3410,23 @@ class MainWindow(QMainWindow):
         kick_heading = QLabel(translate_text("АККАУНТ KICK"))
         kick_heading.setObjectName("sectionEyebrow")
         account.layout().addWidget(kick_heading)
+        kick_identity = QHBoxLayout()
+        kick_identity.setSpacing(9)
+        self.kick_account_avatar = QLabel("K")
+        self.kick_account_avatar.setObjectName("accountAvatar")
+        self.kick_account_avatar.setFixedSize(44, 44)
+        self.kick_account_avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        kick_identity.addWidget(self.kick_account_avatar)
+        kick_identity_text = QVBoxLayout()
+        kick_identity_text.setSpacing(3)
+        self.kick_account_name = QLabel("Аккаунт Kick не подключён")
+        self.kick_account_name.setObjectName("sectionTitle")
+        kick_identity_text.addWidget(self.kick_account_name)
         self.kick_account_status = QLabel(translate_text("KICK НЕ ПОДКЛЮЧЁН"))
         self.kick_account_status.setObjectName("statusHint")
-        account.layout().addWidget(self.kick_account_status)
+        kick_identity_text.addWidget(self.kick_account_status)
+        kick_identity.addLayout(kick_identity_text, 1)
+        account.layout().addLayout(kick_identity)
         self.kick_account_error = QLabel("")
         self.kick_account_error.setObjectName("mutedText")
         self.kick_account_error.setWordWrap(True)
@@ -3499,8 +3515,7 @@ class MainWindow(QMainWindow):
         self.app_setting_checks = {}
         app_labels = {
             "minimize_to_tray": "Сворачивать в трей",
-            "auto_start_farm": "Запускать фарм автоматически",
-            "kick_experimental_farm": "Экспериментальный фарм Kick (до 2 эфиров)"
+            "auto_start_farm": "Запускать фарм автоматически"
         }
         app_grid = QGridLayout()
         app_grid.setHorizontalSpacing(10)
@@ -3923,9 +3938,12 @@ class MainWindow(QMainWindow):
         self.followed_state = followed or {}
         self.update_state = update or {}
         auth = auth or {}
-        if not auth.get("authenticated"):
+        has_drops_account = bool(auth.get("authenticated") or state.get("kick_authenticated"))
+        needs_twitch_drops = bool(auth.get("authenticated") and not self.drops_state.get("loaded") and not self.drops_state.get("loading"))
+        needs_kick_drops = bool(state.get("kick_authenticated") and not self.drops_state.get("kick_loaded") and not self.drops_state.get("kick_loading"))
+        if not has_drops_account:
             self._drops_auto_initial_requested = False
-        elif not self._drops_auto_initial_requested and not self.drops_state.get("loaded") and not self.drops_state.get("loading"):
+        elif not self._drops_auto_initial_requested and (needs_twitch_drops or needs_kick_drops):
             self._drops_auto_initial_requested = True
             self._call("refresh_drops_inventory", True)
         self._safe_ui_call("синхронизация кэша Twitch Drops", self._sync_drop_reward_cache, self.drops_state, auth, state)
@@ -4017,6 +4035,10 @@ class MainWindow(QMainWindow):
                 else:
                     kick_status = translate_text(raw_kick_status)
                 self.kick_account_status.setText(kick_status)
+                kick_profile = state.get("kick_account_profile") if isinstance(state.get("kick_account_profile"), dict) else {}
+                kick_name = str(kick_profile.get("display_name") or state.get("kick_username") or "Аккаунт Kick не подключён")
+                self.kick_account_name.setText(kick_name)
+                self._set_avatar_label(self.kick_account_avatar, kick_profile.get("avatar_url"), kick_name or "K")
                 kick_error = str(state.get("kick_error") or "")
                 kick_auth_code = str(state.get("kick_auth_code") or "").strip()
                 if kick_auth_code:
@@ -4031,10 +4053,10 @@ class MainWindow(QMainWindow):
             self.farm_button.setSvgIcon("stop" if running else "play", 15)
             channels = state.get("channels") or []
             has_twitch_channels = any(not str(item).startswith("kick:") for item in channels)
-            app_settings = state.get("app_settings") if isinstance(state.get("app_settings"), dict) else {}
-            can_farm_kick = bool(state.get("kick_authenticated") and app_settings.get("kick_experimental_farm") and any(str(item).startswith("kick:") for item in channels))
+            has_kick_channels = any(str(item).startswith("kick:") for item in channels)
+            can_farm_kick = bool(state.get("kick_authenticated") and has_kick_channels)
             self.farm_button.setEnabled(running or has_twitch_channels or can_farm_kick)
-            self.farm_button.setToolTip("" if running or has_twitch_channels or can_farm_kick else translate_text("Для Kick включи экспериментальный фарм и подключи аккаунт в настройках."))
+            self.farm_button.setToolTip("" if running or has_twitch_channels or can_farm_kick else translate_text("Для фарма Kick добавь Kick-канал и подключи аккаунт в настройках."))
             self.add_channel_button.setEnabled(not running)
             self.add_channel_button.setToolTip("Остановите фарм, чтобы изменить список каналов." if running else "")
             self.username_input.setEnabled(not running)
@@ -4993,6 +5015,10 @@ class MainWindow(QMainWindow):
             name.setMinimumWidth(0)
             name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             title_row.addWidget(name, 1)
+            platform_badge = QLabel("KICK" if platform == "kick" else "TWITCH")
+            platform_badge.setObjectName("followerKickBadge" if platform == "kick" else "followerTwitchBadge")
+            platform_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            title_row.addWidget(platform_badge, 0, Qt.AlignmentFlag.AlignVCenter)
             if is_live:
                 live_badge = QLabel("● В ЭФИРЕ")
                 live_badge.setObjectName("followerLiveBadge")
@@ -5006,7 +5032,11 @@ class MainWindow(QMainWindow):
                     followed_date = datetime.fromisoformat(followed_at.replace("Z", "+00:00")).strftime("%d.%m.%Y")
                 except (TypeError, ValueError):
                     followed_date = followed_at[:10]
-            meta_text = "@" + login + ((" · с " + followed_date) if followed_date else "")
+            platform = "kick" if str(item.get("platform") or "").lower() == "kick" or login.startswith("kick:") else "twitch"
+            display_login = login.split(":", 1)[-1] if platform == "kick" else login
+            meta_text = ("KICK" if platform == "kick" else "TWITCH") + " · @" + display_login
+            if platform == "twitch" and followed_date:
+                meta_text += " · с " + followed_date
             meta = QLabel(meta_text)
             meta.setObjectName("followerMeta")
             details.addWidget(meta)
@@ -5017,13 +5047,13 @@ class MainWindow(QMainWindow):
             add.setFixedWidth(76)
             add.setFixedHeight(25)
             add.setEnabled(not added)
-            add.setToolTip("Канал уже находится в списке." if added else ("Остановите фарм, чтобы добавить канал." if session_running else "Добавить канал в список фарма"))
+            add.setToolTip("Канал уже находится в списке." if added else ("Останови фарм, чтобы добавить канал." if session_running else "Добавить " + ("Kick" if platform == "kick" else "Twitch") + "-канал в список фарма"))
             add.clicked.connect(lambda checked=False, value=login: self._add_followed_channel(value))
             row.addWidget(add)
             self.followers_grid.addWidget(frame, index // 3, index % 3)
             self.image_cache.request(avatar, item.get("avatar_url", ""), True)
         if not items and not self.followed_state.get("loading") and not self.followed_state.get("error"):
-            empty = QLabel("Подписок не найдено. Обнови список после подключения Twitch.")
+            empty = QLabel("Подписок не найдено. Подключи Twitch или Kick и обнови список.")
             empty.setObjectName("mutedText")
             self.followers_grid.addWidget(empty, 0, 0)
 
