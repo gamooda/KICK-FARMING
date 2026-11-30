@@ -3390,7 +3390,6 @@ class MainWindow(QMainWindow):
         self.drops_grid.setContentsMargins(0, 0, 0, 0)
         self.drops_grid.setHorizontalSpacing(12)
         self.drops_grid.setVerticalSpacing(12)
-        self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.drops_card_columns = []
         self.drops_card_column_widgets = []
@@ -5032,8 +5031,8 @@ class MainWindow(QMainWindow):
         raw_campaigns.extend(list(self.drops_state.get("kick_campaigns", []) or []))
         campaigns = started_watch_campaigns(eligible_watch_campaigns(raw_campaigns))
         fit_columns = max(1, min(3, (width + 12) // 232))
-        column_count = min(fit_columns, max(1, len(campaigns)))
-        card_width = max(220, min(440, int((width - 12 * (column_count - 1)) // column_count)))
+        column_count = min(fit_columns, len(campaigns))
+        card_width = max(220, min(440, int((width - 12 * (column_count - 1)) // column_count))) if column_count else 0
         if card_width != int(getattr(self, "_drops_card_width", 0) or 0) or column_count != int(getattr(self, "_drops_layout_capacity", 0) or 0):
             self._last_campaign_signature = None
             QTimer.singleShot(0, self._render_drops)
@@ -5103,6 +5102,7 @@ class MainWindow(QMainWindow):
         self.drops_card_columns = []
         self.drops_card_column_widgets = []
         self.drops_card_widgets = []
+        self._drops_card_width = 0
         self._drops_layout_capacity = 0
 
         loading_sources = []
