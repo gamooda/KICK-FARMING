@@ -1,7 +1,9 @@
 import json
 import random
+import secrets
 import time
-from urllib.parse import quote
+import uuid
+from urllib.parse import quote, unquote
 
 import requests
 import websocket
@@ -19,10 +21,80 @@ class KickApiError(RuntimeError):
     pass
 
 
+class KickTvLogin:
+    def __init__(self, setup_uuid, setup_key):
+        self.setup_uuid = str(setup_uuid or "").strip().upper()
+        self.setup_key = str(setup_key or "").strip()
+        self.session = None
+
+    @staticmethod
+    def create_link():
+        setup_uuid = str(uuid.uuid4()).upper()
+        setup_key = f"{secrets.randbelow(900000) + 100000:06d}"
+        url = f"https://kick.com/tv/login?uuid={setup_uuid}&code={setup_key}"
+        return setup_uuid, setup_key, url
+
+    def poll_token(self):
+        if self.session is None:
+            try:
+                from curl_cffi import requests as curl_requests
+            except ImportError as error:
+                raise KickApiError("Не найден модуль curl_cffi. Установи обновлённую версию Twitch Farming.") from error
+            self.session = curl_requests.Session(impersonate="chrome")
+        url = "https://kick.com/api/tv/link/authenticate/" + quote(self.setup_uuid, safe="")
+        try:
+            response = self.session.post(
+                url,
+                json={"key": self.setup_key},
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Origin": KICK_MAIN,
+                    "Referer": "https://kick.com/tv/login",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+                timeout=15,
+            )
+        except Exception as error:
+            raise KickApiError("Ошибка связи с Kick: " + str(error)[:180]) from error
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {}
+        token = payload.get("token") if isinstance(payload, dict) else None
+        if isinstance(token, str) and token.strip():
+            return token.strip()
+        body = str(getattr(response, "text", "") or "")
+        lowered = body.casefold()
+        status = int(getattr(response, "status_code", 0) or 0)
+        if status == 429:
+            raise KickApiError("Kick временно ограничил запросы на вход. Подожди и повтори.")
+        if status == 403:
+            if "invalid setup uuid" in lowered:
+                return ""
+            if "request blocked by security policy" in lowered or "cloudflare" in lowered or "<html" in lowered:
+                raise KickApiError("Kick отклонил запрос привязки через защиту Cloudflare. Попробуй позже или используй другой интернет.")
+            return ""
+        if status >= 500:
+            return ""
+        if status >= 400:
+            message = payload.get("message") if isinstance(payload, dict) else ""
+            raise KickApiError("Kick вернул HTTP %s: %s" % (status, str(message or body)[:180]))
+        return ""
+
+    def close(self):
+        if self.session is not None:
+            try:
+                self.session.close()
+            except Exception:
+                pass
+            self.session = None
+
+
 class KickClient:
     def __init__(self, session_token, token_data=None):
         data = token_data if isinstance(token_data, dict) else {}
-        self.session_token = str(session_token or data.get("session_token") or "").strip()
+        self.session_token = unquote(str(session_token or data.get("session_token") or "").strip())
         if len(self.session_token) < 20:
             raise KickApiError("Введённый session_token выглядит неполным.")
         self.username = str(data.get("username") or "")
@@ -85,7 +157,7 @@ class KickClient:
         payload = self.request("GET", KICK_MAIN + "/api/v1/user")
         user = self._data(payload)
         if not user.get("id"):
-            raise KickApiError("Kick не подтвердил session_token. Скопируй актуальную cookie session_token из kick.com.")
+            raise KickApiError("Kick не подтвердил токен сессии. Попробуй подключить аккаунт заново.")
         self.user_id = str(user.get("id") or "")
         self.username = str(user.get("username") or user.get("name") or user.get("slug") or "")
         if not self.username:
