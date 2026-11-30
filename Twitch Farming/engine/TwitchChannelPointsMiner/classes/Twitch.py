@@ -1724,12 +1724,18 @@ class Twitch(object):
 
         dashboard_campaigns = collection_items(current_user.get("dropCampaigns"))
         public_reward_campaigns = _get_public_twitch_reward_campaigns()
+        reward_campaign_collection_keys = {
+            "rewardCampaignsAvailableToUser",
+            "rewardCampaigns",
+            "sitewideRewardCampaigns",
+            "globalRewardCampaigns",
+        }
         available_campaigns = find_named_collections(
             dashboard_data,
-            {"rewardCampaignsAvailableToUser"},
+            reward_campaign_collection_keys,
         )
         available_campaigns.extend(
-            find_named_collections(inventory, {"rewardCampaignsAvailableToUser"})
+            find_named_collections(inventory, reward_campaign_collection_keys)
         )
         channel_campaign_rows = []
         if isinstance(channel_campaigns, dict):
