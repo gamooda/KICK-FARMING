@@ -464,6 +464,10 @@ def main():
     screenshot(window, "07-farm-feedback.png")
 
     click(window.nav_buttons[4])
+    process(app, 4)
+    check(window.bet_filter_panel.y() == window.bet_strategy_panel.y(), "The prediction participant-filter card must align with the strategy card at the top.")
+    check(window.bet_filter_panel.parentWidget() is window.bet_strategy_panel.parentWidget(), "Prediction cards must remain in the same responsive grid.")
+    check(window.bet_filter_panel.layout().alignment() & Qt.AlignmentFlag.AlignTop, "The prediction participant-filter content must stay anchored to the top.")
     screenshot(window, "08-predictions.png")
     click(window.nav_buttons[5])
     screenshot(window, "09-events.png")
