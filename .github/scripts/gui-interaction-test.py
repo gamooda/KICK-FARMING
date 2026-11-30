@@ -310,6 +310,7 @@ def main():
     window.image_cache.request = lambda target, url, force=False: avatar_requests.append((id(target), url))
     window._followers_data_signature = None
     window._render_followers()
+    process(app, 10)
     check(window.followers_grid.count() == 1200, "The full followed list was not rendered into the scroll layout.")
     follower_widget_ids = tuple(
         id(window.followers_grid.itemAt(index).widget())
