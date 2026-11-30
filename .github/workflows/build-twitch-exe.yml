@@ -108,11 +108,15 @@ jobs:
             Copy-Item $input (Join-Path "assets/tutorial" $name) -Force
           }
           git add assets/*.png assets/tutorial/*.png
-          if (-not (git diff --cached --quiet)) {
+          git diff --cached --quiet
+          $diffExitCode = $LASTEXITCODE
+          if ($diffExitCode -eq 1) {
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "docs: refresh application screenshots"
             git push origin HEAD:main
+          } elseif ($diffExitCode -ne 0) {
+            throw "Could not check staged screenshot changes."
           }
           $expected = (git rev-parse HEAD).Trim()
           "expected_head=$expected" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
