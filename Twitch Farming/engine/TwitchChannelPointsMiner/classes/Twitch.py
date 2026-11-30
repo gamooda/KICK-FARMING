@@ -13,6 +13,7 @@ import string
 import time
 import threading
 import requests
+from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urljoin, urlparse
 
@@ -47,6 +48,154 @@ from TwitchChannelPointsMiner.utils import (
 
 logger = logging.getLogger(__name__)
 JsonType = Dict[str, Any]
+
+_PUBLIC_REWARD_CATALOG_URL = "https://drops.sunkwi.com/api/twitch/rewards"
+_PUBLIC_REWARD_CATALOG_TTL = 600.0
+_PUBLIC_REWARD_CATALOG_RETRY_DELAY = 60.0
+_PUBLIC_REWARD_CATALOG_LOCK = threading.Lock()
+_PUBLIC_REWARD_CATALOG_CACHE = []
+_PUBLIC_REWARD_CATALOG_CACHE_VALID = False
+_PUBLIC_REWARD_CATALOG_CACHE_AT = 0.0
+_PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
+_PUBLIC_REWARD_CATALOG_ETAG = ""
+
+
+def _parse_reward_catalog_date(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _get_public_twitch_reward_campaigns():
+    global _PUBLIC_REWARD_CATALOG_CACHE
+    global _PUBLIC_REWARD_CATALOG_CACHE_VALID
+    global _PUBLIC_REWARD_CATALOG_CACHE_AT
+    global _PUBLIC_REWARD_CATALOG_RETRY_AT
+    global _PUBLIC_REWARD_CATALOG_ETAG
+
+    with _PUBLIC_REWARD_CATALOG_LOCK:
+        now = time.monotonic()
+        if (
+            _PUBLIC_REWARD_CATALOG_CACHE_VALID
+            and now - _PUBLIC_REWARD_CATALOG_CACHE_AT < _PUBLIC_REWARD_CATALOG_TTL
+        ):
+            return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
+        if now < _PUBLIC_REWARD_CATALOG_RETRY_AT:
+            return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
+
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "Twitch-Farming/1.0",
+        }
+        if _PUBLIC_REWARD_CATALOG_ETAG:
+            headers["If-None-Match"] = _PUBLIC_REWARD_CATALOG_ETAG
+
+        try:
+            response = requests.get(
+                _PUBLIC_REWARD_CATALOG_URL,
+                headers=headers,
+                timeout=(3, 8),
+            )
+            if response.status_code == 304 and _PUBLIC_REWARD_CATALOG_CACHE_VALID:
+                _PUBLIC_REWARD_CATALOG_CACHE_AT = time.monotonic()
+                _PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
+                return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After")
+                try:
+                    retry_delay = max(60.0, min(1800.0, float(retry_after or 60)))
+                except (TypeError, ValueError):
+                    retry_delay = 60.0
+                _PUBLIC_REWARD_CATALOG_RETRY_AT = time.monotonic() + retry_delay
+                logger.warning(
+                    "Public Twitch reward catalog rate-limited; retry in %.0f seconds.",
+                    retry_delay,
+                )
+                return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
+            response.raise_for_status()
+            payload = response.json()
+            rows = payload.get("campaigns") if isinstance(payload, dict) else None
+            if not isinstance(rows, list):
+                raise ValueError("Public Twitch reward catalog returned no campaigns array.")
+
+            current_time = datetime.now(timezone.utc)
+            campaigns = []
+            for raw in rows:
+                if not isinstance(raw, dict):
+                    continue
+                campaign = copy.deepcopy(raw)
+                campaign_id = str(campaign.get("id") or campaign.get("campaignID") or "").strip()
+                groups = campaign.get("rewardGroups")
+                if not campaign_id or not isinstance(groups, (list, dict)):
+                    continue
+                status = str(campaign.get("status") or "").strip().upper()
+                if status in (
+                    "EXPIRED",
+                    "ENDED",
+                    "COMPLETED",
+                    "CANCELLED",
+                    "CANCELED",
+                    "INACTIVE",
+                ):
+                    continue
+                start_at = _parse_reward_catalog_date(
+                    campaign.get("startsAt") or campaign.get("startAt")
+                )
+                end_at = _parse_reward_catalog_date(
+                    campaign.get("endsAt") or campaign.get("endAt")
+                )
+                if start_at and current_time < start_at:
+                    continue
+                if end_at and current_time >= end_at:
+                    continue
+                if not start_at and status in ("UPCOMING", "SCHEDULED"):
+                    continue
+                if start_at and current_time >= start_at and status in ("UPCOMING", "SCHEDULED", ""):
+                    campaign["status"] = "ACTIVE"
+                campaign["id"] = campaign_id
+                campaign["isSitewide"] = bool(campaign.get("isSitewide", True))
+                campaign["_catalogSource"] = "public-twitch-reward-catalog"
+                campaigns.append(campaign)
+
+            _PUBLIC_REWARD_CATALOG_CACHE = campaigns
+            _PUBLIC_REWARD_CATALOG_CACHE_VALID = True
+            _PUBLIC_REWARD_CATALOG_CACHE_AT = time.monotonic()
+            _PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
+            _PUBLIC_REWARD_CATALOG_ETAG = str(response.headers.get("ETag") or "")
+            gta_present = any(
+                str(item.get("id") or "").lower() == "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"
+                or any(
+                    isinstance(category, dict)
+                    and str(category.get("slug") or "").lower() == "grand-theft-auto-vi"
+                    for group in (item.get("rewardGroups") or [])
+                    if isinstance(group, dict)
+                    for category in (group.get("categories") or [])
+                )
+                for item in campaigns
+            )
+            logger.info(
+                "Public Twitch reward catalog: campaigns=%s, GTA_VI=%s, cache=%ss.",
+                len(campaigns),
+                "available" if gta_present else "not-listed",
+                int(_PUBLIC_REWARD_CATALOG_TTL),
+            )
+            return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
+        except (requests.exceptions.RequestException, ValueError, TypeError) as error:
+            _PUBLIC_REWARD_CATALOG_RETRY_AT = time.monotonic() + _PUBLIC_REWARD_CATALOG_RETRY_DELAY
+            logger.warning(
+                "Public Twitch reward catalog unavailable; keeping Twitch GraphQL campaign data: %s",
+                type(error).__name__,
+            )
+            return copy.deepcopy(_PUBLIC_REWARD_CATALOG_CACHE)
 
 
 class Twitch(object):
@@ -1473,6 +1622,9 @@ class Twitch(object):
                 "campaigns",
                 "dropCampaigns",
                 "rewardCampaignsAvailableToUser",
+                "rewardCampaigns",
+                "sitewideRewardCampaigns",
+                "globalRewardCampaigns",
                 "dropCampaignsInProgress",
                 "gameEventDrops",
                 "rewardGroups",
@@ -1571,6 +1723,7 @@ class Twitch(object):
                             target[key] = list(by_id.values())
 
         dashboard_campaigns = collection_items(current_user.get("dropCampaigns"))
+        public_reward_campaigns = _get_public_twitch_reward_campaigns()
         available_campaigns = find_named_collections(
             dashboard_data,
             {"rewardCampaignsAvailableToUser"},
@@ -1631,6 +1784,7 @@ class Twitch(object):
             + [(item, "inventory") for item in progress_campaigns]
             + [(item, "details") for item in detailed_campaigns]
             + [(item, "channel") for item in channel_campaign_rows]
+            + [(item, "public-reward-catalog") for item in public_reward_campaigns]
         )
         for raw_campaign, source in source_rows:
             if not isinstance(raw_campaign, dict):
