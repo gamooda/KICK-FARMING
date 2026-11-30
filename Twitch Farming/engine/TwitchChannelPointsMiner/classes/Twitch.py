@@ -1960,6 +1960,7 @@ class Twitch(object):
                 if reward_group_category:
                     break
             raw_game = reward_group_category or campaign.get("game")
+            game = raw_game if isinstance(raw_game, dict) else {}
             if isinstance(raw_game, dict):
                 game_name = str(
                     raw_game.get("displayName")
