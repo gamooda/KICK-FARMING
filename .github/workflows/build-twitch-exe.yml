@@ -79,6 +79,44 @@ jobs:
           path: "artifacts/gui-smoke/*.png"
           if-no-files-found: error
 
+      - name: Refresh README screenshots
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $source = "artifacts/gui-smoke"
+          $mapping = @{
+            "assets/channels.png" = "01-channels.png"
+            "assets/add-channels.png" = "02-add-channels-dialog.png"
+            "assets/followers.png" = "03-followers.png"
+            "assets/drops.png" = "04-drops.png"
+            "assets/settings.png" = "05-settings.png"
+            "assets/prognosis.png" = "08-predictions.png"
+            "assets/events.png" = "09-events.png"
+            "assets/about.png" = "10-about.png"
+            "assets/tutorial.png" = "tutorial-01.png"
+          }
+          foreach ($target in $mapping.Keys) {
+            $input = Join-Path $source $mapping[$target]
+            if (-not (Test-Path $input)) { throw "Required screenshot is missing: $input" }
+            Copy-Item $input $target -Force
+          }
+          New-Item -ItemType Directory -Force "assets/tutorial" | Out-Null
+          for ($step = 1; $step -le 6; $step++) {
+            $name = "tutorial-{0:D2}.png" -f $step
+            $input = Join-Path $source $name
+            if (-not (Test-Path $input)) { throw "Tutorial screenshot is missing: $input" }
+            Copy-Item $input (Join-Path "assets/tutorial" $name) -Force
+          }
+          git add assets/*.png assets/tutorial/*.png
+          if (-not (git diff --cached --quiet)) {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "docs: refresh application screenshots"
+            git push origin HEAD:main
+          }
+          $expected = (git rev-parse HEAD).Trim()
+          "expected_head=$expected" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
       - name: Build native Qt executable
         shell: pwsh
         run: |
@@ -105,7 +143,8 @@ jobs:
         shell: pwsh
         run: |
           $result = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/commits/main" -Headers @{ Authorization = "Bearer $env:GITHUB_TOKEN"; Accept = "application/vnd.github+json" }
-          $isLatest = ($result.sha -eq $env:GITHUB_SHA).ToString().ToLower()
+          $expected = (git rev-parse HEAD).Trim()
+          $isLatest = ($result.sha -eq $expected).ToString().ToLower()
           "is_latest=$isLatest" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

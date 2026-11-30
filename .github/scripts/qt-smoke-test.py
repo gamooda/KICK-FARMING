@@ -405,7 +405,7 @@ for marker in (
     "QScrollBar:vertical { background:transparent; width:6px;",
      "self.followers_grid = QGridLayout(self.followers_wrap)",
     "left_column.addWidget(options, 0, Qt.AlignmentFlag.AlignTop)",
-    "Автор и дизайн: Dv4roka",
+    "Автор и дизайн: Gamoda",
     "AI-ассистенты: ChatGPT & Google Gemini",
     "Папка с данными",
     "self.login_button.setEnabled(not running)",

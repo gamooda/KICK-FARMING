@@ -35,6 +35,7 @@
 - Обработка рейдов, бонусов, моментов и серий просмотров.
 - Ручная сортировка каналов с сохранением приоритета.
 - Нативный интерфейс на PySide6-Essentials (Qt6), без браузерного движка.
+- Интерактивное обучение из шести шагов при первом входе: каналы, слоты просмотра, Drops, настройки и прогнозы.
 - Разные мягкие звуки для кнопок, навигации, переключателей, выбора, уведомлений и результатов действий; каждый имеет плавное начало и затухание.
 - Локальное хранение настроек и защищённых Twitch/Kick-сессий.
 
@@ -47,25 +48,91 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <strong>Каналы</strong><br><br>
-      <img src="assets/channels.png" alt="Главный экран — каналы" width="100%">
+      <strong>Главный экран — каналы</strong><br><br>
+      <img src="assets/channels.png" alt="Главный экран каналов Twitch Farming" width="100%">
     </td>
     <td width="50%" align="center">
-      <strong>Инвентарь Drops</strong><br><br>
-      <img src="assets/drops.png" alt="Инвентарь Twitch Drops" width="100%">
+      <strong>Интерактивное обучение</strong><br><br>
+      <img src="assets/tutorial.png" alt="Первый шаг интерактивного обучения" width="100%">
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <strong>Настройки прогнозов</strong><br><br>
-      <img src="assets/prognosis.png" alt="Настройки прогнозов" width="100%">
+      <strong>Инвентарь Drops</strong><br><br>
+      <img src="assets/drops.png" alt="Инвентарь Twitch и Kick Drops" width="100%">
     </td>
     <td width="50%" align="center">
+      <strong>Фолловеры</strong><br><br>
+      <img src="assets/followers.png" alt="Общий список подписок Twitch и Kick" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
       <strong>Настройки приложения</strong><br><br>
-      <img src="assets/settings.png" alt="Настройки приложения" width="100%">
+      <img src="assets/settings.png" alt="Настройки Twitch Farming" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <strong>Автоставки на прогнозах</strong><br><br>
+      <img src="assets/prognosis.png" alt="Настройки прогнозов" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Журнал событий</strong><br><br>
+      <img src="assets/events.png" alt="Журнал событий приложения" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <strong>О проекте</strong><br><br>
+      <img src="assets/about.png" alt="Информация о проекте и авторе" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <strong>Добавление каналов</strong><br><br>
+      <img src="assets/add-channels.png" alt="Диалог добавления Twitch и Kick каналов" width="100%">
+    </td>
+    <td width="50%" align="center">
+      <strong>Все шаги обучения</strong><br><br>
+      <a href="assets/tutorial/">Открыть папку со всеми шестью экранами обучения</a>
     </td>
   </tr>
 </table>
+
+<details>
+  <summary>Все шесть шагов интерактивного обучения</summary>
+  <table>
+    <tr>
+      <td width="50%" align="center">
+        <strong>1. Добавление каналов</strong><br><br>
+        <img src="assets/tutorial/tutorial-01.png" alt="Обучение: добавление каналов" width="100%">
+      </td>
+      <td width="50%" align="center">
+        <strong>2. Слоты просмотра и ротация</strong><br><br>
+        <img src="assets/tutorial/tutorial-02.png" alt="Обучение: слоты и ротация" width="100%">
+      </td>
+    </tr>
+    <tr>
+      <td width="50%" align="center">
+        <strong>3. Целевой фарм Drops</strong><br><br>
+        <img src="assets/tutorial/tutorial-03.png" alt="Обучение: Drops" width="100%">
+      </td>
+      <td width="50%" align="center">
+        <strong>4. Настройки автоматизации</strong><br><br>
+        <img src="assets/tutorial/tutorial-04.png" alt="Обучение: настройки автоматизации" width="100%">
+      </td>
+    </tr>
+    <tr>
+      <td width="50%" align="center">
+        <strong>5. Автоставки на прогнозах</strong><br><br>
+        <img src="assets/tutorial/tutorial-05.png" alt="Обучение: прогнозы" width="100%">
+      </td>
+      <td width="50%" align="center">
+        <strong>6. Готово к запуску</strong><br><br>
+        <img src="assets/tutorial/tutorial-06.png" alt="Обучение: запуск фарма" width="100%">
+      </td>
+    </tr>
+  </table>
+</details>
 
 ## Установка
 

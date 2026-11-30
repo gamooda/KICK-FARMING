@@ -4124,7 +4124,7 @@ class MainWindow(QMainWindow):
         version = QLabel("Версия v" + APP_VERSION)
         version.setObjectName("sectionTitle")
         panel.layout().addWidget(version)
-        author = QLabel("Автор и дизайн: Dv4roka")
+        author = QLabel("Автор и дизайн: Gamoda")
         author.setObjectName("statusHint")
         panel.layout().addWidget(author)
         assistants = QLabel("AI-ассистенты: ChatGPT & Google Gemini")

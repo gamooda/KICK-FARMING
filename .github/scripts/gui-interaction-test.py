@@ -546,6 +546,16 @@ def main():
     click(clear_button)
     check("clear_logs" in window.api.calls, "The Clear Log button did not invoke its action.")
 
+    window._tutorial_active = True
+    window._tutorial_finish_pending = False
+    for tutorial_step in range(6):
+        window._tutorial_step = tutorial_step
+        window._show_tutorial_step()
+        process(app, 20)
+        screenshot(window, f"tutorial-{tutorial_step + 1:02d}.png")
+    window._tutorial_active = False
+    window.tutorial_overlay.hide()
+
     window.hide()
     window.api = None
     print("GUI interaction tests passed. Screenshots: " + str(OUTPUT))
