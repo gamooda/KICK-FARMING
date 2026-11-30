@@ -3713,25 +3713,14 @@ class MainWindow(QMainWindow):
         self.followers_outer = QVBoxLayout(self.followers_wrap)
         self.followers_outer.setContentsMargins(0, 0, 0, 0)
         self.followers_outer.setSpacing(0)
-        self.followers_top_spacer = QWidget()
-        self.followers_top_spacer.setFixedHeight(0)
-        self.followers_outer.addWidget(self.followers_top_spacer)
-        self.followers_grid_host = QWidget()
+        self.followers_grid_host = QWidget(self.followers_wrap)
         self.followers_grid_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.followers_grid = QGridLayout(self.followers_grid_host)
-        self.followers_grid.setContentsMargins(0, 0, 0, 0)
-        self.followers_grid.setHorizontalSpacing(10)
-        self.followers_grid.setVerticalSpacing(10)
-        for column in range(3):
-            self.followers_grid.setColumnStretch(column, 1)
+        self.followers_grid_host.setMinimumHeight(0)
+        self.followers_grid = self.followers_grid_host
         self.followers_outer.addWidget(self.followers_grid_host)
-        self.followers_empty_label = QLabel("Подписок не найдено. Подключи Twitch или Kick и обнови список.")
+        self.followers_empty_label = QLabel("Подписок не найдено. Подключи Twitch или Kick и обнови список.", self.followers_grid_host)
         self.followers_empty_label.setObjectName("mutedText")
         self.followers_empty_label.hide()
-        self.followers_outer.addWidget(self.followers_empty_label)
-        self.followers_bottom_spacer = QWidget()
-        self.followers_bottom_spacer.setFixedHeight(0)
-        self.followers_outer.addWidget(self.followers_bottom_spacer)
         layout.addWidget(self.followers_wrap)
         layout.addStretch()
         self.followers_scroll.verticalScrollBar().valueChanged.connect(self._schedule_followers_render)
@@ -5766,9 +5755,19 @@ class MainWindow(QMainWindow):
         frame._follower_login = ""
         frame._follower_avatar_url = ""
         frame._follower_added = None
+        avatar_timer = QTimer(frame)
+        avatar_timer.setSingleShot(True)
+        avatar_timer.setInterval(180)
+        avatar_timer.timeout.connect(lambda target=frame: self._load_follower_avatar(target))
+        frame._follower_avatar_timer = avatar_timer
         add.clicked.connect(lambda checked=False, target=frame: self._add_followed_channel(target._follower_login))
         frame.hide()
         return frame
+
+    def _load_follower_avatar(self, frame):
+        avatar_url = str(frame._follower_avatar_url or "")
+        if avatar_url.startswith("https://"):
+            self.image_cache.request(frame._follower_avatar, avatar_url, True)
 
     def _update_follower_card(self, frame, item, configured, session_running):
         login = str(item.get("login") or "").strip().lower()
@@ -5824,8 +5823,9 @@ class MainWindow(QMainWindow):
             avatar.clear()
             avatar.setText(display_name[:1].upper() if display_name else "?")
             if avatar_url.startswith("https://"):
-                self.image_cache.request(avatar, avatar_url, True)
+                frame._follower_avatar_timer.start()
             else:
+                frame._follower_avatar_timer.stop()
                 avatar.setProperty("imageUrl", "")
         frame.show()
 
@@ -5834,7 +5834,7 @@ class MainWindow(QMainWindow):
             self._followers_render_timer.start()
 
     def _render_followers(self):
-        if not hasattr(self, "followers_grid"):
+        if not hasattr(self, "followers_grid_host"):
             return
         configured = {str(login).strip().lower() for login in self.latest_state.get("channels", [])}
         session_running = bool(self.latest_state.get("session_running"))
@@ -5869,52 +5869,46 @@ class MainWindow(QMainWindow):
         items = self._followers_items
         total_rows = (len(items) + 2) // 3
         row_height = 72
-        row_spacing = max(0, self.followers_grid.verticalSpacing())
+        row_spacing = 10
         row_extent = row_height + row_spacing
         scroll_value = self.followers_scroll.verticalScrollBar().value()
         content_offset = max(0, scroll_value - self.followers_wrap.y())
         viewport_height = max(1, self.followers_scroll.viewport().height())
+        viewport_width = max(1, self.followers_scroll.viewport().width())
         first_row = max(0, int(content_offset // max(1, row_extent)) - 1)
         visible_rows = max(8, int(math.ceil(viewport_height / max(1, row_extent))) + 2)
         first_row = min(first_row, max(0, total_rows - visible_rows))
         last_row = min(total_rows, first_row + visible_rows)
         required_pool_size = visible_rows * 3
-        window_signature = (first_row, last_row, data_signature, required_pool_size)
+        card_spacing = 10
+        card_width = max(1, (viewport_width - card_spacing * 2) // 3)
+        window_signature = (first_row, last_row, data_signature, required_pool_size, viewport_width)
         if window_signature == self._followers_window_signature:
             return
         self._followers_window_signature = window_signature
 
-        while len(self._follower_card_pool) < required_pool_size:
-            pool_index = len(self._follower_card_pool)
-            frame = self._create_follower_card()
-            self._follower_card_pool.append(frame)
-            self.followers_grid.addWidget(frame, pool_index // 3, pool_index % 3)
-
         if not items:
             for frame in self._follower_card_pool:
                 frame.hide()
-            self.followers_top_spacer.setFixedHeight(0)
-            self.followers_bottom_spacer.setFixedHeight(0)
-            self.followers_grid_host.setFixedHeight(0)
-            if not self.followed_state.get("loading") and not self.followed_state.get("error"):
+            empty_height = 40 if not self.followed_state.get("loading") and not self.followed_state.get("error") else 0
+            if self.followers_grid_host.minimumHeight() != empty_height:
+                self.followers_grid_host.setFixedHeight(empty_height)
+            if empty_height:
+                self.followers_empty_label.setGeometry(0, 0, viewport_width, empty_height)
                 self.followers_empty_label.show()
             else:
                 self.followers_empty_label.hide()
-            self.followers_wrap.updateGeometry()
             return
 
         self.followers_empty_label.hide()
-        top_height = first_row * row_extent
-        rendered_rows = max(0, last_row - first_row)
-        grid_height = rendered_rows * row_height + max(0, rendered_rows - 1) * row_spacing
         total_height = total_rows * row_height + max(0, total_rows - 1) * row_spacing
-        bottom_height = max(0, total_height - top_height - grid_height)
-        if self.followers_top_spacer.minimumHeight() != top_height:
-            self.followers_top_spacer.setFixedHeight(top_height)
-        if self.followers_bottom_spacer.minimumHeight() != bottom_height:
-            self.followers_bottom_spacer.setFixedHeight(bottom_height)
-        if self.followers_grid_host.minimumHeight() != grid_height:
-            self.followers_grid_host.setFixedHeight(grid_height)
+        if self.followers_grid_host.minimumHeight() != total_height:
+            self.followers_grid_host.setFixedHeight(total_height)
+
+        while len(self._follower_card_pool) < required_pool_size:
+            frame = self._create_follower_card()
+            frame.setParent(self.followers_grid_host)
+            self._follower_card_pool.append(frame)
 
         pool_index = 0
         for row_index in range(first_row, last_row):
@@ -5922,20 +5916,19 @@ class MainWindow(QMainWindow):
                 index = row_index * 3 + column
                 if index >= len(items):
                     break
-                self._update_follower_card(
-                    self._follower_card_pool[pool_index],
-                    items[index],
-                    configured,
-                    session_running,
+                frame = self._follower_card_pool[pool_index]
+                self._update_follower_card(frame, items[index], configured, session_running)
+                target_geometry = QRect(
+                    column * (card_width + card_spacing),
+                    row_index * row_extent,
+                    card_width,
+                    row_height,
                 )
+                if frame.geometry() != target_geometry:
+                    frame.setGeometry(target_geometry)
                 pool_index += 1
         for frame in self._follower_card_pool[pool_index:]:
             frame.hide()
-        for row_index in range(rendered_rows):
-            if self.followers_grid.rowMinimumHeight(row_index) != row_height:
-                self.followers_grid.setRowMinimumHeight(row_index, row_height)
-        self.followers_wrap.updateGeometry()
-
 
     def _clear_image_cache(self, method, category):
         def completed(result, error):

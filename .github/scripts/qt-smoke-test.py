@@ -332,7 +332,7 @@ check("self.farm_status.hide()" in qt and "self.session_label.hide()" in qt, "Th
 check('setContentsMargins(10 if title == "Последние награды" else 0, 0, 4, 0)' in qt, "The rewards column left inset is missing.")
 check('QLabel#slotAvatar, QLabel#miniAvatar { background:transparent; border:0;' in qt, "Slot and follower avatars must not have square frames.")
 check("in configured" in qt and 'QFrame#followerCard[added="true"]' in qt, "Added followers must be sorted and highlighted.")
-check("self.followers_grid_host.setFixedHeight(grid_height)" in qt and "self._followers_items = items" in qt and "self.image_cache.request(avatar" in qt, "Only visible followers must be instantiated and have avatars requested.")
+check("self.followers_grid_host.setFixedHeight(total_height)" in qt and "self._followers_items = items" in qt and "self.image_cache.request(frame._follower_avatar, avatar_url, True)" in qt and "frame.setGeometry(target_geometry)" in qt, "Only visible followers must be instantiated and positioned in the fixed-height canvas.")
 check("followerAddedButton" in qt and "followerAddButton" in qt, "Added and not-added follower buttons must be visually distinct.")
 check("add.setEnabled(not added)" in qt and "self._add_followed_channel(target._follower_login)" in qt, "Follower add buttons must stay clickable during farming and use the farm guard.")
 check("def _change_language(self, language):" in qt and "self.title_bar.languageChanged.connect(self._change_language)" in qt and "self.settings_language_combo" in qt, "Language selection must be available in the title bar and settings.")
@@ -369,7 +369,7 @@ check('QFrame#followerCard[live="true"]' in qt and "QLabel#followerLiveBadge" in
 follower_source = qt[qt.index("    def _create_follower_card(self):"):qt.index("    def _clear_image_cache(", qt.index("    def _create_follower_card(self):"))]
 check("name = ElidedLabel(" in follower_source and "QSizePolicy.Policy.Ignored" in follower_source and "name.setMinimumWidth(0)" in follower_source, "Long follower names must elide to preserve the LIVE badge and button.")
 check("add.setFixedWidth(76)" in follower_source and "add.setFixedHeight(25)" in follower_source and "padding:3px 5px" in qt and "padding:2px 5px; font-size:9px" in qt, "Follower controls must use compact spacing and padding.")
-check("self._follower_card_pool = []" in qt and "def _update_follower_card(" in follower_source and "self._clear_layout(self.followers_grid)" not in follower_source and "frame.deleteLater()" not in follower_source, "Follower scrolling must reuse a fixed widget pool instead of destroying and recreating cards.")
+check("self._follower_card_pool = []" in qt and "def _update_follower_card(" in follower_source and "self._clear_layout(self.followers_grid)" not in follower_source and "frame.deleteLater()" not in follower_source and "avatar_timer.setInterval(180)" in qt and "def _load_follower_avatar(self, frame):" in qt, "Follower scrolling must reuse a fixed widget pool and defer avatar requests until scrolling pauses.")
 check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 'self._show_dialog(\n            "Добавить каналы"' in qt, "The Add Channels dialog must have explicit Cancel and Add actions.")
 check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 'box.setSpacing(4 if input_mode == "multiline" else 7)' in qt and "self.editor.setMinimumHeight(145)" in qt, "The Add Channels dialog must have compact spacing, an enlarged text field, and Cancel/Add buttons.")
 
@@ -403,7 +403,7 @@ for marker in (
     "class SwitchCheckBox",
     "setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)",
     "QScrollBar:vertical { background:transparent; width:6px;",
-    "self.followers_grid = QGridLayout(self.followers_grid_host)",
+    "self.followers_grid = self.followers_grid_host",
     "left_column.addWidget(options, 0, Qt.AlignmentFlag.AlignTop)",
     "Автор и дизайн: Dv4roka",
     "AI-ассистенты: ChatGPT & Google Gemini",
@@ -470,7 +470,7 @@ check("self._channel_card_widgets = {}" in qt and "self._channel_card_signatures
 check("def _channel_watch_state(" in qt and 'return "accepted", detail' in qt and 'return "watching", detail' in qt and 'return "error", detail' in qt and "WATCH_STATUS" not in qt, "Channel highlighting must follow the actual watch slot result and accepted/error status.")
 check('str(profile.get("game_name") or profile.get("category_name") or "")' in qt and 'game_name[:42]' in qt, "Live channel cards must show the current Twitch category.")
 check("QSlider#uiSoundVolume::groove:horizontal" in qt and "QSlider#uiSoundVolume::handle:horizontal" in qt, "The sound slider must use the purple compact theme.")
-check("self.followers_top_spacer" in qt and "self.followers_bottom_spacer" in qt and "first_row = max(0, int(content_offset" in qt and "self._followers_render_timer" in qt, "Follower cards must be virtualized to the current viewport.")
+check("self.followers_grid_host.setFixedHeight(total_height)" in qt and "first_row = max(0, int(content_offset" in qt and "self._followers_render_timer" in qt, "Follower cards must use a fixed-height canvas and viewport-only widget pool.")
 check("known_updated_at=None" in backend and '"unchanged": unchanged' in backend and 'followed = self.api.get_followed_channels_state(followed_at)' in qt and 'followed["channels"] = self.followed_state.get("channels") or []' in qt, "The full followed list must only be copied when its snapshot changes.")
 check("self.followed_avatar_logins = set()" in backend and "len(followed_avatar_logins)" in backend and "for item in self.followed_channels" not in backend[backend.index("    def get_state("):backend.index("    def get_state(")+8000], "Follower avatar statistics must not scan every follower during each state poll.")
 channel_card_source = qt[qt.index("class ChannelCard(QFrame):"):qt.index("class ActiveSlotCard(QFrame):")]
