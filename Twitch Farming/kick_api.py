@@ -231,41 +231,52 @@ class KickClient:
         seen_cursors = set()
         for _ in range(500):
             params = {"cursor": cursor} if cursor else None
-            payload = self._cloudflare_json(KICK_MAIN + "/api/v2/channels/followed", params=params)
-            data = self._data(payload)
-            rows = data.get("channels") if isinstance(data, dict) else None
-            if not isinstance(rows, list) and isinstance(payload, dict):
-                rows = payload.get("channels")
+            payload = self._cloudflare_json(KICK_MAIN + "/api/v1/channels/followed", params=params)
+            if isinstance(payload, list):
+                rows = payload
+                data = {}
+            elif isinstance(payload, dict):
+                data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+                if isinstance(data, list):
+                    rows = data
+                    data = {}
+                else:
+                    rows = data.get("channels") if isinstance(data, dict) else None
+                    if not isinstance(rows, list):
+                        rows = payload.get("channels")
+            else:
+                rows = []
+                data = {}
             if not isinstance(rows, list):
                 rows = []
             for item in rows:
                 if not isinstance(item, dict):
                     continue
                 user = item.get("user") if isinstance(item.get("user"), dict) else {}
-                channel = item.get("channel") if isinstance(item.get("channel"), dict) else {}
+                recent = item.get("recent_livestream") if isinstance(item.get("recent_livestream"), dict) else {}
+                categories = recent.get("categories") if isinstance(recent.get("categories"), list) else []
+                category = categories[0] if categories and isinstance(categories[0], dict) else {}
                 slug = str(
-                    item.get("channel_slug")
-                    or item.get("slug")
-                    or channel.get("slug")
+                    item.get("slug")
+                    or item.get("channel_slug")
+                    or item.get("username")
+                    or user.get("username")
                     or ""
                 ).strip().lower()
                 if not slug:
                     continue
-                display_name = str(
-                    item.get("user_username")
-                    or user.get("username")
-                    or channel.get("username")
-                    or slug
-                )
+                display_name = str(user.get("username") or item.get("username") or slug)
                 avatar = str(
-                    item.get("profile_picture")
-                    or user.get("profile_pic")
+                    user.get("profilepic")
                     or user.get("profile_picture")
-                    or channel.get("profile_pic")
+                    or user.get("profile_pic")
+                    or item.get("profilepic")
+                    or item.get("profile_picture")
                     or ""
                 )
+                is_live = bool(recent.get("is_live") or item.get("is_live"))
                 try:
-                    viewers = max(0, int(item.get("viewer_count") or 0))
+                    viewers = max(0, int(recent.get("viewer_count") or item.get("viewer_count") or 0))
                 except (TypeError, ValueError):
                     viewers = 0
                 channels.append({
@@ -273,9 +284,9 @@ class KickClient:
                     "platform": "kick",
                     "display_name": display_name,
                     "avatar_url": avatar if avatar.startswith("https://") else "",
-                    "is_live": bool(item.get("is_live")),
+                    "is_live": is_live,
                     "viewer_count": viewers,
-                    "game_name": str(item.get("category_name") or ""),
+                    "game_name": str(category.get("name") or ""),
                     "followed_at": str(item.get("followed_at") or ""),
                     "error": "",
                 })
@@ -283,13 +294,14 @@ class KickClient:
                 (data.get("nextCursor") or data.get("next_cursor") or "")
                 if isinstance(data, dict) else ""
             ).strip()
-            if not next_cursor and isinstance(payload, dict):
-                next_cursor = str(payload.get("nextCursor") or payload.get("next_cursor") or "").strip()
             if not next_cursor or next_cursor in seen_cursors:
                 break
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-        return channels
+        unique = {}
+        for item in channels:
+            unique[item["login"]] = item
+        return list(unique.values())
 
     def get_drop_campaigns(self):
         payload = self._cloudflare_json("https://web.kick.com/api/v1/drops/campaigns", authenticated=False, timeout=35)
