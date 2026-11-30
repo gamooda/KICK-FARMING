@@ -1257,7 +1257,9 @@ class Twitch(object):
                         for item in rows
                     ]
                     break
-        if not isinstance(progress, list):
+        if progress is None and "dropCampaignsInProgress" in inventory:
+            inventory["dropCampaignsInProgress"] = []
+        elif not isinstance(progress, list):
             self._warn_drops_response("Inventory", "отсутствует массив dropCampaignsInProgress", response)
             inventory["dropCampaignsInProgress"] = []
         elif not progress:
@@ -1432,6 +1434,7 @@ class Twitch(object):
                     "name", "displayName", "summary", "status", "campaignStatus",
                     "campaignID", "campaignId", "timeBasedDrops", "time_based_drops",
                     "gameEventDrops", "drops", "game", "allow", "startAt", "endAt",
+                    "rewardGroups", "rewards", "unlockRequirements", "isSitewide", "startsAt", "endsAt",
                 }
                 has_campaign_fields = bool(campaign_fields.intersection(current))
                 if isinstance(current.get("node"), dict) and not has_campaign_fields:
@@ -1472,6 +1475,9 @@ class Twitch(object):
                 "rewardCampaignsAvailableToUser",
                 "dropCampaignsInProgress",
                 "gameEventDrops",
+                "rewardGroups",
+                "rewards",
+                "categories",
                 "campaign",
                 "dropCampaign",
             )
@@ -1553,7 +1559,7 @@ class Twitch(object):
                 if value is not None and value != [] and value != {} and value != "":
                     if key not in target or target[key] in (None, [], {}, ""):
                         target[key] = value
-                    elif key in ("timeBasedDrops", "time_based_drops", "gameEventDrops", "benefitEdges", "drops"):
+                    elif key in ("timeBasedDrops", "time_based_drops", "gameEventDrops", "benefitEdges", "drops", "rewardGroups", "rewards"):
                         existing = collection_items(target.get(key))
                         incoming = collection_items(value)
                         if incoming:
@@ -1607,7 +1613,12 @@ class Twitch(object):
             if not isinstance(candidate, dict):
                 continue
             candidate_id = campaign_id_of(candidate)
-            if candidate_id and candidate_id not in channel_campaign_ids:
+            if (
+                candidate_id
+                and candidate_id not in channel_campaign_ids
+                and not candidate.get("rewardGroups")
+                and not candidate.get("isSitewide")
+            ):
                 detail_candidates[candidate_id] = candidate
         detailed_campaigns = (
             self.__get_campaigns_details(list(detail_candidates.values()))
@@ -1666,8 +1677,8 @@ class Twitch(object):
             for item in progress_campaigns
             if isinstance(item, dict) and campaign_id_of(item)
         }
-        drop_sources = ("timeBasedDrops", "time_based_drops", "gameEventDrops", "drops")
-        image_keys = ("imageAssetURL", "imageUrl", "imageURL", "image_url", "boxArtURL", "boxArtUrl", "url")
+        drop_sources = ("timeBasedDrops", "time_based_drops", "gameEventDrops", "drops", "rewardGroups")
+        image_keys = ("imageAssetURL", "imageUrl", "imageURL", "image_url", "image1xURL", "boxArtURL", "boxArtUrl", "url")
 
         def safe_int(value):
             try:
@@ -1700,11 +1711,59 @@ class Twitch(object):
                     if drop_id is not None:
                         progress_by_drop[str(drop_id)] = item.get("self") or item
 
+            watch_reward_groups = []
+            for group in collection_items(campaign.get("rewardGroups")):
+                if not isinstance(group, dict):
+                    continue
+                requirements = group.get("unlockRequirements") or {}
+                if not isinstance(requirements, dict):
+                    requirements = {}
+                watch_goal = safe_int(requirements.get("minuteWatchedGoal") or requirements.get("minutesWatchedGoal"))
+                subs_goal = requirements.get("subsGoal", group.get("subsGoal"))
+                if watch_goal <= 0 or subs_goal not in (None, "", False, 0):
+                    continue
+                if collection_items(group.get("preconditionDrops")):
+                    continue
+                watch_reward_groups.append(group)
+
             drops = []
             seen_drop_ids = set()
             for source_key in drop_sources:
                 source_items = collection_items(campaign.get(source_key))
                 source_items.extend(collection_items(active_progress.get(source_key)))
+                if source_key == "rewardGroups":
+                    expanded_items = []
+                    for group in source_items:
+                        if not isinstance(group, dict):
+                            continue
+                        requirements = group.get("unlockRequirements") or {}
+                        if not isinstance(requirements, dict):
+                            requirements = {}
+                        watch_goal = safe_int(requirements.get("minuteWatchedGoal") or requirements.get("minutesWatchedGoal"))
+                        subs_goal = requirements.get("subsGoal", group.get("subsGoal"))
+                        if watch_goal <= 0 or subs_goal not in (None, "", False, 0):
+                            continue
+                        if collection_items(group.get("preconditionDrops")):
+                            continue
+                        categories = collection_items(group.get("categories"))
+                        repeat = group.get("repeat") if isinstance(group.get("repeat"), dict) else {}
+                        for reward in collection_items(group.get("rewards")):
+                            if not isinstance(reward, dict):
+                                continue
+                            normalized_reward = dict(reward)
+                            normalized_reward["id"] = str(
+                                normalized_reward.get("id")
+                                or str(group.get("id") or campaign_id) + ":" + str(normalized_reward.get("name") or "reward")
+                            )
+                            normalized_reward["type"] = "WATCH"
+                            normalized_reward["requiredMinutesWatched"] = watch_goal
+                            normalized_reward["unlockRequirements"] = requirements
+                            normalized_reward["_rewardGroupId"] = str(group.get("id") or "")
+                            normalized_reward["_rewardGroupRepeat"] = repeat
+                            normalized_reward["_rewardGroupCategories"] = categories
+                            normalized_reward["_isRewardGroupWatch"] = True
+                            expanded_items.append(normalized_reward)
+                    source_items = expanded_items
                 for raw_drop in source_items:
                     if not isinstance(raw_drop, dict):
                         continue
@@ -1726,6 +1785,7 @@ class Twitch(object):
                             drop.get("subscriptionTier"),
                             unlock.get("requiredSubscriptionTier"),
                             unlock.get("subscriptionTier"),
+                            unlock.get("subsGoal"),
                             drop.get("subsGoal"),
                             raw_drop.get("subsGoal"),
                             drop.get("subs_goal"),
@@ -1833,6 +1893,24 @@ class Twitch(object):
                             if candidate.startswith("https://"):
                                 image_url = candidate
                                 break
+                    if not image_url:
+                        for source in (drop, raw_drop):
+                            if not isinstance(source, dict):
+                                continue
+                            for key in ("thumbnailImage", "bannerImage", "image"):
+                                image_data = source.get(key)
+                                if isinstance(image_data, dict):
+                                    candidate = str(
+                                        image_data.get("image1xURL")
+                                        or image_data.get("imageURL")
+                                        or image_data.get("url")
+                                        or ""
+                                    )
+                                    if candidate.startswith("https://"):
+                                        image_url = candidate
+                                        break
+                            if image_url:
+                                break
                     if any(value in ("SUBSCRIPTION", "SUB", "SUBSGOAL", "SUBS_GOAL", "SUBSCRIPTION_GOAL") for value in benefit_types):
                         continue
                     if not benefit_names:
@@ -1842,7 +1920,7 @@ class Twitch(object):
                     percentage = min(100, int(watched * 100 / required)) if required else (100 if claimed else 0)
                     if claimed:
                         percentage = 100
-                    is_time_based = source_key in ("timeBasedDrops", "time_based_drops")
+                    is_time_based = source_key in ("timeBasedDrops", "time_based_drops", "rewardGroups")
                     is_twitch_reward = any(
                         value in ("BADGE", "EMOTE") for value in benefit_types
                     )
@@ -1865,11 +1943,23 @@ class Twitch(object):
                         "watch_percentage": percentage,
                         "claimed": claimed,
                         "claimable": bool(progress.get("dropInstanceID") or progress.get("drop_instance_id") or raw_drop.get("dropInstanceID")) and not claimed,
-                        "start_at": str(drop.get("startAt") or campaign.get("startAt") or ""),
-                        "end_at": str(drop.get("endAt") or campaign.get("endAt") or ""),
+                        "repeat": dict(raw_drop.get("_rewardGroupRepeat") or {}),
+                        "repeat_times": safe_int((raw_drop.get("_rewardGroupRepeat") or {}).get("times")) if isinstance(raw_drop.get("_rewardGroupRepeat"), dict) else 0,
+                        "repeat_every_hours": safe_int((raw_drop.get("_rewardGroupRepeat") or {}).get("everyHours")) if isinstance(raw_drop.get("_rewardGroupRepeat"), dict) else 0,
+                        "reward_group_id": str(raw_drop.get("_rewardGroupId") or ""),
+                        "start_at": str(drop.get("startAt") or campaign.get("startAt") or campaign.get("startsAt") or ""),
+                        "end_at": str(drop.get("endAt") or campaign.get("endAt") or campaign.get("endsAt") or ""),
                     })
 
-            raw_game = campaign.get("game")
+            reward_group_category = {}
+            for group in watch_reward_groups:
+                for category in collection_items(group.get("categories")):
+                    if isinstance(category, dict) and (category.get("id") or category.get("displayName") or category.get("name")):
+                        reward_group_category = category
+                        break
+                if reward_group_category:
+                    break
+            raw_game = reward_group_category or campaign.get("game")
             if isinstance(raw_game, dict):
                 game_name = str(
                     raw_game.get("displayName")
@@ -1887,8 +1977,10 @@ class Twitch(object):
                 continue
             allow = campaign.get("allow")
             allowed_channels = collection_items(allow.get("channels")) if isinstance(allow, dict) else []
-            slug_source = str(game.get("slug") or campaign.get("gameSlug") or game_name).lower()
+            slug_source = str(game.get("slug") or campaign.get("gameSlug") or campaign.get("game_slug") or game_name).lower()
             game_slug = re.sub(r"[^a-z0-9]+", "-", slug_source).strip("-")
+            game_id = str(game.get("id") or campaign.get("gameID") or campaign.get("gameId") or "")
+            is_reward_campaign = bool(watch_reward_groups) or safe_bool(campaign.get("isSitewide"))
             game_image = ""
             for key in ("boxArtURL", "boxArtUrl", "imageURL", "imageUrl"):
                 candidate = str(game.get(key) or campaign.get(key) or "")
@@ -1900,11 +1992,13 @@ class Twitch(object):
                 "id": campaign_id,
                 "name": str(campaign_name),
                 "game": game_name,
-                "game_id": str(game.get("id") or campaign.get("gameID") or campaign.get("gameId") or ""),
+                "game_id": game_id,
                 "game_slug": game_slug,
                 "game_image": game_image,
-                "start_at": str(campaign.get("startAt") or campaign.get("start_at") or ""),
-                "end_at": str(campaign.get("endAt") or campaign.get("end_at") or ""),
+                "is_reward_campaign": is_reward_campaign,
+                "is_sitewide": safe_bool(campaign.get("isSitewide")),
+                "start_at": str(campaign.get("startAt") or campaign.get("startsAt") or campaign.get("start_at") or ""),
+                "end_at": str(campaign.get("endAt") or campaign.get("endsAt") or campaign.get("end_at") or ""),
                 "status": str(campaign.get("status") or "ACTIVE").upper(),
                 "is_active": True,
                 "started": bool(campaign.get("started") or campaign.get("in_inventory") or campaign_id in progress_ids),
