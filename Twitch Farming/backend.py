@@ -4,10 +4,12 @@ import logging
 import os
 import queue
 import re
+import secrets
 import sys
 import threading
 import time
 import traceback
+import uuid
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -273,6 +275,60 @@ class KickAuthWorker(threading.Thread):
         except BaseException as error:
             logging.getLogger("twitch_farming.kick").exception("Kick session validation failed")
             self.app.kick_auth_result(client, False, self.restoring, str(error))
+
+
+class KickDeviceLoginWorker(threading.Thread):
+    def __init__(self, app):
+        super().__init__(name="KickDeviceLogin", daemon=True)
+        self.app = app
+        self.setup_uuid = str(uuid.uuid4()).upper()
+        self.code = f"{secrets.randbelow(900000) + 100000:06d}"
+        self.verification_url = f"https://kick.com/tv/login?uuid={self.setup_uuid}&code={self.code}"
+        self.stop_event = threading.Event()
+
+    def run(self):
+        tv_login = None
+        client = None
+        try:
+            from kick_api import KickClient, KickTvLogin
+            tv_login = KickTvLogin(self.setup_uuid, self.code)
+            deadline = time.monotonic() + 300
+            failures = 0
+            last_error = ""
+            while not self.stop_event.is_set():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    token = tv_login.poll_token()
+                    failures = 0
+                    last_error = ""
+                except Exception as error:
+                    failures += 1
+                    last_error = str(error)
+                    if failures >= 3:
+                        raise RuntimeError(last_error) from error
+                if token:
+                    client = KickClient(token)
+                    client.get_current_user()
+                    self.app.kick_auth_result(client, True, False, "")
+                    client = None
+                    return
+                remaining = max(0.0, deadline - time.monotonic())
+                self.app.kick_auth_progress(self, remaining)
+                self.stop_event.wait(min(5.0, remaining))
+            if self.stop_event.is_set():
+                self.app.kick_auth_result(None, False, False, "Подключение Kick отменено.")
+            else:
+                self.app.kick_auth_result(None, False, False, "Код подтверждения Kick истёк. Запусти подключение заново.")
+        except BaseException as error:
+            if client is not None:
+                client.close()
+            logging.getLogger("twitch_farming.kick").exception("Kick device login failed")
+            self.app.kick_auth_result(None, False, False, str(error))
+        finally:
+            if tv_login is not None:
+                tv_login.close()
 
 
 class KickFarmWorker(threading.Thread):
@@ -1406,6 +1462,7 @@ class TwitchFarmingApi:
         self.kick_username = ""
         self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
         self.kick_error = ""
+        self.kick_auth_code = ""
         self.kick_auth_worker = None
         self.kick_farm_worker = None
         self.kick_watch_slots = []
@@ -1608,33 +1665,63 @@ class TwitchFarmingApi:
             worker = self.kick_auth_worker
         worker.start()
 
-    def login_kick(self, session_token):
+    def login_kick(self, session_token=""):
         session_token = str(session_token or "").strip()
-        if len(session_token) < 20:
-            return {"ok": False, "message": "Вставь полное значение cookie session_token из Kick."}
+        if session_token:
+            if len(session_token) < 20:
+                return {"ok": False, "message": "Введённый токен Kick выглядит неполным."}
+            with self.lock:
+                if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
+                    return {"ok": False, "message": "Уже выполняется подключение Kick."}
+                if self.kick_farm_worker is not None and self.kick_farm_worker.is_alive():
+                    return {"ok": False, "message": "Останови фарм Kick перед сменой сессии."}
+                credentials = {"session_token": session_token}
+                self.kick_credentials = credentials
+                self.kick_status = "ПРОВЕРКА СЕССИИ KICK…"
+                self.kick_error = ""
+                self.kick_auth_code = ""
+                self.kick_auth_worker = KickAuthWorker(self, session_token, False)
+                worker = self.kick_auth_worker
+            try:
+                self._save_kick_credentials(credentials)
+            except Exception as error:
+                with self.lock:
+                    self.kick_status = "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ"
+                    self.kick_error = str(error)[:300]
+                return {"ok": False, "message": "Не удалось сохранить данные Kick через DPAPI: " + str(error)[:180]}
+            worker.start()
+            return {"ok": True, "message": "Проверяю сессию Kick."}
         with self.lock:
             if self.kick_auth_worker is not None and self.kick_auth_worker.is_alive():
                 return {"ok": False, "message": "Уже выполняется подключение Kick."}
+            if self.kick_authenticated:
+                return {"ok": False, "message": "Сначала отключи текущий аккаунт Kick."}
             if self.kick_farm_worker is not None and self.kick_farm_worker.is_alive():
                 return {"ok": False, "message": "Останови фарм Kick перед сменой сессии."}
-            credentials = {"session_token": session_token}
-            self.kick_credentials = credentials
-            self.kick_status = "ПРОВЕРКА СЕССИИ KICK…"
+            worker = KickDeviceLoginWorker(self)
+            self.kick_auth_worker = worker
+            self.kick_auth_code = worker.code
+            self.kick_status = "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK"
             self.kick_error = ""
-            self.kick_auth_worker = KickAuthWorker(self, session_token, False)
-            worker = self.kick_auth_worker
-        try:
-            self._save_kick_credentials(credentials)
-        except Exception as error:
-            with self.lock:
-                self.kick_status = "ОШИБКА ЗАЩИЩЁННОГО ХРАНЕНИЯ"
-                self.kick_error = str(error)[:300]
-            return {"ok": False, "message": "Не удалось зашифровать session_token Kick через DPAPI: " + str(error)[:180]}
         worker.start()
-        return {"ok": True, "message": "Проверяю session_token Kick."}
+        return {
+            "ok": True,
+            "message": "Подтверди привязку Kick в открывшемся браузере.",
+            "verification_url": worker.verification_url,
+            "user_code": worker.code,
+        }
+
+    def kick_auth_progress(self, worker, remaining):
+        with self.lock:
+            if worker is not self.kick_auth_worker:
+                return
+            seconds = max(0, int(remaining))
+            minutes, seconds = divmod(seconds, 60)
+            self.kick_status = "ОЖИДАНИЕ ПОДТВЕРЖДЕНИЯ KICK · %02d:%02d" % (minutes, seconds)
 
     def kick_auth_result(self, client, success, restoring, error):
         with self.lock:
+            self.kick_auth_code = ""
             if success and client is not None:
                 self.kick_client = client
                 self.kick_credentials = client.token_data()
@@ -1725,6 +1812,7 @@ class TwitchFarmingApi:
             self.kick_username = ""
             self.kick_status = "KICK НЕ ПОДКЛЮЧЁН"
             self.kick_error = ""
+            self.kick_auth_code = ""
             self.kick_credentials = {}
             self.kick_points = {}
             self.kick_watch_slots = []
@@ -3722,6 +3810,7 @@ class TwitchFarmingApi:
                 "kick_username": self.kick_username,
                 "kick_status": self.kick_status,
                 "kick_error": self.kick_error,
+                "kick_auth_code": self.kick_auth_code,
                 "kick_worker_alive": bool(self.kick_auth_worker is not None and self.kick_auth_worker.is_alive()),
                 "kick_token_saved": bool(self.kick_credentials.get("session_token")),
                 "kick_farm_running": bool(self.kick_farm_worker is not None and self.kick_farm_worker.is_alive()),
