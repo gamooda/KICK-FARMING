@@ -1678,7 +1678,9 @@ class CampaignCard(QFrame):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(10)
 
-        game_value = campaign.get("game") or campaign.get("game_name") or "TWITCH"
+        platform = str(campaign.get("platform") or "twitch").strip().lower()
+        is_kick_campaign = platform == "kick"
+        game_value = campaign.get("game") or campaign.get("game_name") or ("KICK" if is_kick_campaign else "TWITCH")
         game_data = game_value if isinstance(game_value, dict) else {}
         game_text = str(
             campaign.get("game_name")
@@ -1687,6 +1689,8 @@ class CampaignCard(QFrame):
             or game_data.get("display_name")
             or (game_value if not isinstance(game_value, dict) else "TWITCH")
         ).upper()
+        if is_kick_campaign:
+            game_text = "KICK · " + game_text
         game_image_url = _campaign_game_art_url(campaign)
 
         header = QHBoxLayout()
@@ -1705,7 +1709,7 @@ class CampaignCard(QFrame):
         game.setWordWrap(False)
         title_box.addWidget(game)
 
-        name = QLabel(str(campaign.get("name") or "Кампания Twitch"))
+        name = QLabel(str(campaign.get("name") or ("Кампания Kick" if is_kick_campaign else "Кампания Twitch")))
         name.setObjectName("cardTitle")
         name.setWordWrap(True)
         title_box.addWidget(name)
@@ -1735,6 +1739,8 @@ class CampaignCard(QFrame):
         focus_row.addStretch()
         focus_row.addWidget(focus_button)
         layout.addLayout(focus_row)
+        if is_kick_campaign:
+            focus_row.hide()
 
         if image_cache and game_image_url:
             image_cache.request(game_image, game_image_url, False, "game_art")
@@ -1762,7 +1768,7 @@ class CampaignCard(QFrame):
             reward_image.setText("DROP")
             reward_header.addWidget(reward_image)
 
-            reward_name_value = drop.get("name") or drop.get("benefit") or "Награда Twitch"
+            reward_name_value = drop.get("name") or drop.get("benefit") or ("Награда Kick" if is_kick_campaign else "Награда Twitch")
             if isinstance(reward_name_value, dict):
                 reward_name_value = reward_name_value.get("name") or reward_name_value.get("displayName") or "Награда Twitch"
             reward_name = QLabel(str(reward_name_value))
@@ -1835,14 +1841,17 @@ class CampaignCard(QFrame):
         category_slug = str(campaign.get("game_slug") or "").strip().lower()
         if not category_slug:
             category_slug = re.sub(r"[^a-z0-9]+", "-", game_text.casefold()).strip("-")
-        category_button = QPushButton("Открыть на Twitch")
+        category_button = QPushButton("Открыть кампании Kick" if is_kick_campaign else "Открыть на Twitch")
         category_button.setObjectName("softButton")
         category_button.setFixedHeight(27)
-        category_button.setEnabled(bool(category_slug))
+        category_url = (
+            str(campaign.get("campaign_url") or "https://kick.com/drops/campaigns")
+            if is_kick_campaign else
+            "https://www.twitch.tv/directory/category/" + category_slug + "?filter=drops"
+        )
+        category_button.setEnabled(bool(category_url))
         category_button.clicked.connect(
-            lambda checked=False, slug=category_slug: QDesktopServices.openUrl(
-                QUrl("https://www.twitch.tv/directory/category/" + slug + "?filter=drops")
-            )
+            lambda checked=False, url=category_url: QDesktopServices.openUrl(QUrl(url))
         )
         layout.addWidget(category_button)
 
@@ -1869,10 +1878,11 @@ class CampaignCard(QFrame):
                 title = ElidedLabel(str(streamer.get("display_name") or streamer.get("login") or "Стример"))
                 title.setObjectName("streamerName")
                 title_row.addWidget(title, 1)
-                live_badge = QLabel("LIVE")
-                live_badge.setObjectName("liveBadge")
-                live_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-                title_row.addWidget(live_badge, 0, Qt.AlignmentFlag.AlignRight)
+                if bool(streamer.get("is_live")):
+                    live_badge = QLabel("LIVE")
+                    live_badge.setObjectName("liveBadge")
+                    live_badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                    title_row.addWidget(live_badge, 0, Qt.AlignmentFlag.AlignRight)
                 info.addLayout(title_row)
                 description = QLabel(
                     f"{max(0, int(streamer.get('viewer_count') or 0)):,}".replace(",", " ")
@@ -1887,8 +1897,10 @@ class CampaignCard(QFrame):
                 open_button.setObjectName("cardAction")
                 open_button.setSvgIcon("external", 13)
                 open_button.setFixedSize(22, 22)
-                open_button.setToolTip("Открыть канал на Twitch")
-                open_button.clicked.connect(lambda checked=False, value=login: QDesktopServices.openUrl(QUrl("https://www.twitch.tv/" + value)))
+                channel_slug = str(login).split(":", 1)[-1] if is_kick_campaign else str(login)
+                open_button.setToolTip("Открыть канал на Kick" if is_kick_campaign else "Открыть канал на Twitch")
+                open_url = "https://kick.com/" + channel_slug if is_kick_campaign else "https://www.twitch.tv/" + channel_slug
+                open_button.clicked.connect(lambda checked=False, value=open_url: QDesktopServices.openUrl(QUrl(value)))
                 row.addWidget(open_button)
 
                 add_button = QPushButton("+ В фарм")
@@ -4867,7 +4879,8 @@ class MainWindow(QMainWindow):
     def _render_drops(self):
         if not hasattr(self, "drops_grid"):
             return
-        raw_campaigns = self.drops_state.get("campaigns", [])
+        raw_campaigns = list(self.drops_state.get("campaigns", []) or [])
+        raw_campaigns.extend(list(self.drops_state.get("kick_campaigns", []) or []))
         watch_campaigns = eligible_watch_campaigns(raw_campaigns)
         campaigns = started_watch_campaigns(watch_campaigns)
 
@@ -4913,6 +4926,9 @@ class MainWindow(QMainWindow):
             self.drops_state.get("loading"),
             self.drops_state.get("error"),
             self.drops_state.get("updated_at"),
+            self.drops_state.get("kick_loading"),
+            self.drops_state.get("kick_error"),
+            self.drops_state.get("kick_updated_at"),
             session_running,
             focus_campaign_id,
             focus_login,
@@ -4923,15 +4939,28 @@ class MainWindow(QMainWindow):
         self._last_campaign_signature = signature
         self._clear_layout(self.drops_grid)
 
+        loading_sources = []
+        errors = []
         if self.drops_state.get("loading"):
-            self.drops_status.setText("Загрузка инвентаря Twitch Drops…")
-        elif self.drops_state.get("error"):
-            self.drops_status.setText("Ошибка загрузки: " + str(self.drops_state.get("error")))
+            loading_sources.append("Twitch")
+        if self.drops_state.get("kick_loading"):
+            loading_sources.append("Kick")
+        if loading_sources:
+            self.drops_status.setText("Загрузка Drops: " + " + ".join(loading_sources) + "…")
         else:
-            self.drops_status.setText(translate_text("Найдено кампаний с наградами за просмотр: {count}").format(count=len(campaigns)))
+            if self.drops_state.get("error"):
+                errors.append("Twitch: " + str(self.drops_state.get("error")))
+            if self.drops_state.get("kick_error"):
+                errors.append("Kick: " + str(self.drops_state.get("kick_error")))
+            if errors:
+                self.drops_status.setText(" · ".join(errors))
+            else:
+                twitch_count = len([item for item in campaigns if str(item.get("platform") or "twitch") != "kick"])
+                kick_count = len([item for item in campaigns if str(item.get("platform") or "").lower() == "kick"])
+                self.drops_status.setText("Twitch: " + str(twitch_count) + " · Kick: " + str(kick_count) + " · Всего: " + str(len(campaigns)))
 
         if not campaigns:
-            empty = QLabel("Начатых кампаний с незабранными наградами пока нет.")
+            empty = QLabel("Активных кампаний Twitch и Kick с наградами за просмотр пока нет.")
             empty.setObjectName("mutedText")
             empty.setWordWrap(True)
             self.drops_grid.addWidget(empty, 0, 0, 1, 3)
