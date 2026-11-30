@@ -334,7 +334,7 @@ check('QLabel#slotAvatar, QLabel#miniAvatar { background:transparent; border:0;'
 check("in configured" in qt and 'QFrame#followerCard[added="true"]' in qt, "Added followers must be sorted and highlighted.")
 check("self.followers_grid = QGridLayout(self.followers_wrap)" in qt and "self._clear_layout(self.followers_grid)" in qt and "self.image_cache.request(avatar, avatar_url, True)" in qt and "self.followers_scroll.verticalScrollBar().valueChanged.connect" not in qt, "Follower cards must use the original full-list scroll layout and must not rerender during scrolling.")
 check("followerAddedButton" in qt and "followerAddButton" in qt, "Added and not-added follower buttons must be visually distinct.")
-check("add.setEnabled(not added)" in qt and "self._add_followed_channel(target._follower_login)" in qt, "Follower add buttons must stay clickable during farming and use the farm guard.")
+check("add.setEnabled(not added)" in qt and "add.clicked.connect(lambda checked=False, value=login: self._add_followed_channel(value))" in qt, "Follower add buttons must stay clickable during farming and use the farm guard.")
 check("def _change_language(self, language):" in qt and "self.title_bar.languageChanged.connect(self._change_language)" in qt and "self.settings_language_combo" in qt, "Language selection must be available in the title bar and settings.")
 check("add.setEnabled(not session_running and not added)" not in qt, "Follower add buttons must not be disabled solely during farming.")
 check("def log_entry_matches_level" in qt and "INFO / Важные" in qt, "Log filters must parse severity markers and default to INFO / Important.")
