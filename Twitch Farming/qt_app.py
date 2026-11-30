@@ -1734,13 +1734,12 @@ class CampaignCard(QFrame):
         focus_button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         focus_button.setEnabled(callable(focus_callback))
         focus_button.clicked.connect(lambda checked=False, value=campaign_id: focus_callback(value) if callable(focus_callback) else None)
-        focus_row = QHBoxLayout()
-        focus_row.setContentsMargins(0, -4, 0, 0)
-        focus_row.addStretch()
-        focus_row.addWidget(focus_button)
-        layout.addLayout(focus_row)
-        if is_kick_campaign:
-            focus_row.hide()
+        if not is_kick_campaign:
+            focus_row = QHBoxLayout()
+            focus_row.setContentsMargins(0, -4, 0, 0)
+            focus_row.addStretch()
+            focus_row.addWidget(focus_button)
+            layout.addLayout(focus_row)
 
         if image_cache and game_image_url:
             image_cache.request(game_image, game_image_url, False, "game_art")
