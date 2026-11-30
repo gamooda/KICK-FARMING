@@ -399,7 +399,7 @@ for marker in (
     "class SwitchCheckBox",
     "setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)",
     "QScrollBar:vertical { background:transparent; width:6px;",
-    "self.followers_grid = QGridLayout()",
+    "self.followers_grid = QGridLayout(self.followers_grid_host)",
     "left_column.addWidget(options, 0, Qt.AlignmentFlag.AlignTop)",
     "Автор и дизайн: Dv4roka",
     "AI-ассистенты: ChatGPT & Google Gemini",
