@@ -47,7 +47,6 @@ UI_SOUND_FILES = {
     "nav": "kenney_mouserelease1.wav",
     "card": "kenney_click2.wav",
     "action": "kenney_click3.wav",
-    "hover": "kenney_rollover2.wav",
     "toggle_on": "kenney_switch1.wav",
     "toggle_off": "kenney_switch2.wav",
     "select": "kenney_rollover1.wav",
@@ -61,7 +60,6 @@ UI_SOUND_DURATIONS = {
     "nav": 86,
     "card": 57,
     "action": 89,
-    "hover": 62,
     "toggle_on": 324,
     "toggle_off": 318,
     "select": 237,
@@ -284,18 +282,6 @@ class UISoundPlayer:
 def _play_ui_sound(name):
     if _UI_SOUND_PLAYER is not None:
         _UI_SOUND_PLAYER.play(name)
-
-
-_UI_HOVER_SOUND_AT = 0.0
-
-
-def _play_hover_ui_sound():
-    global _UI_HOVER_SOUND_AT
-    now = time.monotonic()
-    if now - _UI_HOVER_SOUND_AT < 0.18:
-        return
-    _UI_HOVER_SOUND_AT = now
-    _play_ui_sound("hover")
 
 
 class QLabel(QtLabel):
@@ -758,7 +744,6 @@ class QPushButton(QtPushButton):
 
     def enterEvent(self, event):
         self._svg_icon_hovered = True
-        _play_hover_ui_sound()
         super().enterEvent(event)
         self._refreshSvgIcon()
 
@@ -1495,7 +1480,6 @@ class ChannelCard(QFrame):
 
     def enterEvent(self, event):
         self._animate_actions(True)
-        _play_hover_ui_sound()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
