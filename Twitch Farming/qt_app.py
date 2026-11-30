@@ -5015,6 +5015,7 @@ class MainWindow(QMainWindow):
         for index, item in enumerate(items):
             login = str(item.get("login") or "").strip().lower()
             added = login in configured
+            platform = "kick" if str(item.get("platform") or "").lower() == "kick" or login.startswith("kick:") else "twitch"
             is_live = bool(item.get("is_live"))
             frame = QFrame()
             frame.setObjectName("followerCard")
@@ -5061,7 +5062,6 @@ class MainWindow(QMainWindow):
                     followed_date = datetime.fromisoformat(followed_at.replace("Z", "+00:00")).strftime("%d.%m.%Y")
                 except (TypeError, ValueError):
                     followed_date = followed_at[:10]
-            platform = "kick" if str(item.get("platform") or "").lower() == "kick" or login.startswith("kick:") else "twitch"
             display_login = login.split(":", 1)[-1] if platform == "kick" else login
             meta_text = ("KICK" if platform == "kick" else "TWITCH") + " · @" + display_login
             if platform == "twitch" and followed_date:
