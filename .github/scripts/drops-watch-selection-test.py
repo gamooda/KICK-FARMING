@@ -800,7 +800,7 @@ assert "Authorization" not in public_catalog_headers and "Cookie" not in public_
 assert public_catalog_request.call_args.kwargs["timeout"] == (3, 8)
 assert public_catalog_first[0]["status"] == "ACTIVE", "A started campaign marked UPCOMING by a stale catalog status must be normalized using its date range."
 
-twitch_module._PUBLIC_REWARD_CATALOG_CACHE_AT = 0.0
+twitch_module._PUBLIC_REWARD_CATALOG_CACHE_AT = __import__("time").monotonic() - twitch_module._PUBLIC_REWARD_CATALOG_TTL - 1
 twitch_module._PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
 rate_limited_response = SimpleNamespace(status_code=429, headers={"Retry-After": "120"})
 with patch("TwitchChannelPointsMiner.classes.Twitch.requests.get", return_value=rate_limited_response) as rate_limited_request:
@@ -866,6 +866,7 @@ with (
         lambda self, candidates: available_details_requested.extend(candidates) or [],
     ),
     patch.object(Twitch, "_warn_drops_response", lambda self, *args: None),
+    patch("TwitchChannelPointsMiner.classes.Twitch._get_public_twitch_reward_campaigns", return_value=[]),
 ):
     available_snapshot = available_snapshot_client.get_drop_inventory_snapshot({
         "live_one": [available_campaign],
@@ -970,6 +971,7 @@ with (
     patch.object(Twitch, "post_gql_request", lambda self, request: claimed_dashboard),
     patch.object(Twitch, "_Twitch__get_campaigns_details", lambda self, candidates: []),
     patch.object(Twitch, "_warn_drops_response", lambda self, *args: None),
+    patch("TwitchChannelPointsMiner.classes.Twitch._get_public_twitch_reward_campaigns", return_value=[]),
 ):
     claimed_snapshot = claimed_merge_client.get_drop_inventory_snapshot({
         "stale_channel": [stale_channel_campaign],
