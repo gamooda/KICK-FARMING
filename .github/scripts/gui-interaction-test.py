@@ -284,9 +284,11 @@ def main():
         ("layout-kick-3", "KICK · Test Four", 1),
     ]
     for campaign_id, game_name, reward_count in extra_campaigns:
-        window.drops_state["kick_campaigns"].append({
-            "id": "kick:" + campaign_id,
-            "platform": "kick",
+        target_platform = "twitch" if game_name.startswith("Twitch") else "kick"
+        target_campaigns = window.drops_state["campaigns"] if target_platform == "twitch" else window.drops_state["kick_campaigns"]
+        target_campaigns.append({
+            "id": ("kick:" if target_platform == "kick" else "") + campaign_id,
+            "platform": target_platform,
             "status": "ACTIVE",
             "started": True,
             "in_inventory": True,
