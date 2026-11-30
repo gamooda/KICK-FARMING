@@ -163,11 +163,13 @@ class KickClient:
         self.username = str(user.get("username") or user.get("name") or user.get("slug") or "")
         if not self.username:
             self.username = "Kick User"
+        account_user = user.get("user") if isinstance(user.get("user"), dict) else user
         self.avatar_url = str(
-            user.get("profile_pic")
-            or user.get("profile_picture")
-            or user.get("avatar")
-            or user.get("avatar_url")
+            account_user.get("profilepic")
+            or account_user.get("profile_pic")
+            or account_user.get("profile_picture")
+            or account_user.get("avatar")
+            or account_user.get("avatar_url")
             or ""
         )
         return dict(user)
@@ -370,10 +372,13 @@ class KickClient:
         except (TypeError, ValueError):
             viewers = 0
         avatar = str(
-            user.get("profile_pic")
+            user.get("profilepic")
+            or user.get("profile_pic")
             or user.get("profile_picture")
             or user.get("avatar")
+            or channel.get("profilepic")
             or channel.get("profile_pic")
+            or data.get("profilepic")
             or data.get("profile_pic")
             or ""
         )
