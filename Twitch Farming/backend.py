@@ -3126,8 +3126,30 @@ class TwitchFarmingApi:
         with self.lock:
             if self.session_running or (self.engine_worker is not None and self.engine_worker.is_alive()):
                 return {"ok": False, "message": "Остановите фарм, чтобы изменить список каналов."}
-            follow = next((dict(item) for item in self.followed_channels if item.get("login") == login), None)
+            follow = next(
+                (
+                    dict(item) for item in (list(self.followed_channels) + list(self.kick_followed_channels))
+                    if item.get("login") == login
+                ),
+                None,
+            )
             catalog_profile = dict(self.drops_catalog_streamers.get(login) or {})
+            if login.startswith("kick:"):
+                if not self.kick_authenticated or self.kick_client is None:
+                    return {"ok": False, "message": "Подключи аккаунт Kick в настройках."}
+                for campaign in self.kick_drops_campaigns:
+                    if campaign_id and str(campaign.get("id") or "") != str(campaign_id):
+                        continue
+                    streamer = next(
+                        (
+                            dict(item) for item in (campaign.get("streamers") or [])
+                            if isinstance(item, dict) and str(item.get("login") or "").lower() == login
+                        ),
+                        None,
+                    )
+                    if streamer:
+                        catalog_profile = streamer
+                        break
             profile_source = dict(follow or catalog_profile)
             if not profile_source:
                 return {"ok": False, "message": "Стример больше не найден в актуальном каталоге Drops. Обнови инвентарь."}
@@ -3141,7 +3163,8 @@ class TwitchFarmingApi:
                 }
                 self.channel_profiles[login] = {
                     "loaded": True,
-                    "display_name": str(profile_source.get("display_name") or login),
+                    "platform": "kick" if login.startswith("kick:") else "twitch",
+                    "display_name": str(profile_source.get("display_name") or login.split(":", 1)[-1]),
                     "avatar_url": str(profile_source.get("avatar_url") or ""),
                     "is_live": bool(profile_source.get("is_live")),
                     "viewer_count": max(0, int(profile_source.get("viewer_count") or 0)),
