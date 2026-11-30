@@ -1163,11 +1163,6 @@ class DropsInventoryWorker(threading.Thread):
             campaign_lookup_rows = [
                 item for item in candidate_rows.values()
                 if not item.get("drops_enabled")
-                and not any(
-                    bool(campaign.get("is_reward_campaign"))
-                    and str(item.get("game_id") or "") == str(campaign.get("game_id") or "")
-                    for campaign in catalog_targets
-                )
             ]
             catalog_ids_by_login = (
                 self.client.get_drop_campaign_ids_for_channels(campaign_lookup_rows)
