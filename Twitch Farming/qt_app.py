@@ -10,6 +10,7 @@ import re
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit, urlunsplit
 import weakref
 from datetime import datetime
 
@@ -667,10 +668,27 @@ class ImageSignals(QObject):
     finished = Signal(str, bytes, str)
 
 
+def _normalize_kick_reward_image_url(value):
+    value = str(value or "").strip()
+    if value.startswith("//"):
+        value = "https:" + value
+    try:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme.lower() == "https"
+            and (parsed.hostname or "").lower() == "files.kick.com"
+            and parsed.path.lower().startswith("/drops/reward-image/")
+        ):
+            return urlunsplit(("https", "ext.cdn.kick.com", parsed.path, parsed.query, parsed.fragment))
+    except (TypeError, ValueError):
+        return value
+    return value
+
+
 class ImageTask(QRunnable):
     def __init__(self, url, cache_path, image_fetcher=None):
         super().__init__()
-        self.url = url
+        self.url = _normalize_kick_reward_image_url(url)
         self.cache_path = cache_path
         self.image_fetcher = image_fetcher
         self.signals = ImageSignals()
@@ -726,7 +744,7 @@ class ImageCache(QObject):
         self.waiting = {}
 
     def request(self, label, url, circular=False, cache_group="currency"):
-        value = str(url or "")
+        value = _normalize_kick_reward_image_url(url)
         if not value.startswith("https://"):
             return
         try:
