@@ -1,4 +1,5 @@
 import base64
+import importlib
 import json
 import requests
 import sys
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "Twitch Farming" / "engine"))
 
 from TwitchChannelPointsMiner.classes.Twitch import Twitch
+
+twitch_module = importlib.import_module("TwitchChannelPointsMiner.classes.Twitch")
 from TwitchChannelPointsMiner.classes.entities.Stream import Stream
 from TwitchChannelPointsMiner.classes.Settings import Settings
 from TwitchChannelPointsMiner.TwitchChannelPointsMiner import TwitchChannelPointsMiner
@@ -653,7 +656,6 @@ snapshot_dashboard = {
                 {"node": {"campaign": snapshot_campaign_no_time_drops}},
                 {"node": {"campaign": snapshot_campaign_no_image}},
                 {"node": {"campaign": snapshot_campaign_marvel}},
-                {"node": {"campaign": snapshot_campaign_gta_vi}},
                 {"node": {"campaign": {
                     "id": "global-twitch-rewards",
                     "status": "ACTIVE",
@@ -701,6 +703,7 @@ with (
     patch.object(Twitch, "post_gql_request", lambda self, request: snapshot_dashboard),
     patch.object(Twitch, "_Twitch__get_campaigns_details", return_campaign_details),
     patch.object(Twitch, "_warn_drops_response", lambda self, *args: None),
+    patch("TwitchChannelPointsMiner.classes.Twitch._get_public_twitch_reward_campaigns", return_value=[snapshot_campaign_gta_vi]),
 ):
     snapshot = snapshot_client.get_drop_inventory_snapshot()
 assert {campaign["id"] for campaign in snapshot} == {"campaign-one", "campaign-two", "campaign-no-image", "marvel-rivals", "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0", "campaign-upcoming", "campaign-empty-status", "campaign-in-progress", "pokemon-evolutions", "global-twitch-rewards"}
@@ -754,6 +757,42 @@ assert "paid-subs-goal" not in snapshot_drops
 assert "only-subs-goal" not in snapshot_drops
 assert "gtavi-sub-reward" not in snapshot_drops
 assert "golden-iguana" not in snapshot_drops
+
+fresh_account_client = Twitch.__new__(Twitch)
+with (
+    patch.object(Twitch, "_Twitch__get_inventory", lambda self: {"dropCampaignsInProgress": None, "gameEventDrops": []}),
+    patch.object(Twitch, "post_gql_request", lambda self, request: {"data": {"currentUser": {"dropCampaigns": None}}}),
+    patch.object(Twitch, "_Twitch__get_campaigns_details", lambda self, rows: []),
+    patch.object(Twitch, "_warn_drops_response", lambda self, *args: None),
+    patch("TwitchChannelPointsMiner.classes.Twitch._get_public_twitch_reward_campaigns", return_value=[snapshot_campaign_gta_vi]),
+):
+    fresh_account_snapshot = fresh_account_client.get_drop_inventory_snapshot()
+assert len(fresh_account_snapshot) == 1, "A new Twitch account with no progress and no GraphQL reward campaign must still receive the public GTAVI campaign fallback."
+assert fresh_account_snapshot[0]["id"] == "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"
+assert fresh_account_snapshot[0]["game"] == "Grand Theft Auto VI"
+assert fresh_account_snapshot[0]["started"] is False
+assert [drop["id"] for drop in fresh_account_snapshot[0]["drops"]] == ["gtavi-dvd-chest"]
+
+catalog_response = SimpleNamespace(
+    status_code=200,
+    headers={"ETag": "public-reward-etag"},
+    json=lambda: {"campaigns": [snapshot_campaign_gta_vi]},
+    raise_for_status=lambda: None,
+)
+twitch_module._PUBLIC_REWARD_CATALOG_CACHE = []
+twitch_module._PUBLIC_REWARD_CATALOG_CACHE_VALID = False
+twitch_module._PUBLIC_REWARD_CATALOG_CACHE_AT = 0.0
+twitch_module._PUBLIC_REWARD_CATALOG_RETRY_AT = 0.0
+twitch_module._PUBLIC_REWARD_CATALOG_ETAG = ""
+with patch("TwitchChannelPointsMiner.classes.Twitch.requests.get", return_value=catalog_response) as public_catalog_request:
+    public_catalog_first = twitch_module._get_public_twitch_reward_campaigns()
+    public_catalog_second = twitch_module._get_public_twitch_reward_campaigns()
+assert len(public_catalog_first) == 1 and len(public_catalog_second) == 1
+assert public_catalog_request.call_count == 1, "The public reward catalog must be cached to respect its anonymous request limit."
+public_catalog_headers = public_catalog_request.call_args.kwargs["headers"]
+assert "Authorization" not in public_catalog_headers and "Cookie" not in public_catalog_headers, "The public campaign catalog must never receive Twitch account credentials."
+assert public_catalog_request.call_args.kwargs["timeout"] == (3, 8)
+assert public_catalog_first[0]["status"] == "ACTIVE", "A started campaign marked UPCOMING by a stale catalog status must be normalized using its date range."
 
 assert GQLOperations.Inventory["variables"]["fetchRewardCampaigns"] is True
 assert GQLOperations.ViewerDropsDashboard["variables"]["fetchRewardCampaigns"] is True
