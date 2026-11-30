@@ -315,8 +315,12 @@ def main():
     window._render_drops()
     campaign_cards = window.drops_cards_area.findChildren(qt_app.CampaignCard)
     kick_cards = [card for card in campaign_cards if card.property("platform") == "kick"]
-    check(len(kick_cards) == 4, "Kick Drops campaign cards did not all render.")
-    check(len(campaign_cards) == 6, "All synthetic Drops cards did not render.")
+    rendered_platforms = [
+        (str(card.property("platform") or ""), str(card.findChild(qt_app.QtLabel, "campaignGame").text() if card.findChild(qt_app.QtLabel, "campaignGame") else ""))
+        for card in campaign_cards
+    ]
+    check(len(kick_cards) == 4, "Expected 4 Kick Drops cards, got " + str(len(kick_cards)) + "; rendered=" + repr(rendered_platforms))
+    check(len(campaign_cards) == 6, "Expected 6 Drops cards, got " + str(len(campaign_cards)) + "; rendered=" + repr(rendered_platforms))
     check(len(window.drops_card_columns) == 3 and len(window.drops_card_column_widgets) == 3, "Drops cards must use three independent masonry columns.")
     placed_cards = [
         item.widget()
