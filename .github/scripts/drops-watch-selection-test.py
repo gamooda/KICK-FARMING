@@ -699,10 +699,11 @@ assert "only-subs-goal" not in snapshot_drops
 
 assert GQLOperations.Inventory["variables"]["fetchRewardCampaigns"] is False
 assert GQLOperations.ViewerDropsDashboard["variables"]["fetchRewardCampaigns"] is False
-assert GQLOperations.Inventory["extensions"]["persistedQuery"]["sha256Hash"] == "8337eb8541b314040b0edde0c09c5c7a2783ba1960aa9edfbf3bac16d0fec404"
-assert GQLOperations.ViewerDropsDashboard["extensions"]["persistedQuery"]["sha256Hash"] == "c16bb890cc8ce7647a96ee69cd313d423a378a3dedadf630a1017cde18975feb"
+assert GQLOperations.Inventory["extensions"]["persistedQuery"]["sha256Hash"] == "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b"
+assert GQLOperations.ViewerDropsDashboard["extensions"]["persistedQuery"]["sha256Hash"] == "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619"
 assert GQLOperations.DropCampaignDetails["extensions"]["persistedQuery"]["sha256Hash"] == "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1"
-assert GQLOperations.DropsHighlightService_AvailableDrops["extensions"]["persistedQuery"]["sha256Hash"] == "782dad0f032942260171d2d80a654f88bdd0c5a9dddc392e9bc92218a0f42d20"
+assert GQLOperations.DropsHighlightService_AvailableDrops["extensions"]["persistedQuery"]["sha256Hash"] == "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f"
+assert GQLOperations.GameDirectory["extensions"]["persistedQuery"]["sha256Hash"] == "cb5dc816e139dcb8a118f14b4b677d59abc224a4b016c4bc2bb00a47fe0ddec4"
 available_campaign = {
     "id": "available-channel-campaign",
     "name": "Available Channel Campaign",
