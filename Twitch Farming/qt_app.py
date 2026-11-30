@@ -680,7 +680,7 @@ class ImageTask(QRunnable):
             if self.cache_path.is_file():
                 data = self.cache_path.read_bytes()
             else:
-                if self.url.startswith("https://files.kick.com/"):
+                if self.url.startswith(("https://files.kick.com/", "https://ext.cdn.kick.com/")):
                     data = self.image_fetcher(self.url) if callable(self.image_fetcher) else None
                     if data is None:
                         from curl_cffi import requests as curl_requests
@@ -1691,6 +1691,8 @@ class ElidedLabel(QLabel):
 
 
 class CampaignCard(QFrame):
+    resized = Signal()
+
     def __init__(self, campaign, image_cache, add_callback, parent=None, add_enabled=True, focus_callback=None, focused_campaign_id=""):
         super().__init__(parent)
         self.setObjectName("campaignCard")
@@ -1947,6 +1949,11 @@ class CampaignCard(QFrame):
         toggle.clicked.connect(lambda checked=False, panel=streamers_panel: panel.setVisible(checked))
         layout.addWidget(streamers_panel)
 
+
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.resized.emit()
 
 
 
@@ -3384,11 +3391,14 @@ class MainWindow(QMainWindow):
         self.drops_grid.setHorizontalSpacing(12)
         self.drops_grid.setVerticalSpacing(12)
         self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignTop)
-        for column in range(3):
-            self.drops_grid.setColumnStretch(column, 1)
+        self.drops_grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.drops_card_columns = []
         self.drops_card_column_widgets = []
+        self.drops_card_widgets = []
         self._drops_card_width = 0
+        self._drops_layout_capacity = 0
+        self._drops_reflow_pending = False
+        self._drops_reflow_running = False
         self.drops_list = self.drops_grid
         layout.addWidget(self.drops_cards_area)
         layout.addStretch()
@@ -5014,11 +5024,17 @@ class MainWindow(QMainWindow):
         width = max(
             self.drops_scroll.viewport().width(),
             self.drops_cards_area.width() if hasattr(self, "drops_cards_area") else 0,
+            self.width() - 280,
         )
         if width <= 0:
             return
-        card_width = max(220, min(440, int((width - 24) // 3)))
-        if card_width != int(getattr(self, "_drops_card_width", 0) or 0):
+        raw_campaigns = list(self.drops_state.get("campaigns", []) or [])
+        raw_campaigns.extend(list(self.drops_state.get("kick_campaigns", []) or []))
+        campaigns = started_watch_campaigns(eligible_watch_campaigns(raw_campaigns))
+        fit_columns = max(1, min(3, (width + 12) // 232))
+        column_count = min(fit_columns, max(1, len(campaigns)))
+        card_width = max(220, min(440, int((width - 12 * (column_count - 1)) // column_count)))
+        if card_width != int(getattr(self, "_drops_card_width", 0) or 0) or column_count != int(getattr(self, "_drops_layout_capacity", 0) or 0):
             self._last_campaign_signature = None
             QTimer.singleShot(0, self._render_drops)
 
@@ -5086,6 +5102,8 @@ class MainWindow(QMainWindow):
         self._clear_layout(self.drops_grid)
         self.drops_card_columns = []
         self.drops_card_column_widgets = []
+        self.drops_card_widgets = []
+        self._drops_layout_capacity = 0
 
         loading_sources = []
         errors = []
@@ -5118,21 +5136,29 @@ class MainWindow(QMainWindow):
                 self.drops_cards_area.width(),
                 self.width() - 280,
             )
-            card_width = max(220, min(440, int((max(1, width) - 24) // 3)))
+            fit_columns = max(1, min(3, (max(1, width) + 12) // 232))
+            column_count = min(fit_columns, len(campaigns))
+            card_width = max(220, min(440, int((max(1, width) - 12 * (column_count - 1)) // column_count)))
             self._drops_card_width = card_width
-            column_heights = [0, 0, 0]
-            for column in range(3):
+            self._drops_layout_capacity = column_count
+            for column in range(column_count):
                 column_widget = QWidget()
                 column_widget.setObjectName("dropsCardColumn")
-                column_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+                column_widget.setFixedWidth(card_width)
+                column_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Minimum)
                 column_layout = QVBoxLayout(column_widget)
                 column_layout.setContentsMargins(0, 0, 0, 0)
                 column_layout.setSpacing(12)
                 column_layout.addStretch(1)
-                self.drops_grid.addWidget(column_widget, 0, column, Qt.AlignmentFlag.AlignTop)
+                self.drops_grid.addWidget(
+                    column_widget,
+                    0,
+                    column,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                )
                 self.drops_card_columns.append(column_layout)
                 self.drops_card_column_widgets.append(column_widget)
-            for index, campaign in enumerate(campaigns):
+            for campaign in campaigns:
                 card = CampaignCard(
                     campaign,
                     self.image_cache,
@@ -5142,17 +5168,39 @@ class MainWindow(QMainWindow):
                     focused_campaign_id=focus_campaign_id,
                 )
                 card.setFixedWidth(card_width)
-                card_height = max(1, card.sizeHint().height())
-                target_column = min(range(3), key=lambda value: column_heights[value])
+                card.resized.connect(self._schedule_drops_reflow)
+                self.drops_card_widgets.append(card)
+            self._reflow_drops_columns()
+
+    def _schedule_drops_reflow(self):
+        if self._drops_reflow_running or self._drops_reflow_pending or not self.drops_card_columns:
+            return
+        self._drops_reflow_pending = True
+        QTimer.singleShot(0, self._reflow_drops_columns)
+
+    def _reflow_drops_columns(self):
+        self._drops_reflow_pending = False
+        if self._drops_reflow_running or not self.drops_card_columns or not self.drops_card_widgets:
+            return
+        self._drops_reflow_running = True
+        try:
+            for column_layout in self.drops_card_columns:
+                while column_layout.count():
+                    column_layout.takeAt(0)
+                column_layout.addStretch(1)
+            column_heights = [0 for _ in self.drops_card_columns]
+            for card in self.drops_card_widgets:
+                target_column = min(range(len(column_heights)), key=lambda value: column_heights[value])
                 column_layout = self.drops_card_columns[target_column]
                 column_layout.insertWidget(
                     column_layout.count() - 1,
                     card,
                     0,
-                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
                 )
-                column_heights[target_column] += card_height + 12
-
+                column_heights[target_column] += max(1, card.sizeHint().height()) + 12
+        finally:
+            self._drops_reflow_running = False
 
     def _toggle_drops_campaign_focus(self, campaign_id):
         self._call("set_drops_campaign_focus", str(campaign_id or ""), message="Целевой фарм кампании запущен.")
