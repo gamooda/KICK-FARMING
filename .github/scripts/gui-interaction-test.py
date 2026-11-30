@@ -309,7 +309,16 @@ def main():
                 }
                 for index in range(reward_count)
             ],
-            "streamers": []
+            "streamers": (
+                [{
+                    "login": "kick:layout_test_streamer",
+                    "display_name": "Layout test streamer",
+                    "viewer_count": 4200,
+                    "avatar_url": "",
+                    "is_live": True
+                }]
+                if campaign_id == "layout-kick-1" else []
+            )
         })
     window._last_campaign_signature = None
     window._render_drops()
@@ -329,6 +338,20 @@ def main():
     check(len(kick_cards) == 4, "Expected 4 Kick Drops cards, got " + str(len(kick_cards)) + "; rendered=" + repr(rendered_platforms))
     check(len(campaign_cards) == 6, "Expected 6 Drops cards, got " + str(len(campaign_cards)) + "; rendered=" + repr(rendered_platforms))
     check(all(card.sizePolicy().verticalPolicy() == qt_app.QSizePolicy.Policy.Maximum for card in campaign_cards), "Drops campaign cards must keep their own natural height.")
+    target_card = next(card for card in campaign_cards if card.findChild(qt_app.QtPushButton, "campaignStreamerToggle") and card.property("platform") == "kick" and card.findChild(qt_app.QtLabel, "campaignGame").text().endswith("GTA VI"))
+    previous_height = target_card.sizeHint().height()
+    click(target_card.findChild(qt_app.QtPushButton, "campaignStreamerToggle"))
+    process(app, 12)
+    check(target_card.sizeHint().height() > previous_height, "Opening a campaign streamer list must increase that card's own height.")
+    reflowed_cards = [
+        item.widget()
+        for column in window.drops_card_columns
+        for index in range(column.count())
+        for item in [column.itemAt(index)]
+        if isinstance(item.widget(), qt_app.CampaignCard)
+    ]
+    check(len(reflowed_cards) == 6 and len({id(card) for card in reflowed_cards}) == 6, "Masonry reflow must keep every Drops card exactly once after expanding a card.")
+    check(all(column.maximumWidth() == window._drops_card_width for column in window.drops_card_column_widgets), "Masonry columns must preserve fixed card widths.")
     screenshot(window, "04-drops.png")
 
     click(window.nav_buttons[3])
