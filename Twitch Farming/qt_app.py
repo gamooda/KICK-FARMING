@@ -1,3 +1,4 @@
+import array
 import ctypes
 import hashlib
 import html
@@ -10,6 +11,7 @@ import re
 import sys
 import time
 import urllib.request
+import wave
 from urllib.parse import urlsplit, urlunsplit
 import weakref
 from datetime import datetime
@@ -53,6 +55,7 @@ UI_SOUND_FILES = {
     "success": "kenney_click3.wav",
     "error": "kenney_click2.wav",
 }
+UI_SOUND_DEFAULT_VOLUME = 15
 UI_SOUND_DURATIONS = {
     "tap": 103,
     "nav": 86,
@@ -83,48 +86,199 @@ _INSTANCE_MUTEX_HANDLE = None
 _UI_SOUND_PLAYER = None
 
 
+class WaveFormatEx(ctypes.Structure):
+    _fields_ = [
+        ("wFormatTag", ctypes.c_ushort),
+        ("nChannels", ctypes.c_ushort),
+        ("nSamplesPerSec", ctypes.c_uint),
+        ("nAvgBytesPerSec", ctypes.c_uint),
+        ("nBlockAlign", ctypes.c_ushort),
+        ("wBitsPerSample", ctypes.c_ushort),
+        ("cbSize", ctypes.c_ushort),
+    ]
+
+
+class WaveHeader(ctypes.Structure):
+    _fields_ = [
+        ("lpData", ctypes.c_void_p),
+        ("dwBufferLength", ctypes.c_uint),
+        ("dwBytesRecorded", ctypes.c_uint),
+        ("dwUser", ctypes.c_size_t),
+        ("dwFlags", ctypes.c_uint),
+        ("dwLoops", ctypes.c_uint),
+        ("lpNext", ctypes.c_void_p),
+        ("reserved", ctypes.c_size_t),
+    ]
+
+
 class UISoundPlayer:
-    def __init__(self, enabled=True):
+    def __init__(self, enabled=True, volume=UI_SOUND_DEFAULT_VOLUME):
         self.enabled = bool(enabled)
+        self.volume = max(0, min(100, int(volume)))
         self.directory = RESOURCE_ROOT / "assets" / "sounds"
-        self.queue = []
-        self.current_name = ""
+        self._voices = {}
+        self._next_voice_id = 0
+        self._pcm_cache = {}
+        self._winmm = None
         self.timer = QTimer()
-        self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self._play_next)
+        self.timer.setInterval(25)
+        self.timer.timeout.connect(self._cleanup_finished)
+        self._initialize_wave_output()
+
+    def _initialize_wave_output(self):
+        if sys.platform != "win32":
+            return
+        try:
+            winmm = ctypes.WinDLL("winmm", use_last_error=True)
+            winmm.waveOutOpen.argtypes = [
+                ctypes.POINTER(ctypes.c_void_p),
+                ctypes.c_uint,
+                ctypes.POINTER(WaveFormatEx),
+                ctypes.c_size_t,
+                ctypes.c_size_t,
+                ctypes.c_uint,
+            ]
+            winmm.waveOutOpen.restype = ctypes.c_uint
+            winmm.waveOutPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
+            winmm.waveOutPrepareHeader.restype = ctypes.c_uint
+            winmm.waveOutWrite.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
+            winmm.waveOutWrite.restype = ctypes.c_uint
+            winmm.waveOutUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
+            winmm.waveOutUnprepareHeader.restype = ctypes.c_uint
+            winmm.waveOutReset.argtypes = [ctypes.c_void_p]
+            winmm.waveOutReset.restype = ctypes.c_uint
+            winmm.waveOutClose.argtypes = [ctypes.c_void_p]
+            winmm.waveOutClose.restype = ctypes.c_uint
+            self._winmm = winmm
+        except (AttributeError, OSError, TypeError):
+            self._winmm = None
+
+    def set_volume(self, value):
+        self.volume = max(0, min(100, int(value)))
+        self._pcm_cache.clear()
+
+    def _load_pcm(self, sound):
+        key = (sound, self.volume)
+        cached = self._pcm_cache.get(key)
+        if cached is not None:
+            return cached
+        path = self.directory / UI_SOUND_FILES[sound]
+        if not path.is_file() or self.volume <= 0:
+            return None
+        try:
+            with wave.open(str(path), "rb") as source:
+                channels = source.getnchannels()
+                sample_rate = source.getframerate()
+                sample_width = source.getsampwidth()
+                frame_count = source.getnframes()
+                if (
+                    source.getcomptype() != "NONE"
+                    or sample_width != 2
+                    or channels not in (1, 2)
+                    or sample_rate <= 0
+                    or frame_count <= 0
+                ):
+                    return None
+                samples = array.array("h")
+                samples.frombytes(source.readframes(frame_count))
+            if samples.itemsize != 2 or len(samples) != frame_count * channels:
+                return None
+            if sys.byteorder != "little":
+                samples.byteswap()
+            gain = self.volume / 100.0
+            fade_frames = min(max(1, int(sample_rate * 0.004)), max(1, frame_count // 2))
+            for frame in range(frame_count):
+                envelope = min(1.0, (frame + 1) / fade_frames, (frame_count - frame) / fade_frames)
+                multiplier = gain * envelope
+                offset = frame * channels
+                for channel in range(channels):
+                    index = offset + channel
+                    value = int(round(samples[index] * multiplier))
+                    samples[index] = max(-32768, min(32767, value))
+            if sys.byteorder != "little":
+                samples.byteswap()
+            pcm = samples.tobytes()
+            result = (channels, sample_rate, pcm)
+            self._pcm_cache[key] = result
+            return result
+        except (OSError, EOFError, wave.Error, OverflowError, ValueError):
+            return None
 
     def play(self, name):
         sound = str(name or "")
-        if not self.enabled or winsound is None or sound not in UI_SOUND_FILES:
-            return
-        if self.timer.isActive() and sound == self.current_name and sound in ("tap", "nav", "card"):
-            return
-        if len(self.queue) >= 6:
-            self.queue.pop(0)
-        self.queue.append(sound)
+        if not self.enabled or self.volume <= 0 or self._winmm is None or sound not in UI_SOUND_FILES:
+            return False
+        if len(self._voices) >= 24:
+            self._cleanup_finished()
+        if len(self._voices) >= 24:
+            return False
+        audio = self._load_pcm(sound)
+        if audio is None:
+            return False
+        channels, sample_rate, pcm = audio
+        wave_format = WaveFormatEx(1, channels, sample_rate, sample_rate * channels * 2, channels * 2, 16, 0)
+        handle = ctypes.c_void_p()
+        result = self._winmm.waveOutOpen(
+            ctypes.byref(handle),
+            0xFFFFFFFF,
+            ctypes.byref(wave_format),
+            0,
+            0,
+            0,
+        )
+        if result != 0 or not handle.value:
+            return False
+        buffer = ctypes.create_string_buffer(pcm)
+        header = WaveHeader()
+        header.lpData = ctypes.cast(buffer, ctypes.c_void_p)
+        header.dwBufferLength = len(pcm)
+        header.dwBytesRecorded = 0
+        header.dwUser = 0
+        header.dwFlags = 0
+        header.dwLoops = 0
+        header.lpNext = None
+        header.reserved = 0
+        header_size = ctypes.sizeof(WaveHeader)
+        prepared = self._winmm.waveOutPrepareHeader(handle, ctypes.byref(header), header_size) == 0
+        if not prepared:
+            self._winmm.waveOutClose(handle)
+            return False
+        if self._winmm.waveOutWrite(handle, ctypes.byref(header), header_size) != 0:
+            self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size)
+            self._winmm.waveOutClose(handle)
+            return False
+        self._next_voice_id += 1
+        self._voices[self._next_voice_id] = (handle, buffer, header)
         if not self.timer.isActive():
-            self._play_next()
+            self.timer.start()
+        return True
 
-    def _play_next(self):
-        if not self.enabled or winsound is None:
-            self.queue.clear()
-            self.current_name = ""
+    def _cleanup_finished(self):
+        if self._winmm is None:
+            self._voices.clear()
+            self.timer.stop()
             return
-        while self.queue:
-            sound = self.queue.pop(0)
-            path = self.directory / UI_SOUND_FILES[sound]
-            if not path.is_file():
+        header_size = ctypes.sizeof(WaveHeader)
+        for voice_id, (handle, buffer, header) in tuple(self._voices.items()):
+            if not header.dwFlags & 1:
                 continue
-            try:
-                flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
-                flags |= getattr(winsound, "SND_NOSTOP", 0)
-                winsound.PlaySound(str(path), flags)
-                self.current_name = sound
-                self.timer.start(UI_SOUND_DURATIONS.get(sound, 200) + 20)
-                return
-            except (RuntimeError, OSError):
-                continue
-        self.current_name = ""
+            if self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size) == 0:
+                self._winmm.waveOutClose(handle)
+                self._voices.pop(voice_id, None)
+        if not self._voices:
+            self.timer.stop()
+
+    def shutdown(self):
+        self.timer.stop()
+        if self._winmm is None:
+            self._voices.clear()
+            return
+        header_size = ctypes.sizeof(WaveHeader)
+        for handle, buffer, header in tuple(self._voices.values()):
+            self._winmm.waveOutReset(handle)
+            self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size)
+            self._winmm.waveOutClose(handle)
+        self._voices.clear()
 
 
 def _play_ui_sound(name):
@@ -1903,6 +2057,7 @@ class CampaignCard(QFrame):
         streamers_layout = QVBoxLayout(streamers_panel)
         streamers_layout.setContentsMargins(0, 2, 0, 0)
         streamers_layout.setSpacing(6)
+        streamers_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
         if streamers:
             for streamer in streamers:
                 row = QHBoxLayout()
@@ -1964,10 +2119,28 @@ class CampaignCard(QFrame):
             empty.setWordWrap(True)
             streamers_layout.addWidget(empty)
         streamers_panel.hide()
-        toggle.clicked.connect(lambda checked=False, panel=streamers_panel: panel.setVisible(checked))
+        toggle.clicked.connect(lambda checked=False, panel=streamers_panel: self._set_streamers_visible(panel, checked))
         layout.addWidget(streamers_panel)
 
 
+
+    def _set_streamers_visible(self, panel, visible):
+        panel.setVisible(bool(visible))
+        self._refresh_content_height()
+        QTimer.singleShot(0, self._refresh_content_height)
+        QTimer.singleShot(55, self._refresh_content_height)
+
+    def _refresh_content_height(self):
+        panel = self.findChild(QFrame, "campaignStreamers")
+        if panel is not None and panel.layout() is not None:
+            panel.layout().invalidate()
+            panel.layout().activate()
+        layout = self.layout()
+        if layout is not None:
+            layout.invalidate()
+            layout.activate()
+        self.updateGeometry()
+        self.resized.emit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -2140,7 +2313,8 @@ class MainWindow(QMainWindow):
         self._initial_show_center_pending = True
         global _UI_SOUND_PLAYER
         self.ui_sounds_enabled = self._load_ui_sound_preference()
-        _UI_SOUND_PLAYER = UISoundPlayer(self.ui_sounds_enabled)
+        self.ui_sound_volume = self._load_ui_sound_volume()
+        _UI_SOUND_PLAYER = UISoundPlayer(self.ui_sounds_enabled, self.ui_sound_volume)
         self.api = TwitchFarmingApi()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(8)
@@ -2211,11 +2385,26 @@ class MainWindow(QMainWindow):
             pass
         return True
 
+    def _load_ui_sound_volume(self):
+        try:
+            data = json.loads(UI_PREFERENCES_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return max(0, min(100, int(data.get("sound_volume", UI_SOUND_DEFAULT_VOLUME))))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            pass
+        return UI_SOUND_DEFAULT_VOLUME
+
     def _save_ui_sound_preference(self):
         try:
             APP_DIR.mkdir(parents=True, exist_ok=True)
             temporary = UI_PREFERENCES_FILE.with_suffix(".tmp")
-            temporary.write_text(json.dumps({"sounds_enabled": self.ui_sounds_enabled}, ensure_ascii=False), encoding="utf-8")
+            temporary.write_text(
+                json.dumps({
+                    "sounds_enabled": self.ui_sounds_enabled,
+                    "sound_volume": self.ui_sound_volume,
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
             temporary.replace(UI_PREFERENCES_FILE)
         except (OSError, TypeError, ValueError):
             logging.getLogger("twitch_farming.ui").exception("Не удалось сохранить настройку звуков интерфейса")
@@ -2224,6 +2413,14 @@ class MainWindow(QMainWindow):
         self.ui_sounds_enabled = bool(enabled)
         if _UI_SOUND_PLAYER is not None:
             _UI_SOUND_PLAYER.enabled = self.ui_sounds_enabled
+        self._save_ui_sound_preference()
+
+    def _set_ui_sound_volume(self, value):
+        self.ui_sound_volume = max(0, min(100, int(value)))
+        if _UI_SOUND_PLAYER is not None:
+            _UI_SOUND_PLAYER.set_volume(self.ui_sound_volume)
+        if hasattr(self, "ui_sound_volume_label"):
+            self.ui_sound_volume_label.setText(str(self.ui_sound_volume) + "%")
         self._save_ui_sound_preference()
 
     def _load_drop_reward_cache(self):
@@ -3455,14 +3652,25 @@ class MainWindow(QMainWindow):
     def _build_settings_page(self):
         layout = self._page("Настройки", "Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.")
         grid_wrap = QWidget()
-        grid = QGridLayout(grid_wrap)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(10)
-        grid.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.settings_grid = grid
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+        columns = QHBoxLayout(grid_wrap)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(10)
+        left_column_widget = QWidget()
+        left_column = QVBoxLayout(left_column_widget)
+        left_column.setContentsMargins(0, 0, 0, 0)
+        left_column.setSpacing(10)
+        left_column.setAlignment(Qt.AlignmentFlag.AlignTop)
+        right_column_widget = QWidget()
+        right_column = QVBoxLayout(right_column_widget)
+        right_column.setContentsMargins(0, 0, 0, 0)
+        right_column.setSpacing(10)
+        right_column.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.settings_left_column_widget = left_column_widget
+        self.settings_right_column_widget = right_column_widget
+        columns.addWidget(left_column_widget, 1)
+        columns.addWidget(right_column_widget, 1)
+        left_column.addStretch(1)
+        right_column.addStretch(1)
         account = self._setting_panel("АККАУНТ TWITCH", "Подключение и сохранённая сессия.")
         identity_row = QHBoxLayout()
         identity_row.setSpacing(10)
@@ -3545,7 +3753,8 @@ class MainWindow(QMainWindow):
         self.kick_logout_button.clicked.connect(self._logout_kick)
         kick_actions.addWidget(self.kick_logout_button)
         account.layout().addLayout(kick_actions)
-        grid.addWidget(account, 0, 0, Qt.AlignmentFlag.AlignTop)
+        self.account_settings_panel = account
+        left_column.addWidget(account, 0, Qt.AlignmentFlag.AlignTop)
         updater = self._setting_panel("ОБНОВЛЕНИЕ", "Проверка GitHub Releases и установка новой версии.")
         self.update_version = QLabel("Текущая версия: v" + APP_VERSION)
         self.update_version.setObjectName("statusHint")
@@ -3576,7 +3785,7 @@ class MainWindow(QMainWindow):
         self.update_speed = QLabel("")
         self.update_speed.setObjectName("smallMuted")
         updater.layout().addWidget(self.update_speed)
-        grid.addWidget(updater, 0, 1, Qt.AlignmentFlag.AlignTop)
+        right_column.addWidget(updater, 0, Qt.AlignmentFlag.AlignTop)
         self.settings_update_panel = updater
         options = self._setting_panel("ДЕЙСТВИЯ ФАРМА", "Включи только нужные автоматические действия.")
         self.farm_actions_panel = options
@@ -3591,7 +3800,7 @@ class MainWindow(QMainWindow):
             check.toggled.connect(lambda value, target=check: target.setProperty("dirty", True))
             checks_grid.addWidget(check, index // 2, index % 2)
         options.layout().addLayout(checks_grid)
-        grid.addWidget(options, 1, 0, Qt.AlignmentFlag.AlignTop)
+        left_column.addWidget(options, 0, Qt.AlignmentFlag.AlignTop)
         app_settings = self._setting_panel("ПРИЛОЖЕНИЕ", "Поведение окна и локальный кэш.")
         self.application_settings_panel = app_settings
         language_row = QHBoxLayout()
@@ -3609,6 +3818,24 @@ class MainWindow(QMainWindow):
         self.ui_sounds_check.setChecked(self.ui_sounds_enabled)
         self.ui_sounds_check.toggled.connect(self._set_ui_sounds_enabled)
         app_settings.layout().addWidget(self.ui_sounds_check)
+        sound_volume_row = QHBoxLayout()
+        sound_volume_label = QLabel("Громкость звуков")
+        sound_volume_label.setObjectName("statusHint")
+        sound_volume_row.addWidget(sound_volume_label, 1)
+        self.ui_sound_volume_slider = QSlider(Qt.Orientation.Horizontal)
+        self.ui_sound_volume_slider.setObjectName("uiSoundVolume")
+        self.ui_sound_volume_slider.setRange(0, 100)
+        self.ui_sound_volume_slider.setFixedWidth(135)
+        self.ui_sound_volume_slider.setValue(self.ui_sound_volume)
+        self.ui_sound_volume_slider.setToolTip("Громкость звуков интерфейса")
+        self.ui_sound_volume_slider.valueChanged.connect(self._set_ui_sound_volume)
+        sound_volume_row.addWidget(self.ui_sound_volume_slider)
+        self.ui_sound_volume_label = QLabel(str(self.ui_sound_volume) + "%")
+        self.ui_sound_volume_label.setObjectName("statusHint")
+        self.ui_sound_volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.ui_sound_volume_label.setFixedWidth(34)
+        sound_volume_row.addWidget(self.ui_sound_volume_label)
+        app_settings.layout().addLayout(sound_volume_row)
         self.app_setting_checks = {}
         app_labels = {
             "minimize_to_tray": "Сворачивать в трей",
@@ -3640,7 +3867,7 @@ class MainWindow(QMainWindow):
         refresh_branding.clicked.connect(lambda: self._call("refresh_channel_points_branding", message="Обновление оформления запущено."))
         cache_grid.addWidget(refresh_branding, 1, 0, 1, 2)
         app_settings.layout().addLayout(cache_grid)
-        grid.addWidget(app_settings, 1, 1, Qt.AlignmentFlag.AlignTop)
+        right_column.addWidget(app_settings, 0, Qt.AlignmentFlag.AlignTop)
         layout.addWidget(grid_wrap)
         save = QPushButton("Сохранить настройки")
         save.setSvgIcon("save", 15)
@@ -5208,6 +5435,11 @@ class MainWindow(QMainWindow):
                 column_layout.addStretch(1)
             column_heights = [0 for _ in self.drops_card_columns]
             for card in self.drops_card_widgets:
+                card_layout = card.layout()
+                if card_layout is not None:
+                    card_layout.invalidate()
+                    card_layout.activate()
+                card.updateGeometry()
                 target_column = min(range(len(column_heights)), key=lambda value: column_heights[value])
                 column_layout = self.drops_card_columns[target_column]
                 column_layout.insertWidget(
@@ -5579,6 +5811,8 @@ class MainWindow(QMainWindow):
         self._shutdown_and_exit()
 
     def _shutdown_and_exit(self):
+        if _UI_SOUND_PLAYER is not None:
+            _UI_SOUND_PLAYER.shutdown()
         self.poll_timer.stop()
         self.clock_timer.stop()
         self._run_task("shutdown", self.api.shutdown, (), lambda result, error: QApplication.quit())
