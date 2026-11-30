@@ -43,6 +43,7 @@ check('https://ext.cdn.kick.com/' in backend_source and 'drops/reward-image/' in
 check('ext.cdn.kick.com' in kick_api_source and 'parsed.hostname == "files.kick.com"' in kick_api_source, "Kick image loading must support the reward CDN without forwarding account cookies to it.")
 check('self.url.startswith(("https://files.kick.com/", "https://ext.cdn.kick.com/"))' in qt_source, "Qt image loading must route Kick reward CDN requests through the Kick image loader.")
 check('resized = Signal()' in qt_source and 'def _reflow_drops_columns(' in qt_source and 'card.resized.connect(self._schedule_drops_reflow)' in qt_source, "Drops cards must reflow masonry columns when their individual height changes.")
+check('def _set_streamers_visible(self, panel, visible):' in qt_source and 'def _refresh_content_height(self):' in qt_source and 'QTimer.singleShot(55, self._refresh_content_height)' in qt_source and 'self.updateGeometry()' in qt_source, "Opening a streamer list must invalidate and recalculate its campaign card height.")
 check("self.app.kick_session_invalid(self, message)" in backend_source and "use_kick = bool(kick_channels)" in backend_source and "kick_experimental_farm" not in backend_source, "Kick farming must start automatically for configured Kick channels and stop on expired sessions.")
 check("self.kick_watch_slots" in backend_source and "channel_balances.update" in backend_source, "Kick watch slots and channel points must be exposed to the UI.")
 check("kick_client_id_input" not in qt_source and "kick_client_secret_input" not in qt_source and "http://localhost:8765/callback" not in qt_source, "Kick settings must not require a developer application.")
@@ -351,6 +352,7 @@ check("QTimer.singleShot(50, self._prepare_tutorial_step_geometry)" in qt and "Q
 check("if self._tutorial_active and self.tutorial_overlay.isVisible():\n            QTimer.singleShot(50, self._update_tutorial_spotlights)" in qt, "Tutorial spotlight geometry must refresh after window resizing.")
 check("self.drops_cards_area" in qt and "layout.addWidget(self.drops_cards_area)" in qt, "Drops tutorial must target the campaign-card area.")
 check("self.farm_actions_panel" in qt and "self.application_settings_panel" in qt, "Settings tutorial must target the farm-actions and application cards.")
+check("self.settings_left_column_widget" in qt and "self.settings_right_column_widget" in qt and "left_column.addWidget(account" in qt and "right_column.addWidget(updater" in qt and "right_column.addWidget(app_settings" in qt, "Settings cards must use independent vertical columns so a tall account card cannot push Application down.")
 check("self.bet_strategy_panel" in qt and "self.bet_filter_panel" in qt, "Prediction tutorial must target strategy and participant-filter cards.")
 check("QToolTip.hideText()" in qt, "Tutorial transitions must dismiss stray tooltip popups.")
 check("DROP_REWARD_CACHE_FILE = APP_DIR / \"drop_reward_cache.json\"" in qt, "A persistent per-account Twitch Drops notification cache is required.")
@@ -505,7 +507,8 @@ check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "Ken
 check("UI_BUTTON_SOUND_MAP" in sound_source and '"primaryButton": "action"' in sound_source and '"navButton": "nav"' in sound_source and '"cardAction": "card"' in sound_source, "Button categories must use different soft sound cues.")
 check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and '"toggle_on" if checked else "toggle_off"' in qt, "Combo selection and switch directions must have distinct cues.")
 check("_play_hover_ui_sound()" in qt and '"hover": "kenney_rollover2.wav"' in sound_source, "Hover must use a quiet Kenney rollover sound.")
-check("self.queue" in qt and "self._play_next" in qt and "self.timer.setSingleShot(True)" in qt, "UI sounds must queue cleanly instead of cutting each other off.")
+check("waveOutOpen" in qt and "waveOutWrite" in qt and "self._voices" in qt and "self.queue" not in qt and "SND_NOSTOP" not in qt, "UI sounds must use independent overlapping Windows playback voices instead of a serial queue.")
+check("UI_SOUND_DEFAULT_VOLUME = 15" in qt and "self._load_ui_sound_volume()" in qt and "self.ui_sound_volume_slider" in qt and "def _set_ui_sound_volume(self, value):" in qt and '"sound_volume": self.ui_sound_volume' in qt, "UI sound volume must default low, be adjustable and persist across launches.")
 
 
 constants_source = (APP / "engine" / "TwitchChannelPointsMiner" / "constants.py").read_text(encoding="utf-8")
