@@ -112,3 +112,7 @@ Windows EXE собирается через GitHub Actions при изменен
 ## Лицензия
 
 Движок основан на [Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2). Лицензия GPL-3.0 и сведения об изменениях находятся в [LICENSE](Twitch%20Farming/LICENSE) и [UPSTREAM.md](Twitch%20Farming/UPSTREAM.md).
+
+## Проверка GitHub-подключения
+
+Тестовое изменение README.md внесено через подключённое GitHub-приложение.
