@@ -334,7 +334,7 @@ check('QLabel#slotAvatar, QLabel#miniAvatar { background:transparent; border:0;'
 check("in configured" in qt and 'QFrame#followerCard[added="true"]' in qt, "Added followers must be sorted and highlighted.")
 check("self.followers_grid_host.setFixedHeight(grid_height)" in qt and "self._followers_items = items" in qt and "self.image_cache.request(avatar" in qt, "Only visible followers must be instantiated and have avatars requested.")
 check("followerAddedButton" in qt and "followerAddButton" in qt, "Added and not-added follower buttons must be visually distinct.")
-check("add.setEnabled(not added)" in qt and "self._add_followed_channel(value)" in qt, "Follower add buttons must stay clickable during farming and use the farm guard.")
+check("add.setEnabled(not added)" in qt and "self._add_followed_channel(target._follower_login)" in qt, "Follower add buttons must stay clickable during farming and use the farm guard.")
 check("def _change_language(self, language):" in qt and "self.title_bar.languageChanged.connect(self._change_language)" in qt and "self.settings_language_combo" in qt, "Language selection must be available in the title bar and settings.")
 check("add.setEnabled(not session_running and not added)" not in qt, "Follower add buttons must not be disabled solely during farming.")
 check("def log_entry_matches_level" in qt and "INFO / Важные" in qt, "Log filters must parse severity markers and default to INFO / Important.")
@@ -365,7 +365,7 @@ check('.lstrip(" ·:")' in qt, "Twitch Drop event names must be parsed without t
 check("any(self._allow_drop_notification(reference) for reference in drop_references)" in qt and "self._drop_reward_fresh_ids.update(keys)" in qt, "Only Drops that cross 100% during the current app session may reach feeds.")
 check("QGuiApplication.primaryScreen()" in qt and "screen.availableGeometry()" in qt and "def _center_on_primary_screen(self):" in qt, "The main window must be centered on the primary screen.")
 check("def showEvent(self, event):" in qt and "QTimer.singleShot(0, self._center_on_primary_screen)" in qt and "QTimer.singleShot(100, self._center_on_primary_screen)" in qt, "Window centering must be repeated after the window becomes visible.")
-check('QFrame#followerCard[live="true"]' in qt and "QLabel#followerLiveBadge" in qt and "title_row.addWidget(live_badge" in qt and "font-size:9px; font-weight:900" in qt, "Live followers must have a prominent badge and accented card.")
+check('QFrame#followerCard[live="true"]' in qt and "QLabel#followerLiveBadge" in qt and "title_row.addWidget(live, 0, Qt.AlignmentFlag.AlignVCenter)" in qt and "font-size:9px; font-weight:900" in qt, "Live followers must have a prominent badge and accented card.")
 follower_source = qt[qt.index("    def _create_follower_card(self):"):qt.index("    def _clear_image_cache(", qt.index("    def _create_follower_card(self):"))]
 check("name = ElidedLabel(" in follower_source and "QSizePolicy.Policy.Ignored" in follower_source and "name.setMinimumWidth(0)" in follower_source, "Long follower names must elide to preserve the LIVE badge and button.")
 check("add.setFixedWidth(76)" in follower_source and "add.setFixedHeight(25)" in follower_source and "padding:3px 5px" in qt and "padding:2px 5px; font-size:9px" in qt, "Follower controls must use compact spacing and padding.")
@@ -376,7 +376,7 @@ check('buttons=[("Отмена", False), ("Добавить", True)]' in qt and 
 check("def install_update(self):" in backend and 'phase="downloaded"' in backend and 'phase == "downloaded"' in qt, "Updater must split download preparation from applying the update.")
 update_worker = backend[backend.index("    def _install_update_worker("):backend.index("    def open_url(", backend.index("    def _install_update_worker("))]
 check('suffix=".vbs"' in update_worker and '"wscript.exe", "//B"' in update_worker and '"cmd.exe"' not in update_worker and 'encoding="utf-16"' in update_worker, "The update bootstrapper must run without a flashing console window.")
-check('" --restore-window"' in update_worker and 'def _activate_after_update(self):' in qt and "SetForegroundWindow(hwnd)" in qt and '"--restore-window" in sys.argv[1:]' in qt, "The updated application must restore its main window in the foreground.")
+check("--restore-window" in update_worker and 'def _activate_after_update(self):' in qt and "SetForegroundWindow(hwnd)" in qt and '"--restore-window" in sys.argv[1:]' in qt, "The updated application must restore its main window in the foreground.")
 check('self.update_install_requested = True' in backend and 'self.stop_farm()' in backend and '_prepare_update_install_worker' in backend and 'deadline = time.monotonic() + 120.0' in backend and 'phase="stopping"' in backend, "Applying an update must stop the active farm safely, wait for the engine, and then restart the app.")
 stop_method = backend[backend.index("    def stop_farm(self):"):backend.index("    def enqueue_ui_state(", backend.index("    def stop_farm(self):"))]
 engine_worker_source = backend[backend.index("class EngineWorker"):backend.index("class ChannelProfileWorker")]
