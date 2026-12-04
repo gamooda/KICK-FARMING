@@ -1,5 +1,6 @@
 #include "twitchauth.h"
 #include "credentialstore.h"
+#include "applogger.h"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -43,6 +44,7 @@ void TwitchAuthManager::startLogin()
     userCode_.clear();
     verificationUrl_.clear();
     pollInterval_ = 5;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Twitch device login started."));
     emit statusChanged(QStringLiteral("Запрашиваю код подтверждения Twitch…"));
     requestDeviceCode();
 }
@@ -73,6 +75,7 @@ bool TwitchAuthManager::restoreSession()
 
     cancelled_ = false;
     restorePending_ = true;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Restoring saved Twitch session."));
     emit statusChanged(QStringLiteral("Проверяю сохранённую сессию Twitch…"));
     validateAccessToken(accessToken_);
     return true;
@@ -287,6 +290,7 @@ void TwitchAuthManager::validateAccessToken(const QString &token)
             {QStringLiteral("user_id"), userId_}
         });
         reply->deleteLater();
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Twitch account authenticated: %1").arg(username_));
         emit statusChanged(QStringLiteral("Аккаунт Twitch подключён."));
         emit authenticated(username_, userId_);
     });
@@ -349,6 +353,7 @@ void TwitchAuthManager::finishFailure(const QString &message)
         reply->abort();
         reply->deleteLater();
     }
+    AppLogger::write(QStringLiteral("ERROR"), message);
     emit statusChanged(message);
     emit failed(message);
 }
