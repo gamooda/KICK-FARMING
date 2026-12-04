@@ -964,20 +964,20 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         if (welcomeOverlay_)
             welcomeOverlay_->setGeometry(centralWidget()->rect());
     }
-    if (followersGrid_ && followersWrap_) {
+    QTimer::singleShot(0, this, [this] {
+        if (!followersGrid_ || !followersWrap_ || !followersScroll_) return;
         QVector<QWidget *> cards;
         while (QLayoutItem *item = followersGrid_->takeAt(0)) {
             if (item->widget())
                 cards.append(item->widget());
             delete item;
         }
-        const int width = followersScroll_ ? followersScroll_->viewport()->width() : this->width();
-        const int columns = width < 1080 ? 2 : 3;
+        const int columns = followersScroll_->viewport()->width() < 1080 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
             followersGrid_->addWidget(cards.at(i), i / columns, i % columns);
-    }
+    });
 }
 
 void MainWindow::renderFollowers(const QJsonArray &channels)
