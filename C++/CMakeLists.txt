@@ -11,6 +11,8 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
 
 qt_add_executable(TwitchFarmingCpp WIN32
     src/main.cpp
+    src/appconfig.cpp
+    src/appconfig.h
     src/mainwindow.cpp
     src/mainwindow.h
     src/twitchauth.cpp
