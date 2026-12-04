@@ -11,6 +11,7 @@ class QTimer;
 class QPushButton;
 class QLineEdit;
 class TwitchAuthManager;
+class TwitchApiClient;
 
 class MainWindow final : public QMainWindow
 {
@@ -43,4 +44,9 @@ private:
     QLabel *channelStatus_ = nullptr;
     QPushButton *addChannelButton_ = nullptr;
     QPushButton *removeChannelButton_ = nullptr;
+    TwitchApiClient *twitchApi_ = nullptr;
+    QListWidget *followersList_ = nullptr;
+    QLabel *followersStatus_ = nullptr;
+    QPushButton *refreshFollowersButton_ = nullptr;
+    QPushButton *addFollowerButton_ = nullptr;
 };
