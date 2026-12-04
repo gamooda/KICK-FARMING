@@ -58,6 +58,10 @@ MainWindow::MainWindow(QWidget *parent)
         twitchApi_->setCredentials(twitchAuth_->accessToken(), userId);
         twitchApi_->fetchAccountProfile();
         twitchApi_->fetchFollowedChannels();
+        for (const QString &channel : config_.channels()) {
+            if (!channel.startsWith(QStringLiteral("kick:")))
+                twitchApi_->fetchChannelPoints(channel);
+        }
         if (authStatus_)
             authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(username));
         if (authButton_) {
@@ -104,6 +108,13 @@ MainWindow::MainWindow(QWidget *parent)
             followersList_->addItem(item);
         }
         followersStatus_->setText(QStringLiteral("Загружено каналов: %1").arg(channels.size()));
+    });
+    connect(twitchApi_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &) {
+        const QString suffix = pointsName.isEmpty()
+            ? QString::number(balance)
+            : QStringLiteral("%1 %2").arg(balance).arg(pointsName);
+        channelPointsText_.insert(login, suffix);
+        refreshChannelList();
     });
     connect(twitchApi_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
         if (followersStatus_)
@@ -216,6 +227,8 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             }
             channelInput_->clear();
             refreshChannelList();
+            if (!normalized.startsWith(QStringLiteral("kick:")) && twitchAuth_->isAuthenticated())
+                twitchApi_->fetchChannelPoints(normalized);
             channelStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
         });
         connect(channelInput_, &QLineEdit::returnPressed, addChannelButton_, &QPushButton::click);
@@ -290,6 +303,8 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             QString normalized;
             if (config_.addChannel(login, &normalized)) {
                 refreshChannelList();
+                if (twitchAuth_->isAuthenticated())
+                    twitchApi_->fetchChannelPoints(normalized);
                 followersStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
             } else {
                 followersStatus_->setText(QStringLiteral("Канал уже добавлен или не удалось сохранить."));
@@ -355,7 +370,9 @@ void MainWindow::refreshChannelList()
         const QString label = kick
             ? QStringLiteral("KICK  ·  %1").arg(channel.mid(5))
             : QStringLiteral("TWITCH  ·  %1").arg(channel);
-        auto *item = new QListWidgetItem(label);
+        const QString points = channelPointsText_.value(channel);
+        const QString fullLabel = points.isEmpty() ? label : label + QStringLiteral("  ·  ") + points;
+        auto *item = new QListWidgetItem(fullLabel);
         item->setData(Qt::UserRole, channel);
         channelList_->addItem(item);
     }
