@@ -6,10 +6,11 @@
 #include <QNetworkRequest>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QUuid>
 
 namespace {
 const QString clientId = QStringLiteral("ue6666qo983tsx6so1t0vnawi233wa");
-const QString userAgent = QStringLiteral("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36");
+const QString userAgent = QStringLiteral("Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36");
 const QString scopes = QStringLiteral("channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows");
 }
 
@@ -18,6 +19,7 @@ TwitchAuthManager::TwitchAuthManager(QObject *parent)
 {
     pollTimer_.setSingleShot(false);
     expiryTimer_.setSingleShot(true);
+    deviceId_ = QUuid::createUuid().toString(QUuid::Id128);
     connect(&pollTimer_, &QTimer::timeout, this, &TwitchAuthManager::pollDeviceToken);
     connect(&expiryTimer_, &QTimer::timeout, this, [this] {
         if (!authenticated_ && !cancelled_ && !deviceCode_.isEmpty())
@@ -83,6 +85,9 @@ void TwitchAuthManager::requestDeviceCode()
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     request.setRawHeader("Client-ID", clientId.toUtf8());
     request.setRawHeader("User-Agent", userAgent.toUtf8());
+    request.setRawHeader("X-Device-Id", deviceId_.toUtf8());
+    request.setRawHeader("Origin", "https://android.tv.twitch.tv");
+    request.setRawHeader("Referer", "https://android.tv.twitch.tv/");
 
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("client_id"), clientId);
@@ -93,8 +98,10 @@ void TwitchAuthManager::requestDeviceCode()
 
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         clearReply(reply);
-        if (cancelled_)
+        if (cancelled_) {
+            reply->deleteLater();
             return;
+        }
 
         const QByteArray body = reply->readAll();
         const QJsonObject payload = QJsonDocument::fromJson(body).object();
@@ -134,6 +141,9 @@ void TwitchAuthManager::pollDeviceToken()
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     request.setRawHeader("Client-ID", clientId.toUtf8());
     request.setRawHeader("User-Agent", userAgent.toUtf8());
+    request.setRawHeader("X-Device-Id", deviceId_.toUtf8());
+    request.setRawHeader("Origin", "https://android.tv.twitch.tv");
+    request.setRawHeader("Referer", "https://android.tv.twitch.tv/");
 
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("client_id"), clientId);
@@ -246,8 +256,11 @@ void TwitchAuthManager::finishFailure(const QString &message)
     cancelled_ = true;
     deviceCode_.clear();
     if (activeReply_) {
-        activeReply_->abort();
+        QNetworkReply *reply = activeReply_.data();
         activeReply_.clear();
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
     emit statusChanged(message);
     emit failed(message);
