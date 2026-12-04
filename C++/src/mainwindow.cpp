@@ -5,6 +5,9 @@
 #include "applogger.h"
 
 #include <QFrame>
+#include <QFile>
+#include <QTextStream>
+#include <QFileInfo>
 #include <QDesktopServices>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -328,6 +331,93 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             authCode_->setText(QStringLiteral("Код появится после запроса"));
             logoutButton_->setEnabled(false);
         });
+    }
+    if (title == QStringLiteral("События и журнал")) {
+        auto *panel = new QFrame;
+        panel->setObjectName(QStringLiteral("channelsPanel"));
+        auto *panelLayout = new QVBoxLayout(panel);
+        panelLayout->setContentsMargins(16, 14, 16, 14);
+        panelLayout->setSpacing(10);
+        auto *panelTitle = new QLabel(QStringLiteral("Журнал приложения"));
+        panelTitle->setObjectName(QStringLiteral("authTitle"));
+        auto *logStatus = new QLabel(QStringLiteral("Файл журнала C++-версии"));
+        logStatus->setObjectName(QStringLiteral("channelStatus"));
+        auto *logList = new QListWidget;
+        logList->setObjectName(QStringLiteral("channelList"));
+        logList->setMinimumHeight(360);
+        auto *buttons = new QHBoxLayout;
+        auto *refreshButton = new QPushButton(QStringLiteral("Обновить"));
+        refreshButton->setObjectName(QStringLiteral("secondaryButton"));
+        auto *openButton = new QPushButton(QStringLiteral("Открыть файл журнала"));
+        openButton->setObjectName(QStringLiteral("secondaryButton"));
+        auto *clearButton = new QPushButton(QStringLiteral("Очистить журнал"));
+        clearButton->setObjectName(QStringLiteral("secondaryButton"));
+        buttons->addWidget(refreshButton);
+        buttons->addWidget(openButton);
+        buttons->addWidget(clearButton);
+        panelLayout->addWidget(panelTitle);
+        panelLayout->addWidget(logStatus);
+        panelLayout->addWidget(logList, 1);
+        panelLayout->addLayout(buttons);
+        layout->addWidget(panel, 1);
+        const auto loadLog = [logList, logStatus] {
+            logList->clear();
+            QFile file(AppLogger::logFilePath());
+            if (!file.exists()) {
+                logStatus->setText(QStringLiteral("Записей пока нет."));
+                return;
+            }
+            if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                logStatus->setText(QStringLiteral("Не удалось прочитать файл журнала."));
+                return;
+            }
+            QTextStream stream(&file);
+            stream.setEncoding(QStringConverter::Utf8);
+            QStringList lines;
+            while (!stream.atEnd())
+                lines.append(stream.readLine());
+            const int first = qMax(0, lines.size() - 500);
+            for (int i = first; i < lines.size(); ++i)
+                logList->addItem(lines.at(i));
+            logStatus->setText(QStringLiteral("Показано записей: %1").arg(logList->count()));
+            if (logList->count() > 0)
+                logList->scrollToBottom();
+        };
+        connect(refreshButton, &QPushButton::clicked, this, loadLog);
+        connect(openButton, &QPushButton::clicked, this, [] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(AppLogger::logFilePath()));
+        });
+        connect(clearButton, &QPushButton::clicked, this, [logList, logStatus] {
+            QFile file(AppLogger::logFilePath());
+            if (file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+                logList->clear();
+                logStatus->setText(QStringLiteral("Журнал очищен."));
+            } else {
+                logStatus->setText(QStringLiteral("Не удалось очистить журнал."));
+            }
+        });
+        loadLog();
+    }
+    if (title == QStringLiteral("Настройки")) {
+        auto *panel = new QFrame;
+        panel->setObjectName(QStringLiteral("channelsPanel"));
+        auto *panelLayout = new QVBoxLayout(panel);
+        panelLayout->setContentsMargins(16, 14, 16, 14);
+        panelLayout->setSpacing(10);
+        auto *panelTitle = new QLabel(QStringLiteral("Хранение данных"));
+        panelTitle->setObjectName(QStringLiteral("authTitle"));
+        auto *path = new QLabel(QStringLiteral("Папка настроек: %1").arg(config_.directory()));
+        path->setObjectName(QStringLiteral("channelStatus"));
+        path->setWordWrap(true);
+        auto *openFolder = new QPushButton(QStringLiteral("Открыть папку приложения"));
+        openFolder->setObjectName(QStringLiteral("secondaryButton"));
+        connect(openFolder, &QPushButton::clicked, this, [this] {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(config_.directory()));
+        });
+        panelLayout->addWidget(panelTitle);
+        panelLayout->addWidget(path);
+        panelLayout->addWidget(openFolder, 0, Qt::AlignLeft);
+        layout->addWidget(panel);
     }
     if (title == QStringLiteral("Фолловеры")) {
         auto *panel = new QFrame;
