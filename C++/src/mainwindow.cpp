@@ -85,6 +85,7 @@ MainWindow::MainWindow(QWidget *parent)
         QDesktopServices::openUrl(QUrl(verificationUrl_));
     });
     connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
+        sessionClock_.restart();
         twitchApi_->setCredentials(twitchAuth_->accessToken(), userId);
         farmEngine_->setCredentials(twitchAuth_->accessToken(), userId);
         twitchApi_->fetchAccountProfile();
