@@ -14,6 +14,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QUrl>
+#include <QVector>
 #include <algorithm>
 #include <QStackedWidget>
 #include <QStringList>
