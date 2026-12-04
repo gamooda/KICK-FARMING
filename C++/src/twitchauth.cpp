@@ -1,4 +1,5 @@
 #include "twitchauth.h"
+#include "credentialstore.h"
 
 #include <QDateTime>
 #include <QJsonDocument>
@@ -32,6 +33,7 @@ void TwitchAuthManager::startLogin()
     cancel();
     expiryTimer_.stop();
     cancelled_ = false;
+    restorePending_ = false;
     authenticated_ = false;
     accessToken_.clear();
     refreshToken_.clear();
@@ -57,6 +59,36 @@ void TwitchAuthManager::cancel()
         reply->abort();
         reply->deleteLater();
     }
+}
+
+bool TwitchAuthManager::restoreSession()
+{
+    const QJsonObject credentials = CredentialStore::load();
+    accessToken_ = credentials.value(QStringLiteral("access_token")).toString();
+    refreshToken_ = credentials.value(QStringLiteral("refresh_token")).toString();
+    username_ = credentials.value(QStringLiteral("username")).toString();
+    userId_ = credentials.value(QStringLiteral("user_id")).toString();
+    if (accessToken_.isEmpty())
+        return false;
+
+    cancelled_ = false;
+    restorePending_ = true;
+    emit statusChanged(QStringLiteral("Проверяю сохранённую сессию Twitch…"));
+    validateAccessToken(accessToken_);
+    return true;
+}
+
+void TwitchAuthManager::logout()
+{
+    cancel();
+    CredentialStore::clear();
+    authenticated_ = false;
+    restorePending_ = false;
+    accessToken_.clear();
+    refreshToken_.clear();
+    username_.clear();
+    userId_.clear();
+    emit statusChanged(QStringLiteral("Аккаунт Twitch отключён."));
 }
 
 bool TwitchAuthManager::isAuthenticated() const
@@ -228,6 +260,10 @@ void TwitchAuthManager::validateAccessToken(const QString &token)
         if (reply->error() != QNetworkReply::NoError) {
             const QString message = QStringLiteral("Twitch не подтвердил токен: %1").arg(reply->errorString());
             reply->deleteLater();
+            if (restorePending_ && !refreshToken_.isEmpty()) {
+                refreshAccessToken();
+                return;
+            }
             finishFailure(message);
             return;
         }
@@ -241,11 +277,61 @@ void TwitchAuthManager::validateAccessToken(const QString &token)
         }
 
         authenticated_ = true;
+        restorePending_ = false;
         expiryTimer_.stop();
         deviceCode_.clear();
+        CredentialStore::save({
+            {QStringLiteral("access_token"), accessToken_},
+            {QStringLiteral("refresh_token"), refreshToken_},
+            {QStringLiteral("username"), username_},
+            {QStringLiteral("user_id"), userId_}
+        });
         reply->deleteLater();
         emit statusChanged(QStringLiteral("Аккаунт Twitch подключён."));
         emit authenticated(username_, userId_);
+    });
+}
+
+void TwitchAuthManager::refreshAccessToken()
+{
+    if (refreshToken_.isEmpty()) {
+        finishFailure(QStringLiteral("Сохранённая сессия Twitch истекла. Подключи аккаунт заново."));
+        return;
+    }
+
+    QNetworkRequest request(QUrl(QStringLiteral("https://id.twitch.tv/oauth2/token")));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    request.setRawHeader("Client-ID", clientId.toUtf8());
+    request.setRawHeader("User-Agent", userAgent.toUtf8());
+
+    QUrlQuery form;
+    form.addQueryItem(QStringLiteral("client_id"), clientId);
+    form.addQueryItem(QStringLiteral("grant_type"), QStringLiteral("refresh_token"));
+    form.addQueryItem(QStringLiteral("refresh_token"), refreshToken_);
+
+    QNetworkReply *reply = network_.post(request, form.query(QUrl::FullyEncoded).toUtf8());
+    activeReply_ = reply;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        clearReply(reply);
+        if (cancelled_) {
+            reply->deleteLater();
+            return;
+        }
+
+        const QByteArray body = reply->readAll();
+        const QJsonObject payload = QJsonDocument::fromJson(body).object();
+        if (reply->error() != QNetworkReply::NoError || payload.value(QStringLiteral("access_token")).toString().isEmpty()) {
+            const QString message = payload.value(QStringLiteral("message")).toString(reply->errorString());
+            reply->deleteLater();
+            finishFailure(QStringLiteral("Не удалось обновить сессию Twitch: %1").arg(message));
+            return;
+        }
+
+        accessToken_ = payload.value(QStringLiteral("access_token")).toString();
+        refreshToken_ = payload.value(QStringLiteral("refresh_token")).toString(refreshToken_);
+        reply->deleteLater();
+        validateAccessToken(accessToken_);
     });
 }
 
@@ -254,6 +340,7 @@ void TwitchAuthManager::finishFailure(const QString &message)
     pollTimer_.stop();
     expiryTimer_.stop();
     cancelled_ = true;
+    restorePending_ = false;
     deviceCode_.clear();
     if (activeReply_) {
         QNetworkReply *reply = activeReply_.data();
