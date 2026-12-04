@@ -16,6 +16,7 @@ class QTimer;
 class QPushButton;
 class QLineEdit;
 class QGridLayout;
+class QScrollArea;
 class QNetworkAccessManager;
 class QSlider;
 class QComboBox;
@@ -76,6 +77,7 @@ private:
     QLabel *farmSlots_ = nullptr;
     QWidget *followersWrap_ = nullptr;
     QGridLayout *followersGrid_ = nullptr;
+    QScrollArea *followersScroll_ = nullptr;
     QLineEdit *followersInput_ = nullptr;
     QLabel *followersCount_ = nullptr;
     QNetworkAccessManager *imageNetwork_ = nullptr;
