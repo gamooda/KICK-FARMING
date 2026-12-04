@@ -4,9 +4,6 @@ name: Cpp Check
   push:
     branches:
       - feature/cpp-native-port
-    paths:
-      - ".github/workflows/cpp-check-quoted.yml"
-      - "C++/**"
 
 jobs:
   check:
