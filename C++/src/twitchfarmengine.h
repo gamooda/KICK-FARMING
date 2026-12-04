@@ -1,0 +1,81 @@
+#pragma once
+
+#include <QHash>
+#include <QJsonArray>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QTimer>
+
+struct TwitchFarmStream
+{
+    QString login;
+    QString userId;
+    QString broadcastId;
+    QString gameId;
+    QString gameName;
+    QString title;
+    int viewerCount = 0;
+    QUrl hlsUrl;
+    QString spadeUrl;
+    QSet<QString> watchedSegments;
+    QStringList watchedSegmentOrder;
+    qint64 lastMinuteSent = 0;
+    qint64 lastSpadeAttempt = 0;
+    bool playbackLoading = false;
+    bool playlistLoading = false;
+    bool spadeLoading = false;
+};
+
+class TwitchFarmEngine final : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit TwitchFarmEngine(QObject *parent = nullptr);
+
+    void setCredentials(const QString &accessToken, const QString &userId);
+    void setChannels(const QStringList &channels);
+    void start();
+    void stop();
+    bool isRunning() const;
+
+signals:
+    void statusChanged(const QString &status);
+    void activeSlotsChanged(const QJsonArray &slots);
+    void logMessage(const QString &message);
+
+private:
+    void refreshStreams();
+    void chooseSlots(bool rotate);
+    void watchActiveSlots();
+    void requestPlaybackToken(const QString &login);
+    void fetchMasterPlaylist(const QString &login, const QString &signature, const QString &token);
+    void fetchMediaPlaylist(const QString &login, const QUrl &url);
+    void markPlaylistSegments(const QString &login, const QUrl &baseUrl, const QStringList &segments);
+    void ensureSpadeUrl(const QString &login);
+    void sendMinuteWatched();
+    void sendSpadeEvent(const QString &login);
+    void requestGraphql(const QJsonObject &payload, std::function<void(const QJsonObject &, const QString &)> callback);
+    void publishSlots();
+    QStringList parseMasterPlaylist(const QString &text, const QUrl &baseUrl) const;
+    QStringList parseMediaPlaylist(const QString &text, const QUrl &baseUrl) const;
+    QNetworkRequest makeHelixRequest(const QUrl &url) const;
+
+    QNetworkAccessManager network_;
+    QTimer pollTimer_;
+    QTimer minuteTimer_;
+    QTimer rotationTimer_;
+    QString accessToken_;
+    QString userId_;
+    QString deviceId_;
+    QString clientSessionId_;
+    QStringList configuredChannels_;
+    QStringList onlineChannels_;
+    QStringList activeSlots_;
+    QHash<QString, TwitchFarmStream> streams_;
+    int rotationCursor_ = 0;
+    bool running_ = false;
+    bool streamsLoading_ = false;
+};
