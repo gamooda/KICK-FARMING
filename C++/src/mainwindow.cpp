@@ -543,10 +543,10 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         settingsConnectTwitch_ = new QPushButton(QStringLiteral("Подключить"));
         auto *connectTwitch = settingsConnectTwitch_;
         connectTwitch->setObjectName(QStringLiteral("primaryButton"));
-        disconnectTwitch->hide();
         connectTwitch->setIcon(IconFactory::icon(QStringLiteral("login"), QColor("#FFFFFF"), 15));
         settingsLogoutTwitch_ = new QPushButton(QStringLiteral("Выйти"));
         auto *disconnectTwitch = settingsLogoutTwitch_;
+        disconnectTwitch->hide();
         disconnectTwitch->setIcon(IconFactory::icon(QStringLiteral("logout"), QColor("#C7B9DD"), 15));
         auto *openData = new QPushButton(QStringLiteral("Папка с данными"));
         openData->setIcon(IconFactory::icon(QStringLiteral("folder"), QColor("#C7B9DD"), 15));
