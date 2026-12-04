@@ -35,6 +35,7 @@ private:
     QLabel *authCode_ = nullptr;
     QPushButton *authButton_ = nullptr;
     QPushButton *browserButton_ = nullptr;
+    QPushButton *logoutButton_ = nullptr;
     QString verificationUrl_;
     AppConfig config_;
     QListWidget *channelList_ = nullptr;
