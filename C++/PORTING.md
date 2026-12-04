@@ -1,6 +1,6 @@
 # C++ Port Roadmap
 
-This is a parallel native implementation. The existing Python application remains the production fallback and is not modified by this branch.
+This is a parallel native implementation. The existing Python application remains the production fallback and is not modified by this branch. The Windows C++ build workflow is defined on the default branch and runs only for this feature branch.
 
 ## Protected Python version
 
