@@ -47,7 +47,7 @@ public:
 
 signals:
     void statusChanged(const QString &status);
-    void activeSlotsChanged(const QJsonArray &slots);
+    void activeSlotsChanged(const QJsonArray &slotData);
     void logMessage(const QString &message);
 
 private:
