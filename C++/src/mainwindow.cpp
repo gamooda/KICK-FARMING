@@ -509,18 +509,22 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
     }
     if (title == QStringLiteral("Настройки")) {
         auto *gridWrap = new QWidget;
+        gridWrap->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
         auto *grid = new QGridLayout(gridWrap);
         grid->setContentsMargins(0, 0, 0, 0);
         grid->setHorizontalSpacing(12);
-        grid->setVerticalSpacing(12);
+        grid->setVerticalSpacing(8);
+        grid->setRowStretch(0, 0);
+        grid->setRowStretch(1, 0);
         grid->setColumnStretch(0, 1);
         grid->setColumnStretch(1, 1);
         const auto makeCard = [](const QString &eyebrow, const QString &description) {
             auto *card = new QFrame;
             card->setObjectName(QStringLiteral("settingCard"));
             auto *box = new QVBoxLayout(card);
-            box->setContentsMargins(14, 12, 14, 12);
-            box->setSpacing(8);
+            box->setContentsMargins(12, 10, 12, 10);
+            box->setSpacing(5);
+            card->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
             auto *titleLabel = new QLabel(eyebrow);
             titleLabel->setObjectName(QStringLiteral("sectionCaption"));
             auto *hint = new QLabel(description);
@@ -606,7 +610,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         kickButton->setEnabled(false);
         kickButton->setToolTip(QStringLiteral("Kick-модуль пока не перенесён."));
         accountBox->addWidget(kickButton);
-        grid->addWidget(accounts, 0, 0);
+        grid->addWidget(accounts, 0, 0, Qt::AlignTop);
 
         auto *actions = makeCard(QStringLiteral("ДЕЙСТВИЯ ФАРМА"), QStringLiteral("Сохраняются локально. Функции станут активны после переноса соответствующих модулей."));
         auto *actionBox = qobject_cast<QVBoxLayout *>(actions->layout());
@@ -635,7 +639,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             actionGrid->addWidget(check, i / 2, i % 2);
         }
         actionBox->addWidget(actionGridWidget);
-        grid->addWidget(actions, 1, 0);
+        grid->addWidget(actions, 1, 0, Qt::AlignTop);
 
         auto *update = makeCard(QStringLiteral("ОБНОВЛЕНИЕ"), QStringLiteral("Проверка и установка новых версий через GitHub Releases."));
         auto *updateBox = qobject_cast<QVBoxLayout *>(update->layout());
@@ -663,7 +667,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             }
             checkForUpdates();
         });
-        grid->addWidget(update, 0, 1);
+        grid->addWidget(update, 0, 1, Qt::AlignTop);
 
         auto *application = makeCard(QStringLiteral("ПРИЛОЖЕНИЕ"), QStringLiteral("Локальные параметры интерфейса и поведения окна."));
         auto *appBox = qobject_cast<QVBoxLayout *>(application->layout());
@@ -713,7 +717,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             cacheButtons->addWidget(button, i / 2, i % 2);
         }
         appBox->addLayout(cacheButtons);
-        grid->addWidget(application, 1, 1);
+        grid->addWidget(application, 1, 1, Qt::AlignTop);
         auto *save = new QPushButton(QStringLiteral("Сохранить настройки"));
         save->setObjectName(QStringLiteral("primaryButton"));
         save->setIcon(IconFactory::icon(QStringLiteral("save"), QColor("#FFFFFF"), 16));
@@ -869,7 +873,7 @@ void MainWindow::buildInterface()
     accountLayout->addWidget(accountAvatarLabel_);
     accountLayout->addWidget(accountNameLabel_, 1);
     side->addWidget(account);
-    status_ = new QLabel(QStringLiteral("●  NATIVE C++ · PREVIEW"));
+    status_ = new QLabel(QStringLiteral("●  v") + QCoreApplication::applicationVersion());
     status_->setObjectName(QStringLiteral("status"));
     side->addWidget(status_);
 
@@ -1060,7 +1064,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
                 cards.append(item->widget());
             delete item;
         }
-        const int columns = followersScroll_->viewport()->width() < 1100 ? 2 : 3;
+        const int columns = followersScroll_->viewport()->width() < 1200 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
@@ -1151,7 +1155,7 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
             twitchApi_->fetchFollowedChannels();
         });
         row->addWidget(addButton);
-        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 1100 ? 2 : 3;
+        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 1200 ? 2 : 3;
         followersGrid_->addWidget(card, rowIndex / columns, rowIndex % columns);
         ++rowIndex;
         if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
@@ -1270,37 +1274,50 @@ void MainWindow::checkForUpdates()
             updateButton_->setEnabled(true);
             return;
         }
-        int latestBuild = 0;
+        auto parseVersion = [](const QString &tag) -> QVector<int> {
+            const QRegularExpression preview(QStringLiteral("^cpp-preview-(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+            const QRegularExpression semantic(QStringLiteral("^v?(\\d+)\\.(\\d+)\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+            const auto previewMatch = preview.match(tag);
+            if (previewMatch.hasMatch())
+                return {1, 0, previewMatch.captured(1).toInt()};
+            const auto semanticMatch = semantic.match(tag);
+            if (semanticMatch.hasMatch())
+                return {semanticMatch.captured(1).toInt(), semanticMatch.captured(2).toInt(), semanticMatch.captured(3).toInt()};
+            return {};
+        };
+        auto isNewer = [](const QVector<int> &left, const QVector<int> &right) {
+            for (int i = 0; i < qMin(left.size(), right.size()); ++i) {
+                if (left.at(i) != right.at(i))
+                    return left.at(i) > right.at(i);
+            }
+            return left.size() > right.size();
+        };
+        const QVector<int> currentVersion = parseVersion(QCoreApplication::applicationVersion());
+        QVector<int> latestVersion;
         QString latestTag;
         QString downloadUrl;
-        const QRegularExpression tagPattern(QStringLiteral("^cpp-preview-(\\d+)$"));
         for (const QJsonValue &value : document.array()) {
             const QJsonObject release = value.toObject();
-            const QString tag = release.value(QStringLiteral("tag_name")).toString();
-            const auto match = tagPattern.match(tag);
-            if (!match.hasMatch())
+            if (release.value(QStringLiteral("draft")).toBool() || release.value(QStringLiteral("prerelease")).toBool() == false && release.value(QStringLiteral("tag_name")).toString().startsWith(QStringLiteral("cpp-preview-")) == false)
                 continue;
-            const int build = match.captured(1).toInt();
-            if (build <= latestBuild)
+            const QString tag = release.value(QStringLiteral("tag_name")).toString();
+            const QVector<int> candidateVersion = parseVersion(tag);
+            if (candidateVersion.isEmpty() || (!latestVersion.isEmpty() && !isNewer(candidateVersion, latestVersion)))
                 continue;
             for (const QJsonValue &assetValue : release.value(QStringLiteral("assets")).toArray()) {
                 const QJsonObject asset = assetValue.toObject();
                 if (asset.value(QStringLiteral("name")).toString() == QStringLiteral("Twitch-Farming-Cpp-Windows.zip")) {
-                    latestBuild = build;
+                    latestVersion = candidateVersion;
                     latestTag = tag;
                     downloadUrl = asset.value(QStringLiteral("browser_download_url")).toString();
                     break;
                 }
             }
         }
-        const QString current = QCoreApplication::applicationVersion();
-        const QRegularExpression versionPattern(QStringLiteral("(\\d+)$"));
-        const auto currentMatch = versionPattern.match(current);
-        const int currentBuild = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
-        if (latestBuild <= currentBuild || downloadUrl.isEmpty()) {
+        if (latestVersion.isEmpty() || !isNewer(latestVersion, currentVersion) || downloadUrl.isEmpty()) {
             updateDownloadUrl_.clear();
             updateTag_.clear();
-            updateStatus_->setText(QStringLiteral("Установлена последняя версия · v%1").arg(current));
+            updateStatus_->setText(QStringLiteral("Установлена последняя версия · v%1").arg(QCoreApplication::applicationVersion()));
             updateButton_->setText(QStringLiteral("Проверить"));
             updateButton_->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
             updateButton_->setEnabled(true);
@@ -1467,21 +1484,21 @@ void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
         QWidget { color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
-        QMainWindow, #appRoot, #pages { background:#0C0C15; }
+        QMainWindow, #appRoot, #pages { background:#0F0F13; }
         QLabel { background:transparent; border:0; }
-        #topbar { background:#10101A; border-bottom:1px solid #28263A; }
+        #topbar { background:#0F0F13; border-bottom:1px solid #23232E; }
         #globalSearch { background:#191725; border:1px solid #514071; border-radius:15px; padding:6px 12px; color:#EEE8FA; }
         #globalSearch:focus { border-color:#A36BFF; }
         #topPill { color:#75DDB2; background:#1B2928; border:1px solid #315747; border-radius:10px; padding:5px 9px; font-size:8pt; font-weight:800; }
         #topMeta { color:#BDB5CC; font-size:8pt; padding:4px; }
-        #sidebar { background:#11101B; border-right:1px solid #2B263D; }
+        #sidebar { background:#0F0F13; border-right:1px solid #23232E; }
         #brandIcon { background:#914DE8; border:0; border-radius:14px; }
         #brand { color:#F5F1FF; font-size:14pt; font-weight:900; letter-spacing:1px; padding:2px 0 8px; }
         #navigation { background:transparent; border:0; outline:0; }
         #navigation::item { min-height:43px; padding:0 12px; margin:2px 0; border-radius:9px; color:#AFA9C0; }
         #navigation::item:hover { background:#211D31; color:white; }
         #navigation::item:selected { background:#392653; border:1px solid #63458C; color:#E9DBFF; }
-        #accountFooter { background:#191724; border:1px solid #322A43; border-radius:9px; }
+        #accountFooter { background:#16161D; border:1px solid #23232E; border-radius:9px; }
         #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
         #accountName { color:#E8E2F2; font-weight:700; }
         #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
@@ -1508,7 +1525,7 @@ void MainWindow::applyTheme()
         #initializationCard, #welcomeCard { background:#171522; border:1px solid #594176; border-radius:15px; }
         #overlayTitle { color:#F5F0FF; font-size:17pt; font-weight:900; padding:3px; }
         #overlayText { color:#AAA2B9; font-size:9pt; padding:4px; }
-        #settingCard { background:#171522; border:1px solid #37314D; border-radius:11px; }
+        #settingCard { background:#16161D; border:1px solid #23232E; border-radius:10px; }
         #mutedText { color:#AAA2B9; padding:2px 1px; }
         #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
         #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
