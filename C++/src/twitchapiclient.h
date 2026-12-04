@@ -3,6 +3,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QUrl>
 #include <QObject>
 #include <QString>
 #include <functional>
