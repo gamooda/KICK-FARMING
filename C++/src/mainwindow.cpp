@@ -912,6 +912,152 @@ void MainWindow::resizeEvent(QResizeEvent *event)
     }
 }
 
+void MainWindow::renderFollowers(const QJsonArray &channels)
+{
+    if (!followersGrid_ || !followersWrap_)
+        return;
+    while (QLayoutItem *item = followersGrid_->takeAt(0)) {
+        if (QWidget *widget = item->widget())
+            widget->deleteLater();
+        delete item;
+    }
+    QVector<QJsonObject> sorted;
+    for (const QJsonValue &value : channels)
+        sorted.append(value.toObject());
+    std::sort(sorted.begin(), sorted.end(), [this](const QJsonObject &a, const QJsonObject &b) {
+        const bool aa = config_.channels().contains(a.value(QStringLiteral("login")).toString());
+        const bool ba = config_.channels().contains(b.value(QStringLiteral("login")).toString());
+        if (aa != ba) return !aa;
+        const bool al = a.value(QStringLiteral("is_live")).toBool();
+        const bool bl = b.value(QStringLiteral("is_live")).toBool();
+        if (al != bl) return al;
+        return a.value(QStringLiteral("viewer_count")).toInt() > b.value(QStringLiteral("viewer_count")).toInt();
+    });
+    int rowIndex = 0;
+    for (const QJsonObject &profile : sorted) {
+        const QString login = profile.value(QStringLiteral("login")).toString().trimmed().toLower();
+        if (login.isEmpty()) continue;
+        const bool added = config_.channels().contains(login);
+        const bool live = profile.value(QStringLiteral("is_live")).toBool();
+        const QString display = profile.value(QStringLiteral("display_name")).toString(login);
+        const QString game = profile.value(QStringLiteral("game_name")).toString();
+        const QString avatarUrl = profile.value(QStringLiteral("profile_image_url")).toString();
+        const QDateTime followed = QDateTime::fromString(profile.value(QStringLiteral("followed_at")).toString(), Qt::ISODate);
+        auto *card = new QFrame(followersWrap_);
+        card->setObjectName(QStringLiteral("followerCard"));
+        card->setProperty("added", added);
+        auto *row = new QHBoxLayout(card);
+        row->setContentsMargins(10, 10, 10, 10);
+        row->setSpacing(9);
+        auto *avatar = new QLabel(display.left(1).toUpper());
+        avatar->setObjectName(QStringLiteral("followerAvatar"));
+        avatar->setFixedSize(52, 52);
+        avatar->setAlignment(Qt::AlignCenter);
+        row->addWidget(avatar);
+        auto *details = new QVBoxLayout;
+        details->setContentsMargins(0, 2, 0, 2);
+        details->setSpacing(4);
+        auto *nameRow = new QHBoxLayout;
+        auto *name = new QLabel(display);
+        name->setObjectName(QStringLiteral("followerName"));
+        nameRow->addWidget(name, 1);
+        auto *platform = new QLabel(QStringLiteral("TWITCH"));
+        platform->setObjectName(QStringLiteral("followerTwitchBadge"));
+        nameRow->addWidget(platform);
+        if (live) {
+            auto *liveBadge = new QLabel(QStringLiteral("● В ЭФИРЕ"));
+            liveBadge->setObjectName(QStringLiteral("followerLiveBadge"));
+            nameRow->addWidget(liveBadge);
+        }
+        details->addLayout(nameRow);
+        auto *loginLabel = new QLabel(QStringLiteral("@%1").arg(login));
+        loginLabel->setObjectName(QStringLiteral("followerLogin"));
+        details->addWidget(loginLabel);
+        QString meta = QStringLiteral("Twitch");
+        if (followed.isValid()) meta += QStringLiteral(" · с %1").arg(followed.toLocalTime().toString(QStringLiteral("dd.MM.yyyy")));
+        if (!game.isEmpty()) meta += QStringLiteral(" · %1").arg(game);
+        auto *metaLabel = new QLabel(meta);
+        metaLabel->setObjectName(QStringLiteral("followerMeta"));
+        metaLabel->setWordWrap(true);
+        details->addWidget(metaLabel);
+        row->addLayout(details, 1);
+        auto *addButton = new QPushButton(added ? QStringLiteral("✓ Добавлен") : QStringLiteral("+ Добавить"));
+        addButton->setObjectName(added ? QStringLiteral("followerAddedButton") : QStringLiteral("followerAddButton"));
+        addButton->setMinimumWidth(92);
+        addButton->setEnabled(!added && !farmEngine_->isRunning());
+        connect(addButton, &QPushButton::clicked, this, [this, login] {
+            QString normalized;
+            if (!config_.addChannel(login, &normalized)) return;
+            refreshChannelList();
+            if (twitchAuth_->isAuthenticated()) twitchApi_->fetchChannelPoints(normalized);
+            twitchApi_->fetchFollowedChannels();
+        });
+        row->addWidget(addButton);
+        followersGrid_->addWidget(card, rowIndex / 3, rowIndex % 3);
+        ++rowIndex;
+        if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
+    }
+    if (followersCount_) followersCount_->setText(QStringLiteral("Найдено подписок: %1").arg(rowIndex));
+    if (rowIndex == 0) {
+        auto *empty = new QLabel(QStringLiteral("Подписок пока нет. Нажми «Обновить», чтобы загрузить список Twitch."));
+        empty->setObjectName(QStringLiteral("mutedText"));
+        empty->setWordWrap(true);
+        followersGrid_->addWidget(empty, 0, 0, 1, 3);
+    }
+}
+
+void MainWindow::loadAvatar(QLabel *target, const QString &url, int size)
+{
+    if (!target || url.isEmpty() || !imageNetwork_) return;
+    target->setProperty("avatarUrl", url);
+    QNetworkReply *reply = imageNetwork_->get(QNetworkRequest(QUrl(url)));
+    connect(reply, &QNetworkReply::finished, this, [reply, target, url, size] {
+        const QByteArray bytes = reply->readAll();
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        reply->deleteLater();
+        if (!ok || !target || target->property("avatarUrl").toString() != url) return;
+        QPixmap pixmap;
+        if (pixmap.loadFromData(bytes)) {
+            target->setPixmap(pixmap.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            target->setText(QString());
+        }
+    });
+}
+
+void MainWindow::refreshSettingsControls()
+{
+    const QJsonObject options = config_.options();
+    for (auto it = optionSwitches_.begin(); it != optionSwitches_.end(); ++it)
+        it.value()->setChecked(options.value(it.key()).toBool(true));
+    const QJsonObject app = config_.appSettings();
+    for (auto it = appSwitches_.begin(); it != appSwitches_.end(); ++it)
+        it.value()->setChecked(app.value(it.key()).toBool(false));
+    if (soundSwitch_) soundSwitch_->setChecked(app.value(QStringLiteral("ui_sounds")).toBool(true));
+    if (volumeSlider_) volumeSlider_->setValue(app.value(QStringLiteral("ui_sound_volume")).toInt(65));
+    if (languageCombo_) {
+        const int index = languageCombo_->findData(app.value(QStringLiteral("language")).toString(QStringLiteral("ru")));
+        if (index >= 0) languageCombo_->setCurrentIndex(index);
+    }
+}
+
+void MainWindow::saveSettingsControls()
+{
+    QJsonObject options;
+    for (auto it = optionSwitches_.cbegin(); it != optionSwitches_.cend(); ++it)
+        options.insert(it.key(), it.value()->isChecked());
+    QJsonObject app;
+    for (auto it = appSwitches_.cbegin(); it != appSwitches_.cend(); ++it)
+        app.insert(it.key(), it.value()->isChecked());
+    app.insert(QStringLiteral("ui_sounds"), soundSwitch_ ? soundSwitch_->isChecked() : true);
+    app.insert(QStringLiteral("ui_sound_volume"), volumeSlider_ ? volumeSlider_->value() : 65);
+    app.insert(QStringLiteral("language"), languageCombo_ ? languageCombo_->currentData().toString() : QStringLiteral("ru"));
+    const bool ok = config_.setOptions(options) && config_.setAppSettings(app);
+    AppLogger::write(ok ? QStringLiteral("INFO") : QStringLiteral("ERROR"),
+                     ok ? QStringLiteral("Настройки приложения сохранены.") : QStringLiteral("Ошибка сохранения настроек."));
+    if (navigation_ && navigation_->currentRow() == 3 && status_)
+        status_->setText(ok ? QStringLiteral("● НАСТРОЙКИ СОХРАНЕНЫ") : QStringLiteral("● ОШИБКА СОХРАНЕНИЯ"));
+}
+
 void MainWindow::refreshChannelList()
 {
     if (!channelList_)
@@ -975,7 +1121,27 @@ void MainWindow::applyTheme()
         #initializationCard, #welcomeCard { background:#171522; border:1px solid #594176; border-radius:15px; }
         #overlayTitle { color:#F5F0FF; font-size:17pt; font-weight:900; padding:3px; }
         #overlayText { color:#AAA2B9; font-size:9pt; padding:4px; }
-        #welcomeCode { color:#D8C1FF; background:#100E19; border:1px solid #45365E; border-radius:9px; padding:13px; font-family:Consolas; font-size:18pt; font-weight:900; letter-spacing:2px; }
+        #settingCard { background:#171522; border:1px solid #37314D; border-radius:11px; }
+        #mutedText { color:#AAA2B9; padding:2px 1px; }
+        #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
+        #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
+        QCheckBox#switchCheck { spacing:10px; color:#D9D2E5; padding:5px 2px; }
+        QCheckBox#switchCheck::indicator { width:36px; height:20px; border-radius:10px; background:#343041; border:1px solid #51475F; }
+        QCheckBox#switchCheck::indicator:checked { background:#8750D6; border:1px solid #A16BF2; }
+        #followersScroll { background:transparent; border:0; }
+        #followerCard { background:#171522; border:1px solid #37314D; border-radius:10px; }
+        #followerCard[added="true"] { border-color:#3E624F; }
+        #followerAvatar { background:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
+        #followerName { color:#F5F0FF; font-size:10pt; font-weight:800; padding:2px 1px; }
+        #followerLogin { color:#A69BB9; font-size:8pt; padding:1px; }
+        #followerMeta { color:#BDB4CB; font-size:8pt; padding:2px 1px; }
+        #followerTwitchBadge { background:#39265A; color:#CDAEFF; border-radius:5px; padding:3px 5px; font-size:7pt; font-weight:900; }
+        #followerLiveBadge { background:#49232B; color:#FF9AA5; border-radius:5px; padding:3px 5px; font-size:7pt; font-weight:900; }
+        QPushButton#followerAddButton { background:#39265A; color:#E5D5FF; border:1px solid #68499A; padding:6px 8px; }
+        QPushButton#followerAddedButton { background:#1C3329; color:#8DDEB3; border:1px solid #315D47; padding:6px 8px; }
+        #overlayTitle { color:#F5F0FF; font-size:17pt; font-weight:900; padding:10px 14px; margin:3px 0; }
+        #overlayText { color:#AAA2B9; font-size:9pt; padding:8px 12px; margin:2px 0; }
+        #welcomeCode { color:#D8C1FF; background:#100E19; border:1px solid #45365E; border-radius:9px; padding:14px 16px; margin:4px 0; font-family:Consolas; font-size:12pt; font-weight:900; letter-spacing:2px; }
         QProgressBar { background:#100E19; border:0; border-radius:3px; max-height:5px; }
         QProgressBar::chunk { background:#9856F0; border-radius:3px; }
         QScrollBar:vertical { background:transparent; width:8px; margin:2px; }
