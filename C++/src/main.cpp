@@ -9,7 +9,10 @@ int main(int argc, char *argv[])
     QApplication application(argc, argv);
     QCoreApplication::setApplicationName("Twitch Farming");
     QCoreApplication::setOrganizationName("Gamooda");
-    QCoreApplication::setApplicationVersion("0.1.0-cpp");
+#ifndef APP_VERSION
+#define APP_VERSION "1.0.0"
+#endif
+    QCoreApplication::setApplicationVersion(APP_VERSION);
 
     QFont font("Segoe UI", 9);
     application.setFont(font);
