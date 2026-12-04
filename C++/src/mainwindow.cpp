@@ -3,6 +3,7 @@
 #include "twitchapiclient.h"
 #include "twitchfarmengine.h"
 #include "applogger.h"
+#include "iconfactory.h"
 
 #include <QFrame>
 #include <QFile>
@@ -26,6 +27,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QProgressBar>
+#include <QResizeEvent>
 
 namespace {
 const QStringList pageNames{
@@ -57,8 +60,12 @@ MainWindow::MainWindow(QWidget *parent)
         verificationUrl_ = url;
         if (authCode_)
             authCode_->setText(code);
+        if (welcomeCode_)
+            welcomeCode_->setText(code);
         if (browserButton_)
             browserButton_->setEnabled(true);
+        if (welcomeStatus_)
+            welcomeStatus_->setText(QStringLiteral("Открой Twitch и подтверди вход. Приложение дождётся подтверждения автоматически."));
         QDesktopServices::openUrl(QUrl(verificationUrl_));
     });
     connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
@@ -72,6 +79,12 @@ MainWindow::MainWindow(QWidget *parent)
         }
         if (authStatus_)
             authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(username));
+        if (accountNameLabel_)
+            accountNameLabel_->setText(username);
+        if (initializationOverlay_)
+            initializationOverlay_->hide();
+        if (welcomeOverlay_)
+            welcomeOverlay_->hide();
         if (authButton_) {
             authButton_->setText(QStringLiteral("Переподключить Twitch"));
             authButton_->setEnabled(true);
@@ -162,10 +175,20 @@ MainWindow::MainWindow(QWidget *parent)
             authButton_->setEnabled(true);
         if (farmToggleButton_)
             farmToggleButton_->setEnabled(false);
+        if (initializationOverlay_ && initializationOverlay_->isVisible())
+            showWelcomeOverlay(message);
+        else if (welcomeStatus_)
+            welcomeStatus_->setText(message);
     });
     buildInterface();
+    buildAuthOverlays();
     applyTheme();
-    twitchAuth_->restoreSession();
+    if (twitchAuth_->restoreSession()) {
+        initializationOverlay_->show();
+        initializationOverlay_->raise();
+    } else {
+        showWelcomeOverlay();
+    }
 
     animationTimer_ = new QTimer(this);
     connect(animationTimer_, &QTimer::timeout, this, [this] {
@@ -237,7 +260,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         panelLayout->addWidget(authButton_);
         panelLayout->addWidget(browserButton_);
         panelLayout->addWidget(logoutButton_);
-        layout->addWidget(panel);
+        panel->hide();
 
         auto *channelsPanel = new QFrame;
         channelsPanel->setObjectName(QStringLiteral("channelsPanel"));
@@ -486,7 +509,8 @@ void MainWindow::buildInterface()
     topLayout->setSpacing(12);
     auto *search = new QLineEdit;
     search->setObjectName(QStringLiteral("globalSearch"));
-    search->setPlaceholderText(QStringLiteral("⌕  Поиск каналов..."));
+    search->addAction(IconFactory::icon(QStringLiteral("search"), QColor("#9C91B1"), 16), QLineEdit::LeadingPosition);
+    search->setPlaceholderText(QStringLiteral("Поиск каналов..."));
     search->setMaximumWidth(310);
     topLayout->addWidget(search, 1);
     topLayout->addStretch();
@@ -513,10 +537,11 @@ void MainWindow::buildInterface()
     side->setContentsMargins(12, 16, 12, 12);
     side->setSpacing(7);
 
-    auto *logo = new QLabel(QStringLiteral("▣"));
+    auto *logo = new QLabel;
     logo->setObjectName(QStringLiteral("brandIcon"));
     logo->setAlignment(Qt::AlignCenter);
-    logo->setFixedHeight(56);
+    logo->setFixedSize(54, 54);
+    logo->setPixmap(IconFactory::pixmap(QStringLiteral("twitch"), QColor("#FFFFFF"), 34));
     side->addWidget(logo);
     auto *brand = new QLabel(QStringLiteral("TWITCH FARMING"));
     brand->setObjectName(QStringLiteral("brand"));
@@ -526,8 +551,11 @@ void MainWindow::buildInterface()
 
     navigation_ = new QListWidget;
     navigation_->setObjectName(QStringLiteral("navigation"));
-    for (const auto &name : pageNames)
-        navigation_->addItem(new QListWidgetItem(name));
+    const QStringList iconNames{QStringLiteral("channels"), QStringLiteral("drops"), QStringLiteral("followers"), QStringLiteral("settings"), QStringLiteral("bets"), QStringLiteral("events"), QStringLiteral("about")};
+    for (int i = 0; i < pageNames.size(); ++i) {
+        auto *item = new QListWidgetItem(IconFactory::icon(iconNames.at(i), QColor("#B8AEC9"), 18), pageNames.at(i));
+        navigation_->addItem(item);
+    }
     navigation_->setCurrentRow(0);
     side->addWidget(navigation_, 1);
 
@@ -539,10 +567,10 @@ void MainWindow::buildInterface()
     accountAvatar->setObjectName(QStringLiteral("accountAvatar"));
     accountAvatar->setFixedSize(34, 34);
     accountAvatar->setAlignment(Qt::AlignCenter);
-    auto *accountName = new QLabel(QStringLiteral("Аккаунт Twitch"));
-    accountName->setObjectName(QStringLiteral("accountName"));
+    accountNameLabel_ = new QLabel(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
+    accountNameLabel_->setObjectName(QStringLiteral("accountName"));
     accountLayout->addWidget(accountAvatar);
-    accountLayout->addWidget(accountName, 1);
+    accountLayout->addWidget(accountNameLabel_, 1);
     side->addWidget(account);
     status_ = new QLabel(QStringLiteral("●  C++ PORT · FOUNDATION"));
     status_->setObjectName(QStringLiteral("status"));
@@ -574,6 +602,129 @@ void MainWindow::buildInterface()
     });
 }
 
+void MainWindow::buildAuthOverlays()
+{
+    auto *root = centralWidget();
+    initializationOverlay_ = new QFrame(root);
+    initializationOverlay_->setObjectName(QStringLiteral("initializationOverlay"));
+    auto *initialOuter = new QVBoxLayout(initializationOverlay_);
+    initialOuter->setContentsMargins(24, 24, 24, 24);
+    initialOuter->addStretch();
+    auto *initialCard = new QFrame;
+    initialCard->setObjectName(QStringLiteral("initializationCard"));
+    initialCard->setMaximumWidth(430);
+    auto *initialLayout = new QVBoxLayout(initialCard);
+    initialLayout->setContentsMargins(28, 26, 28, 26);
+    initialLayout->setSpacing(13);
+    auto *initialLogo = new QLabel;
+    initialLogo->setAlignment(Qt::AlignCenter);
+    initialLogo->setPixmap(IconFactory::pixmap(QStringLiteral("twitch"), QColor("#FFFFFF"), 42));
+    initialLayout->addWidget(initialLogo);
+    auto *initialTitle = new QLabel(QStringLiteral("Инициализация Twitch Farming"));
+    initialTitle->setObjectName(QStringLiteral("overlayTitle"));
+    initialTitle->setAlignment(Qt::AlignCenter);
+    initialLayout->addWidget(initialTitle);
+    initializationText_ = new QLabel(QStringLiteral("Проверяем сохранённую сессию и подготавливаем приложение."));
+    initializationText_->setObjectName(QStringLiteral("overlayText"));
+    initializationText_->setAlignment(Qt::AlignCenter);
+    initializationText_->setWordWrap(true);
+    initialLayout->addWidget(initializationText_);
+    auto *progress = new QProgressBar;
+    progress->setRange(0, 0);
+    progress->setTextVisible(false);
+    progress->setFixedHeight(5);
+    initialLayout->addWidget(progress);
+    initialOuter->addWidget(initialCard, 0, Qt::AlignHCenter);
+    initialOuter->addStretch();
+    initializationOverlay_->setGeometry(root->rect());
+    initializationOverlay_->hide();
+
+    welcomeOverlay_ = new QFrame(root);
+    welcomeOverlay_->setObjectName(QStringLiteral("welcomeOverlay"));
+    auto *welcomeOuter = new QVBoxLayout(welcomeOverlay_);
+    welcomeOuter->setContentsMargins(24, 24, 24, 24);
+    welcomeOuter->addStretch();
+    auto *welcomeCard = new QFrame;
+    welcomeCard->setObjectName(QStringLiteral("welcomeCard"));
+    welcomeCard->setMaximumWidth(470);
+    auto *welcomeLayout = new QVBoxLayout(welcomeCard);
+    welcomeLayout->setContentsMargins(30, 26, 30, 26);
+    welcomeLayout->setSpacing(13);
+    auto *welcomeLogo = new QLabel;
+    welcomeLogo->setAlignment(Qt::AlignCenter);
+    welcomeLogo->setPixmap(IconFactory::pixmap(QStringLiteral("twitch"), QColor("#FFFFFF"), 48));
+    welcomeLayout->addWidget(welcomeLogo);
+    auto *welcomeTitle = new QLabel(QStringLiteral("Добро пожаловать в Twitch Farming"));
+    welcomeTitle->setObjectName(QStringLiteral("overlayTitle"));
+    welcomeTitle->setAlignment(Qt::AlignCenter);
+    welcomeTitle->setWordWrap(true);
+    welcomeLayout->addWidget(welcomeTitle);
+    auto *welcomeDescription = new QLabel(QStringLiteral("Подключи Twitch, чтобы использовать Channel Points и автоматический просмотр. Kick и Drops будут доступны после переноса соответствующих модулей."));
+    welcomeDescription->setObjectName(QStringLiteral("overlayText"));
+    welcomeDescription->setAlignment(Qt::AlignCenter);
+    welcomeDescription->setWordWrap(true);
+    welcomeLayout->addWidget(welcomeDescription);
+    welcomeCode_ = new QLabel(QStringLiteral("Нажми «Войти через Twitch»"));
+    welcomeCode_->setObjectName(QStringLiteral("welcomeCode"));
+    welcomeCode_->setAlignment(Qt::AlignCenter);
+    welcomeLayout->addWidget(welcomeCode_);
+    auto *login = new QPushButton(QStringLiteral("Войти через Twitch"));
+    login->setObjectName(QStringLiteral("primaryButton"));
+    login->setIcon(IconFactory::icon(QStringLiteral("login"), QColor("#FFFFFF"), 17));
+    login->setMinimumHeight(42);
+    connect(login, &QPushButton::clicked, this, [this, login] {
+        login->setEnabled(false);
+        login->setText(QStringLiteral("Запрашиваю код…"));
+        welcomeCode_->setText(QStringLiteral("Получение кода подтверждения"));
+        welcomeStatus_->setText(QStringLiteral("Подключаюсь к Twitch…"));
+        twitchAuth_->startLogin();
+    });
+    welcomeLayout->addWidget(login);
+    auto *open = new QPushButton(QStringLiteral("Открыть страницу подтверждения"));
+    open->setObjectName(QStringLiteral("secondaryButton"));
+    open->setIcon(IconFactory::icon(QStringLiteral("external"), QColor("#C7B9DD"), 16));
+    open->setEnabled(false);
+    browserButton_ = open;
+    connect(open, &QPushButton::clicked, this, [this] {
+        if (!verificationUrl_.isEmpty())
+            QDesktopServices::openUrl(QUrl(verificationUrl_));
+    });
+    welcomeLayout->addWidget(open);
+    welcomeStatus_ = new QLabel(QStringLiteral("После нажатия откроется страница подтверждения Twitch."));
+    welcomeStatus_->setObjectName(QStringLiteral("overlayText"));
+    welcomeStatus_->setAlignment(Qt::AlignCenter);
+    welcomeStatus_->setWordWrap(true);
+    welcomeLayout->addWidget(welcomeStatus_);
+    welcomeOuter->addWidget(welcomeCard, 0, Qt::AlignHCenter);
+    welcomeOuter->addStretch();
+    welcomeOverlay_->setGeometry(root->rect());
+    welcomeOverlay_->hide();
+}
+
+void MainWindow::showWelcomeOverlay(const QString &message)
+{
+    if (!welcomeOverlay_)
+        return;
+    if (initializationOverlay_)
+        initializationOverlay_->hide();
+    if (welcomeStatus_ && !message.isEmpty())
+        welcomeStatus_->setText(message);
+    welcomeOverlay_->setGeometry(centralWidget()->rect());
+    welcomeOverlay_->show();
+    welcomeOverlay_->raise();
+}
+
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    if (centralWidget()) {
+        if (initializationOverlay_)
+            initializationOverlay_->setGeometry(centralWidget()->rect());
+        if (welcomeOverlay_)
+            welcomeOverlay_->setGeometry(centralWidget()->rect());
+    }
+}
+
 void MainWindow::refreshChannelList()
 {
     if (!channelList_)
@@ -595,15 +746,16 @@ void MainWindow::refreshChannelList()
 void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
-        QWidget { background:#0C0C15; color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
-        QMainWindow { background:#0C0C15; }
+        QWidget { color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
+        QMainWindow, #appRoot, #pages { background:#0C0C15; }
+        QLabel { background:transparent; border:0; }
         #topbar { background:#10101A; border-bottom:1px solid #28263A; }
         #globalSearch { background:#191725; border:1px solid #514071; border-radius:15px; padding:6px 12px; color:#EEE8FA; }
         #globalSearch:focus { border-color:#A36BFF; }
         #topPill { color:#75DDB2; background:#1B2928; border:1px solid #315747; border-radius:10px; padding:5px 9px; font-size:8pt; font-weight:800; }
         #topMeta { color:#BDB5CC; font-size:8pt; padding:4px; }
         #sidebar { background:#11101B; border-right:1px solid #2B263D; }
-        #brandIcon { color:#F4EFFF; background:#8A4DE8; border:0; border-radius:13px; font-size:30pt; font-weight:900; margin:0 78px; }
+        #brandIcon { background:#914DE8; border:0; border-radius:14px; }
         #brand { color:#F5F1FF; font-size:14pt; font-weight:900; letter-spacing:1px; padding:2px 0 8px; }
         #navigation { background:transparent; border:0; outline:0; }
         #navigation::item { min-height:43px; padding:0 12px; margin:2px 0; border-radius:9px; color:#AFA9C0; }
@@ -613,7 +765,6 @@ void MainWindow::applyTheme()
         #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
         #accountName { color:#E8E2F2; font-weight:700; }
         #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
-        #pages { background:#0C0C15; }
         #pageTitle { color:#FFFFFF; font-size:20pt; font-weight:900; }
         #pageHint { color:#918BA2; font-size:9pt; }
         #activePanel { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #211B31,stop:1 #171522); border:1px solid #45365E; border-radius:12px; }
@@ -633,6 +784,13 @@ void MainWindow::applyTheme()
         QPushButton:disabled { color:#696575; background:#181720; border-color:#282632; }
         QPushButton#primaryButton { background:#8748E8; border:1px solid #9D69F4; color:white; }
         QPushButton#primaryButton:hover { background:#995CF5; }
+        #initializationOverlay, #welcomeOverlay { background:rgba(8,7,14,238); border:0; }
+        #initializationCard, #welcomeCard { background:#171522; border:1px solid #594176; border-radius:15px; }
+        #overlayTitle { color:#F5F0FF; font-size:17pt; font-weight:900; padding:3px; }
+        #overlayText { color:#AAA2B9; font-size:9pt; padding:4px; }
+        #welcomeCode { color:#D8C1FF; background:#100E19; border:1px solid #45365E; border-radius:9px; padding:13px; font-family:Consolas; font-size:18pt; font-weight:900; letter-spacing:2px; }
+        QProgressBar { background:#100E19; border:0; border-radius:3px; max-height:5px; }
+        QProgressBar::chunk { background:#9856F0; border-radius:3px; }
         QScrollBar:vertical { background:transparent; width:8px; margin:2px; }
         QScrollBar::handle:vertical { background:#51475C; min-height:28px; border-radius:4px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical, QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; height:0; }
