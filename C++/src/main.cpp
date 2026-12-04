@@ -2,10 +2,7 @@
 
 #include <QApplication>
 #include <QFont>
-#include <QFontDatabase>
-#include <QPalette>
 #include <QStyleFactory>
-#include <QTimer>
 
 int main(int argc, char *argv[])
 {
@@ -20,7 +17,11 @@ int main(int argc, char *argv[])
 
     MainWindow window;
     window.show();
-    if (application.arguments().contains(QStringLiteral("--smoke-test")))
-        QTimer::singleShot(1500, &application, &QCoreApplication::quit);
+
+    if (application.arguments().contains(QStringLiteral("--smoke-test"))) {
+        application.processEvents();
+        return 0;
+    }
+
     return application.exec();
 }
