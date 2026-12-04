@@ -365,6 +365,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             authButton_->setText(QStringLiteral("Подключить Twitch"));
             authCode_->setText(QStringLiteral("Код появится после запроса"));
             logoutButton_->setEnabled(false);
+            showWelcomeOverlay(QStringLiteral("Аккаунт Twitch отключён. Подключи его снова для запуска фарма."));
         });
     }
     if (title == QStringLiteral("События и журнал")) {
@@ -526,7 +527,7 @@ void MainWindow::buildInterface()
     search->setMaximumWidth(310);
     topLayout->addWidget(search, 1);
     topLayout->addStretch();
-    auto *farmPill = new QLabel(QStringLiteral("●  ФАРМ TWITCH + KICK"));
+    auto *farmPill = new QLabel(QStringLiteral("●  ФАРМ TWITCH"));
     farmPill->setObjectName(QStringLiteral("topPill"));
     topLayout->addWidget(farmPill);
     auto *pointsPill = new QLabel(QStringLiteral("◉  Очки Twitch"));
@@ -584,7 +585,7 @@ void MainWindow::buildInterface()
     accountLayout->addWidget(accountAvatar);
     accountLayout->addWidget(accountNameLabel_, 1);
     side->addWidget(account);
-    status_ = new QLabel(QStringLiteral("●  C++ PORT · FOUNDATION"));
+    status_ = new QLabel(QStringLiteral("●  NATIVE C++ · PREVIEW"));
     status_->setObjectName(QStringLiteral("status"));
     side->addWidget(status_);
 
@@ -750,7 +751,7 @@ void MainWindow::refreshChannelList()
             : QStringLiteral("TWITCH  ·  %1").arg(channel);
         const QString points = channelPointsText_.value(channel);
         const QString fullLabel = points.isEmpty() ? label : label + QStringLiteral("  ·  ") + points;
-        auto *item = new QListWidgetItem(fullLabel);
+        auto *item = new QListWidgetItem(IconFactory::icon(kick ? QStringLiteral("kick") : QStringLiteral("twitch"), kick ? QColor("#53E3A6") : QColor("#A970FF"), 20), fullLabel);
         item->setData(Qt::UserRole, channel);
         channelList_->addItem(item);
     }
