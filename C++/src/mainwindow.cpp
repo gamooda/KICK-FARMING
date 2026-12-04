@@ -249,6 +249,16 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         channelsLayout->addWidget(channelInput_);
         channelsLayout->addLayout(channelButtons);
         channelsLayout->addWidget(channelStatus_);
+        farmStatus_ = new QLabel(QStringLiteral("Фарм не запущен"));
+        farmStatus_->setObjectName(QStringLiteral("channelStatus"));
+        farmSlots_ = new QLabel(QStringLiteral("Активные слоты: —"));
+        farmSlots_->setObjectName(QStringLiteral("channelStatus"));
+        farmToggleButton_ = new QPushButton(QStringLiteral("Запустить фарм"));
+        farmToggleButton_->setObjectName(QStringLiteral("primaryButton"));
+        farmToggleButton_->setEnabled(false);
+        channelsLayout->addWidget(farmStatus_);
+        channelsLayout->addWidget(farmSlots_);
+        channelsLayout->addWidget(farmToggleButton_);
         layout->addWidget(channelsPanel);
         refreshChannelList();
 
