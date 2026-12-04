@@ -129,7 +129,7 @@ void TwitchApiClient::fetchProfileBatch(const QJsonArray &followed, int offset, 
 
     QUrl url(QStringLiteral("https://api.twitch.tv/helix/users"));
     QUrlQuery query;
-    const int end = qMin(offset + 100, followed.size());
+    const int end = qMin(offset + 100, static_cast<int>(followed.size()));
     for (int index = offset; index < end; ++index) {
         const QString id = followed.at(index).toObject().value(QStringLiteral("broadcaster_id")).toString();
         if (!id.isEmpty())
@@ -159,7 +159,7 @@ void TwitchApiClient::fetchStreamBatch(const QJsonArray &profiles, const QJsonAr
 
     QUrl url(QStringLiteral("https://api.twitch.tv/helix/streams"));
     QUrlQuery query;
-    const int end = qMin(offset + 100, profiles.size());
+    const int end = qMin(offset + 100, static_cast<int>(profiles.size()));
     for (int index = offset; index < end; ++index) {
         const QString id = profiles.at(index).toObject().value(QStringLiteral("id")).toString();
         if (!id.isEmpty())
