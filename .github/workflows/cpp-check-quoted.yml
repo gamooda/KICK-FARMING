@@ -1,0 +1,15 @@
+name: Cpp Check
+
+"on":
+  push:
+    branches:
+      - feature/cpp-native-port
+    paths:
+      - ".github/workflows/cpp-check-quoted.yml"
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo workflow-parser-ok
