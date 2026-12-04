@@ -17,12 +17,18 @@ TwitchAuthManager::TwitchAuthManager(QObject *parent)
     : QObject(parent)
 {
     pollTimer_.setSingleShot(false);
+    expiryTimer_.setSingleShot(true);
     connect(&pollTimer_, &QTimer::timeout, this, &TwitchAuthManager::pollDeviceToken);
+    connect(&expiryTimer_, &QTimer::timeout, this, [this] {
+        if (!authenticated_ && !cancelled_ && !deviceCode_.isEmpty())
+            finishFailure(QStringLiteral("Срок действия кода Twitch истёк. Запусти подключение заново."));
+    });
 }
 
 void TwitchAuthManager::startLogin()
 {
     cancel();
+    expiryTimer_.stop();
     cancelled_ = false;
     authenticated_ = false;
     accessToken_.clear();
@@ -41,9 +47,13 @@ void TwitchAuthManager::cancel()
 {
     cancelled_ = true;
     pollTimer_.stop();
+    expiryTimer_.stop();
     if (activeReply_) {
-        activeReply_->abort();
+        QNetworkReply *reply = activeReply_.data();
         activeReply_.clear();
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
     }
 }
 
@@ -110,10 +120,7 @@ void TwitchAuthManager::requestDeviceCode()
         emit deviceCodeReady(userCode_, verificationUrl_);
         emit statusChanged(QStringLiteral("Ожидаю подтверждения кода в Twitch."));
         pollTimer_.start(pollInterval_ * 1000);
-        QTimer::singleShot(expiresIn * 1000, this, [this] {
-            if (!authenticated_ && !cancelled_ && !deviceCode_.isEmpty())
-                finishFailure(QStringLiteral("Срок действия кода Twitch истёк. Запусти подключение заново."));
-        });
+        expiryTimer_.start(expiresIn * 1000);
         reply->deleteLater();
     });
 }
@@ -224,6 +231,7 @@ void TwitchAuthManager::validateAccessToken(const QString &token)
         }
 
         authenticated_ = true;
+        expiryTimer_.stop();
         deviceCode_.clear();
         reply->deleteLater();
         emit statusChanged(QStringLiteral("Аккаунт Twitch подключён."));
@@ -234,6 +242,8 @@ void TwitchAuthManager::validateAccessToken(const QString &token)
 void TwitchAuthManager::finishFailure(const QString &message)
 {
     pollTimer_.stop();
+    expiryTimer_.stop();
+    cancelled_ = true;
     deviceCode_.clear();
     if (activeReply_) {
         activeReply_->abort();
