@@ -995,8 +995,11 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
         }
     }
     if (auto *widget = qobject_cast<QWidget *>(watched)) {
-        if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QScrollBar *>(widget))
+        if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QScrollBar *>(widget)) {
             widget->setContextMenuPolicy(Qt::NoContextMenu);
+            if (event->type() == QEvent::ContextMenu)
+                return true;
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -1018,7 +1021,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
                 cards.append(item->widget());
             delete item;
         }
-        const int columns = followersScroll_->viewport()->width() < 820 ? 2 : 3;
+        const int columns = followersScroll_->viewport()->width() < 700 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
@@ -1059,6 +1062,8 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
         const QDateTime followed = QDateTime::fromString(profile.value(QStringLiteral("followed_at")).toString(), Qt::ISODate);
         auto *card = new QFrame(followersWrap_);
         card->setObjectName(QStringLiteral("followerCard"));
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        card->setAutoFillBackground(false);
         card->setProperty("added", added);
         auto *row = new QHBoxLayout(card);
         row->setContentsMargins(10, 10, 10, 10);
@@ -1107,7 +1112,7 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
             twitchApi_->fetchFollowedChannels();
         });
         row->addWidget(addButton);
-        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 820 ? 2 : 3;
+        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 700 ? 2 : 3;
         followersGrid_->addWidget(card, rowIndex / columns, rowIndex % columns);
         ++rowIndex;
         if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
@@ -1225,7 +1230,7 @@ void MainWindow::applyTheme()
         #navigation::item:hover { background:#211D31; color:white; }
         #navigation::item:selected { background:#392653; border:1px solid #63458C; color:#E9DBFF; }
         #accountFooter { background:#191724; border:1px solid #322A43; border-radius:9px; }
-        #accountAvatar { background:#A51A82; border-radius:50%; color:white; font-size:13pt; font-weight:900; }
+        #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
         #accountName { color:#E8E2F2; font-weight:700; }
         #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
         #pageTitle { color:#FFFFFF; font-size:20pt; font-weight:900; }
@@ -1254,14 +1259,14 @@ void MainWindow::applyTheme()
         #settingCard { background:#171522; border:1px solid #37314D; border-radius:11px; }
         #mutedText { color:#AAA2B9; padding:2px 1px; }
         #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
-        #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:50%; font-size:18pt; font-weight:900; }
+        #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
         QCheckBox#switchCheck { spacing:10px; color:#D9D2E5; padding:5px 2px; }
         QCheckBox#switchCheck::indicator { width:0px; height:0px; border:0; }
         #followersScroll, #settingsScroll { background:transparent; border:0; }
-        #followerCard { background:#171522; border:1px solid #37314D; border-radius:10px; }
-        #followerCard QWidget { background:transparent; }
+        QFrame#followerCard { background-color:#171522; border:1px solid #403052; border-radius:10px; }
+        #followerCard QWidget, #followerCard QLabel { background-color:transparent; }
         #followerCard[added="true"] { border-color:#3E624F; }
-        #followerAvatar { background:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
+        QLabel#followerAvatar { background-color:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
         #followerName { color:#F5F0FF; font-size:10pt; font-weight:800; padding:2px 1px; }
         #followerLogin { color:#A69BB9; font-size:8pt; padding:1px; }
         #followerMeta { color:#BDB4CB; font-size:8pt; padding:2px 1px; }
