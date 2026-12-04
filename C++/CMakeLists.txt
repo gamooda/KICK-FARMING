@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 project(TwitchFarmingCpp LANGUAGES CXX)
-set(APP_VERSION "1.0.0" CACHE STRING "Application version")
+set(APP_VERSION "0.1.0" CACHE STRING "Application version")
+set(APP_RELEASE_TAG "unknown" CACHE STRING "Application release tag")
+set(APP_COMMIT_SHA "unknown" CACHE STRING "Application commit SHA")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
