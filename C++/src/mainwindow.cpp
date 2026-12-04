@@ -29,6 +29,17 @@
 #include <QWidget>
 #include <QProgressBar>
 #include <QResizeEvent>
+#include <QGridLayout>
+#include <QScrollArea>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QSlider>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QPixmap>
+#include <QDateTime>
+#include <QFileDialog>
+#include <QSizePolicy>
 
 namespace {
 const QStringList pageNames{
@@ -50,6 +61,7 @@ MainWindow::MainWindow(QWidget *parent)
     setMinimumSize(920, 620);
     config_.load();
     twitchAuth_ = new TwitchAuthManager(this);
+    imageNetwork_ = new QNetworkAccessManager(this);
     twitchApi_ = new TwitchApiClient(this);
     farmEngine_ = new TwitchFarmEngine(this);
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
@@ -105,46 +117,36 @@ MainWindow::MainWindow(QWidget *parent)
             farmToggleButton_->setEnabled(true);
     });
     connect(twitchApi_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
+        const QString display = profile.value(QStringLiteral("display_name")).toString(profile.value(QStringLiteral("login")).toString());
         if (authStatus_)
-            authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(profile.value(QStringLiteral("display_name")).toString(profile.value(QStringLiteral("login")).toString())));
+            authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(display));
+        if (settingsTwitchName_)
+            settingsTwitchName_->setText(display);
+        if (settingsTwitchStatus_)
+            settingsTwitchStatus_->setText(QStringLiteral("АККАУНТ ПОДКЛЮЧЁН"));
+        if (accountNameLabel_)
+            accountNameLabel_->setText(display);
+        const QString avatarUrl = profile.value(QStringLiteral("profile_image_url")).toString();
+        if (accountAvatarLabel_)
+            loadAvatar(accountAvatarLabel_, avatarUrl, 34);
+        if (settingsTwitchAvatar_)
+            loadAvatar(settingsTwitchAvatar_, avatarUrl, 52);
     });
     connect(twitchApi_, &TwitchApiClient::followedChannelsReady, this, [this](const QJsonArray &channels) {
-        if (!followersList_)
-            return;
-        followersList_->clear();
-        QVector<QJsonObject> sorted;
-        sorted.reserve(channels.size());
-        for (const QJsonValue &value : channels)
-            sorted.append(value.toObject());
-        std::sort(sorted.begin(), sorted.end(), [](const QJsonObject &left, const QJsonObject &right) {
-            const bool leftLive = left.value(QStringLiteral("is_live")).toBool();
-            const bool rightLive = right.value(QStringLiteral("is_live")).toBool();
-            if (leftLive != rightLive)
-                return leftLive;
-            return left.value(QStringLiteral("viewer_count")).toInt() > right.value(QStringLiteral("viewer_count")).toInt();
-        });
-        for (const QJsonObject &profile : sorted) {
-            const QString login = profile.value(QStringLiteral("login")).toString();
-            const QString displayName = profile.value(QStringLiteral("display_name")).toString(login);
-            const bool live = profile.value(QStringLiteral("is_live")).toBool();
-            const int viewers = profile.value(QStringLiteral("viewer_count")).toInt();
-            const QString label = live
-                ? QStringLiteral("●  %1  ·  %2 зрителей").arg(displayName).arg(viewers)
-                : QStringLiteral("%1  ·  офлайн").arg(displayName);
-            auto *item = new QListWidgetItem(label);
-            item->setData(Qt::UserRole, login);
-            const QString game = profile.value(QStringLiteral("game_name")).toString();
-            const QString title = profile.value(QStringLiteral("stream_title")).toString();
-            item->setToolTip(live ? QStringLiteral("%1\n%2").arg(game, title) : login);
-            followersList_->addItem(item);
-        }
-        followersStatus_->setText(QStringLiteral("Загружено каналов: %1").arg(channels.size()));
+        renderFollowers(channels);
     });
     connect(twitchApi_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &) {
         const QString suffix = pointsName.isEmpty()
             ? QString::number(balance)
             : QStringLiteral("%1 %2").arg(balance).arg(pointsName);
         channelPointsText_.insert(login, suffix);
+        channelPointBalances_.insert(login, balance);
+        if (topPointsLabel_) {
+            int total = 0;
+            for (auto it = channelPointBalances_.cbegin(); it != channelPointBalances_.cend(); ++it)
+                total += it.value();
+            topPointsLabel_->setText(QStringLiteral("◉  %1 очков").arg(total));
+        }
         refreshChannelList();
     });
     connect(twitchApi_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
@@ -435,71 +437,237 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         loadLog();
     }
     if (title == QStringLiteral("Настройки")) {
-        auto *panel = new QFrame;
-        panel->setObjectName(QStringLiteral("channelsPanel"));
-        auto *panelLayout = new QVBoxLayout(panel);
-        panelLayout->setContentsMargins(16, 14, 16, 14);
-        panelLayout->setSpacing(10);
-        auto *panelTitle = new QLabel(QStringLiteral("Хранение данных"));
-        panelTitle->setObjectName(QStringLiteral("authTitle"));
-        auto *path = new QLabel(QStringLiteral("Папка настроек: %1").arg(config_.directory()));
-        path->setObjectName(QStringLiteral("channelStatus"));
-        path->setWordWrap(true);
-        auto *openFolder = new QPushButton(QStringLiteral("Открыть папку приложения"));
-        openFolder->setObjectName(QStringLiteral("secondaryButton"));
-        connect(openFolder, &QPushButton::clicked, this, [this] {
+        auto *gridWrap = new QWidget;
+        auto *grid = new QGridLayout(gridWrap);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(12);
+        grid->setVerticalSpacing(12);
+        grid->setColumnStretch(0, 1);
+        grid->setColumnStretch(1, 1);
+        const auto makeCard = [](const QString &eyebrow, const QString &description) {
+            auto *card = new QFrame;
+            card->setObjectName(QStringLiteral("settingCard"));
+            auto *box = new QVBoxLayout(card);
+            box->setContentsMargins(14, 12, 14, 12);
+            box->setSpacing(8);
+            auto *titleLabel = new QLabel(eyebrow);
+            titleLabel->setObjectName(QStringLiteral("sectionCaption"));
+            auto *hint = new QLabel(description);
+            hint->setObjectName(QStringLiteral("mutedText"));
+            hint->setWordWrap(true);
+            box->addWidget(titleLabel);
+            if (!description.isEmpty())
+                box->addWidget(hint);
+            return card;
+        };
+        auto *accounts = makeCard(QStringLiteral("АККАУНТЫ"), QStringLiteral("Подключение платформ и управление сохранёнными сессиями."));
+        auto *accountBox = qobject_cast<QVBoxLayout *>(accounts->layout());
+        auto *twitchRow = new QHBoxLayout;
+        settingsTwitchAvatar_ = new QLabel(QStringLiteral("T"));
+        settingsTwitchAvatar_->setObjectName(QStringLiteral("accountAvatarLarge"));
+        settingsTwitchAvatar_->setFixedSize(52, 52);
+        settingsTwitchAvatar_->setAlignment(Qt::AlignCenter);
+        auto *twitchInfo = new QVBoxLayout;
+        settingsTwitchName_ = new QLabel(QStringLiteral("Аккаунт Twitch не подключён"));
+        settingsTwitchName_->setObjectName(QStringLiteral("sectionTitle"));
+        settingsTwitchStatus_ = new QLabel(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
+        settingsTwitchStatus_->setObjectName(QStringLiteral("mutedText"));
+        twitchInfo->addWidget(settingsTwitchName_);
+        twitchInfo->addWidget(settingsTwitchStatus_);
+        twitchRow->addWidget(settingsTwitchAvatar_);
+        twitchRow->addLayout(twitchInfo, 1);
+        accountBox->addLayout(twitchRow);
+        auto *twitchLogin = new QLineEdit;
+        twitchLogin->setPlaceholderText(QStringLiteral("Логин Twitch"));
+        twitchLogin->setText(config_.username());
+        accountBox->addWidget(twitchLogin);
+        auto *twitchActions = new QHBoxLayout;
+        auto *connectTwitch = new QPushButton(QStringLiteral("Подключить"));
+        connectTwitch->setObjectName(QStringLiteral("primaryButton"));
+        connectTwitch->setIcon(IconFactory::icon(QStringLiteral("login"), QColor("#FFFFFF"), 15));
+        auto *disconnectTwitch = new QPushButton(QStringLiteral("Выйти"));
+        disconnectTwitch->setIcon(IconFactory::icon(QStringLiteral("logout"), QColor("#C7B9DD"), 15));
+        auto *openData = new QPushButton(QStringLiteral("Папка с данными"));
+        openData->setIcon(IconFactory::icon(QStringLiteral("folder"), QColor("#C7B9DD"), 15));
+        twitchActions->addWidget(connectTwitch);
+        twitchActions->addWidget(disconnectTwitch);
+        twitchActions->addWidget(openData);
+        accountBox->addLayout(twitchActions);
+        connect(connectTwitch, &QPushButton::clicked, this, [this, twitchLogin] {
+            if (!twitchLogin->text().trimmed().isEmpty())
+                config_.setUsername(twitchLogin->text().trimmed());
+            showWelcomeOverlay();
+            twitchAuth_->startLogin();
+        });
+        connect(disconnectTwitch, &QPushButton::clicked, this, [this] {
+            farmEngine_->stop();
+            farmEngine_->setCredentials(QString(), QString());
+            twitchAuth_->logout();
+            config_.setUsername(QString());
+            if (settingsTwitchName_)
+                settingsTwitchName_->setText(QStringLiteral("Аккаунт Twitch не подключён"));
+            if (settingsTwitchStatus_)
+                settingsTwitchStatus_->setText(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
+            if (accountNameLabel_)
+                accountNameLabel_->setText(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
+        });
+        connect(openData, &QPushButton::clicked, this, [this] {
             QDesktopServices::openUrl(QUrl::fromLocalFile(config_.directory()));
         });
-        panelLayout->addWidget(panelTitle);
-        panelLayout->addWidget(path);
-        panelLayout->addWidget(openFolder, 0, Qt::AlignLeft);
-        layout->addWidget(panel);
+        auto *kickLabel = new QLabel(QStringLiteral("KICK  ·  Не подключён"));
+        kickLabel->setObjectName(QStringLiteral("sectionTitle"));
+        auto *kickHint = new QLabel(QStringLiteral("Авторизация и Kick-фарм ещё не перенесены в C++-версию."));
+        kickHint->setObjectName(QStringLiteral("mutedText"));
+        kickHint->setWordWrap(true);
+        accountBox->addSpacing(5);
+        accountBox->addWidget(kickLabel);
+        accountBox->addWidget(kickHint);
+        auto *kickButton = new QPushButton(QStringLiteral("Подключить Kick"));
+        kickButton->setEnabled(false);
+        kickButton->setToolTip(QStringLiteral("Kick-модуль пока не перенесён."));
+        accountBox->addWidget(kickButton);
+        grid->addWidget(accounts, 0, 0);
+
+        auto *actions = makeCard(QStringLiteral("ДЕЙСТВИЯ ФАРМА"), QStringLiteral("Сохраняются локально. Функции станут активны после переноса соответствующих модулей."));
+        auto *actionBox = qobject_cast<QVBoxLayout *>(actions->layout());
+        const QList<QPair<QString, QString>> optionNames{
+            {QStringLiteral("claim_drops"), QStringLiteral("Twitch Drops")},
+            {QStringLiteral("watch_streak"), QStringLiteral("Серии просмотров")},
+            {QStringLiteral("claim_moments"), QStringLiteral("Моменты")},
+            {QStringLiteral("follow_raid"), QStringLiteral("Рейды")},
+            {QStringLiteral("make_predictions"), QStringLiteral("Прогнозы")},
+            {QStringLiteral("chat"), QStringLiteral("IRC-чат")}
+        };
+        const QJsonObject savedOptions = config_.options();
+        for (const auto &entry : optionNames) {
+            auto *check = new QCheckBox(entry.second);
+            check->setObjectName(QStringLiteral("switchCheck"));
+            check->setChecked(savedOptions.value(entry.first).toBool(true));
+            optionSwitches_.insert(entry.first, check);
+            actionBox->addWidget(check);
+        }
+        grid->addWidget(actions, 1, 0);
+
+        auto *update = makeCard(QStringLiteral("ОБНОВЛЕНИЕ"), QStringLiteral("Проверка новой версии приложения."));
+        auto *updateBox = qobject_cast<QVBoxLayout *>(update->layout());
+        auto *version = new QLabel(QStringLiteral("Текущая версия: C++ Preview"));
+        version->setObjectName(QStringLiteral("mutedText"));
+        auto *checkUpdate = new QPushButton(QStringLiteral("Проверить"));
+        checkUpdate->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
+        checkUpdate->setEnabled(false);
+        checkUpdate->setToolTip(QStringLiteral("Проверка обновлений ещё не перенесена."));
+        updateBox->addWidget(version);
+        updateBox->addWidget(checkUpdate, 0, Qt::AlignLeft);
+        grid->addWidget(update, 0, 1);
+
+        auto *application = makeCard(QStringLiteral("ПРИЛОЖЕНИЕ"), QStringLiteral("Локальные параметры интерфейса и поведения окна."));
+        auto *appBox = qobject_cast<QVBoxLayout *>(application->layout());
+        auto *languageRow = new QHBoxLayout;
+        auto *languageText = new QLabel(QStringLiteral("Язык интерфейса"));
+        languageText->setObjectName(QStringLiteral("mutedText"));
+        languageCombo_ = new QComboBox;
+        languageCombo_->addItem(QStringLiteral("Русский"), QStringLiteral("ru"));
+        languageCombo_->addItem(QStringLiteral("English"), QStringLiteral("en"));
+        languageCombo_->setCurrentIndex(0);
+        languageRow->addWidget(languageText, 1);
+        languageRow->addWidget(languageCombo_);
+        appBox->addLayout(languageRow);
+        soundSwitch_ = new QCheckBox(QStringLiteral("Звуки интерфейса"));
+        soundSwitch_->setObjectName(QStringLiteral("switchCheck"));
+        appBox->addWidget(soundSwitch_);
+        auto *volumeRow = new QHBoxLayout;
+        auto *volumeLabel = new QLabel(QStringLiteral("Громкость"));
+        volumeLabel->setObjectName(QStringLiteral("mutedText"));
+        volumeSlider_ = new QSlider(Qt::Horizontal);
+        volumeSlider_->setRange(0, 100);
+        volumeSlider_->setValue(65);
+        volumeRow->addWidget(volumeLabel);
+        volumeRow->addWidget(volumeSlider_, 1);
+        appBox->addLayout(volumeRow);
+        const QJsonObject savedApp = config_.appSettings();
+        const QList<QPair<QString, QString>> appNames{
+            {QStringLiteral("minimize_to_tray"), QStringLiteral("Сворачивать в трей")},
+            {QStringLiteral("auto_start_farm"), QStringLiteral("Запускать фарм автоматически")}
+        };
+        for (const auto &entry : appNames) {
+            auto *check = new QCheckBox(entry.second);
+            check->setObjectName(QStringLiteral("switchCheck"));
+            check->setChecked(savedApp.value(entry.first).toBool(false));
+            appSwitches_.insert(entry.first, check);
+            appBox->addWidget(check);
+        }
+        auto *cacheButtons = new QGridLayout;
+        const QStringList cacheLabels{QStringLiteral("Кэш аватарок"), QStringLiteral("Кэш валют"), QStringLiteral("Обновить валюты")};
+        const QStringList cacheIcons{QStringLiteral("image"), QStringLiteral("trash"), QStringLiteral("palette")};
+        for (int i = 0; i < cacheLabels.size(); ++i) {
+            auto *button = new QPushButton(cacheLabels.at(i));
+            button->setIcon(IconFactory::icon(cacheIcons.at(i), QColor("#C7B9DD"), 14));
+            button->setEnabled(false);
+            button->setToolTip(QStringLiteral("Эта функция ещё не перенесена."));
+            cacheButtons->addWidget(button, i / 2, i % 2);
+        }
+        appBox->addLayout(cacheButtons);
+        grid->addWidget(application, 1, 1);
+        layout->addWidget(gridWrap);
+        auto *save = new QPushButton(QStringLiteral("Сохранить настройки"));
+        save->setObjectName(QStringLiteral("primaryButton"));
+        save->setIcon(IconFactory::icon(QStringLiteral("save"), QColor("#FFFFFF"), 16));
+        connect(save, &QPushButton::clicked, this, &MainWindow::saveSettingsControls);
+        layout->addWidget(save);
+        refreshSettingsControls();
     }
     if (title == QStringLiteral("Фолловеры")) {
-        auto *panel = new QFrame;
-        panel->setObjectName(QStringLiteral("channelsPanel"));
-        auto *panelLayout = new QVBoxLayout(panel);
-        panelLayout->setContentsMargins(20, 18, 20, 18);
-        panelLayout->setSpacing(10);
-
-        auto *panelTitle = new QLabel(QStringLiteral("Подписки Twitch"));
-        panelTitle->setObjectName(QStringLiteral("authTitle"));
-        followersStatus_ = new QLabel(QStringLiteral("Подключи Twitch для загрузки подписок."));
-        followersStatus_->setObjectName(QStringLiteral("channelStatus"));
-        followersList_ = new QListWidget;
-        followersList_->setObjectName(QStringLiteral("channelList"));
-        followersList_->setMinimumHeight(300);
-        refreshFollowersButton_ = new QPushButton(QStringLiteral("Обновить подписки"));
-        refreshFollowersButton_->setObjectName(QStringLiteral("secondaryButton"));
-        addFollowerButton_ = new QPushButton(QStringLiteral("Добавить выбранный канал"));
-        addFollowerButton_->setObjectName(QStringLiteral("primaryButton"));
-
-        panelLayout->addWidget(panelTitle);
-        panelLayout->addWidget(followersStatus_);
-        panelLayout->addWidget(followersList_);
-        panelLayout->addWidget(refreshFollowersButton_);
-        panelLayout->addWidget(addFollowerButton_);
-        layout->addWidget(panel);
-
+        auto *toolbar = new QHBoxLayout;
+        refreshFollowersButton_ = new QPushButton(QStringLiteral("Обновить"));
+        refreshFollowersButton_->setObjectName(QStringLiteral("primaryButton"));
+        refreshFollowersButton_->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#FFFFFF"), 15));
+        followersInput_ = new QLineEdit;
+        followersInput_->setPlaceholderText(QStringLiteral("Логин Twitch или Kick"));
+        auto *add = new QPushButton(QStringLiteral("+ Добавить"));
+        add->setObjectName(QStringLiteral("secondaryButton"));
+        add->setIcon(IconFactory::icon(QStringLiteral("plus"), QColor("#C7B9DD"), 15));
+        toolbar->addWidget(refreshFollowersButton_);
+        toolbar->addWidget(followersInput_, 1);
+        toolbar->addWidget(add);
+        layout->addLayout(toolbar);
+        followersCount_ = new QLabel(QStringLiteral("Найдено подписок: 0"));
+        followersCount_->setObjectName(QStringLiteral("mutedText"));
+        layout->addWidget(followersCount_);
+        auto *scroll = new QScrollArea;
+        scroll->setObjectName(QStringLiteral("followersScroll"));
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        followersWrap_ = new QWidget;
+        followersGrid_ = new QGridLayout(followersWrap_);
+        followersGrid_->setContentsMargins(0, 0, 4, 8);
+        followersGrid_->setHorizontalSpacing(10);
+        followersGrid_->setVerticalSpacing(10);
+        for (int i = 0; i < 3; ++i)
+            followersGrid_->setColumnStretch(i, 1);
+        scroll->setWidget(followersWrap_);
+        layout->addWidget(scroll, 1);
+        followersStatus_ = followersCount_;
         connect(refreshFollowersButton_, &QPushButton::clicked, this, [this] {
-            followersStatus_->setText(QStringLiteral("Загружаю подписки Twitch…"));
-            twitchApi_->fetchFollowedChannels();
-        });
-        connect(addFollowerButton_, &QPushButton::clicked, this, [this] {
-            if (!followersList_->currentItem()) {
-                followersStatus_->setText(QStringLiteral("Сначала выбери канал."));
+            if (!twitchAuth_->isAuthenticated()) {
+                followersCount_->setText(QStringLiteral("Подключи Twitch, чтобы загрузить подписки."));
                 return;
             }
-            const QString login = followersList_->currentItem()->data(Qt::UserRole).toString();
+            followersCount_->setText(QStringLiteral("Загружаю подписки…"));
+            twitchApi_->fetchFollowedChannels();
+        });
+        connect(add, &QPushButton::clicked, this, [this] {
             QString normalized;
-            if (config_.addChannel(login, &normalized)) {
-                refreshChannelList();
-                if (twitchAuth_->isAuthenticated())
-                    twitchApi_->fetchChannelPoints(normalized);
-                followersStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
-            } else {
-                followersStatus_->setText(QStringLiteral("Канал уже добавлен или не удалось сохранить."));
+            if (!config_.addChannel(followersInput_->text(), &normalized)) {
+                followersCount_->setText(QStringLiteral("Некорректный логин или канал уже добавлен."));
+                return;
             }
+            refreshChannelList();
+            followersInput_->clear();
+            if (!normalized.startsWith(QStringLiteral("kick:")) && twitchAuth_->isAuthenticated())
+                twitchApi_->fetchChannelPoints(normalized);
+            followersCount_->setText(QStringLiteral("Канал добавлен · %1").arg(normalized));
+            if (twitchAuth_->isAuthenticated())
+                twitchApi_->fetchFollowedChannels();
         });
     }
     layout->addStretch();
@@ -520,22 +688,16 @@ void MainWindow::buildInterface()
     auto *topLayout = new QHBoxLayout(topbar);
     topLayout->setContentsMargins(16, 7, 14, 7);
     topLayout->setSpacing(12);
-    auto *search = new QLineEdit;
-    search->setObjectName(QStringLiteral("globalSearch"));
-    search->addAction(IconFactory::icon(QStringLiteral("search"), QColor("#9C91B1"), 16), QLineEdit::LeadingPosition);
-    search->setPlaceholderText(QStringLiteral("Поиск каналов..."));
-    search->setMaximumWidth(310);
-    topLayout->addWidget(search, 1);
     topLayout->addStretch();
     auto *farmPill = new QLabel(QStringLiteral("●  ФАРМ TWITCH"));
     farmPill->setObjectName(QStringLiteral("topPill"));
     topLayout->addWidget(farmPill);
-    auto *pointsPill = new QLabel(QStringLiteral("◉  Очки Twitch"));
-    pointsPill->setObjectName(QStringLiteral("topMeta"));
-    topLayout->addWidget(pointsPill);
-    auto *timerPill = new QLabel(QStringLiteral("СЕССИЯ"));
-    timerPill->setObjectName(QStringLiteral("topMeta"));
-    topLayout->addWidget(timerPill);
+    topPointsLabel_ = new QLabel(QStringLiteral("◉  — очков"));
+    topPointsLabel_->setObjectName(QStringLiteral("topMeta"));
+    topLayout->addWidget(topPointsLabel_);
+    topSessionLabel_ = new QLabel(QStringLiteral("00:00:00"));
+    topSessionLabel_->setObjectName(QStringLiteral("topMeta"));
+    topLayout->addWidget(topSessionLabel_);
     outer->addWidget(topbar);
 
     auto *body = new QWidget;
@@ -576,13 +738,13 @@ void MainWindow::buildInterface()
     account->setObjectName(QStringLiteral("accountFooter"));
     auto *accountLayout = new QHBoxLayout(account);
     accountLayout->setContentsMargins(9, 8, 9, 8);
-    auto *accountAvatar = new QLabel(QStringLiteral("G"));
-    accountAvatar->setObjectName(QStringLiteral("accountAvatar"));
-    accountAvatar->setFixedSize(34, 34);
-    accountAvatar->setAlignment(Qt::AlignCenter);
+    accountAvatarLabel_ = new QLabel(QStringLiteral("T"));
+    accountAvatarLabel_->setObjectName(QStringLiteral("accountAvatar"));
+    accountAvatarLabel_->setFixedSize(34, 34);
+    accountAvatarLabel_->setAlignment(Qt::AlignCenter);
     accountNameLabel_ = new QLabel(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
     accountNameLabel_->setObjectName(QStringLiteral("accountName"));
-    accountLayout->addWidget(accountAvatar);
+    accountLayout->addWidget(accountAvatarLabel_);
     accountLayout->addWidget(accountNameLabel_, 1);
     side->addWidget(account);
     status_ = new QLabel(QStringLiteral("●  NATIVE C++ · PREVIEW"));
@@ -605,14 +767,18 @@ void MainWindow::buildInterface()
     setCentralWidget(root);
 
     connect(navigation_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
-    connect(search, &QLineEdit::textChanged, this, [this](const QString &value) {
-        if (!channelList_)
-            return;
-        for (int i = 0; i < channelList_->count(); ++i) {
-            auto *item = channelList_->item(i);
-            item->setHidden(!item->text().contains(value, Qt::CaseInsensitive));
+    sessionClock_.start();
+    sessionUiTimer_ = new QTimer(this);
+    connect(sessionUiTimer_, &QTimer::timeout, this, [this] {
+        if (topSessionLabel_) {
+            const qint64 seconds = sessionClock_.elapsed() / 1000;
+            topSessionLabel_->setText(QStringLiteral("%1:%2:%3")
+                .arg(seconds / 3600, 2, 10, QLatin1Char('0'))
+                .arg((seconds / 60) % 60, 2, 10, QLatin1Char('0'))
+                .arg(seconds % 60, 2, 10, QLatin1Char('0')));
         }
     });
+    sessionUiTimer_->start(1000);
 }
 
 void MainWindow::buildAuthOverlays()
@@ -671,15 +837,22 @@ void MainWindow::buildAuthOverlays()
     welcomeTitle->setObjectName(QStringLiteral("overlayTitle"));
     welcomeTitle->setAlignment(Qt::AlignCenter);
     welcomeTitle->setWordWrap(true);
+    welcomeTitle->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    welcomeTitle->setMinimumHeight(welcomeTitle->fontMetrics().lineSpacing() * 2 + 12);
     welcomeLayout->addWidget(welcomeTitle);
     auto *welcomeDescription = new QLabel(QStringLiteral("Подключи Twitch, чтобы использовать Channel Points и автоматический просмотр. Kick и Drops будут доступны после переноса соответствующих модулей."));
     welcomeDescription->setObjectName(QStringLiteral("overlayText"));
     welcomeDescription->setAlignment(Qt::AlignCenter);
     welcomeDescription->setWordWrap(true);
+    welcomeDescription->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    welcomeDescription->setMinimumHeight(welcomeDescription->fontMetrics().lineSpacing() * 4 + 16);
     welcomeLayout->addWidget(welcomeDescription);
     welcomeCode_ = new QLabel(QStringLiteral("Нажми «Войти через Twitch»"));
     welcomeCode_->setObjectName(QStringLiteral("welcomeCode"));
     welcomeCode_->setAlignment(Qt::AlignCenter);
+    welcomeCode_->setWordWrap(true);
+    welcomeCode_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    welcomeCode_->setContentsMargins(8, 8, 8, 8);
     welcomeLayout->addWidget(welcomeCode_);
     auto *login = new QPushButton(QStringLiteral("Войти через Twitch"));
     welcomeLoginButton_ = login;
