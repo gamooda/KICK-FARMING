@@ -34,7 +34,9 @@ jobs:
         shell: pwsh
         run: |
           & "build-cpp/Release/TwitchFarmingCpp.exe" --smoke-test
-          if ($LASTEXITCODE -ne 0) { throw "Application startup smoke test failed." }
+          $exitCode = $LASTEXITCODE
+          Write-Host ("Smoke test exit code: 0x{0:X8}" -f [uint32]$exitCode)
+          if ($exitCode -ne 0) { throw "Application startup smoke test failed with exit code $exitCode." }
       - name: Package portable executable
         shell: pwsh
         run: |
