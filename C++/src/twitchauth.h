@@ -37,6 +37,7 @@ private:
 
     QNetworkAccessManager network_;
     QTimer pollTimer_;
+    QTimer expiryTimer_;
     QPointer<QNetworkReply> activeReply_;
     QString deviceCode_;
     QString userCode_;
