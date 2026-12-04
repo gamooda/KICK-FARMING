@@ -33,10 +33,9 @@ jobs:
       - name: Smoke test startup
         shell: pwsh
         run: |
-          & "build-cpp/Release/TwitchFarmingCpp.exe" --smoke-test
-          $exitCode = $LASTEXITCODE
-          Write-Host ("Smoke test exit code: 0x{0:X8}" -f [uint32]$exitCode)
-          if ($exitCode -ne 0) { throw "Application startup smoke test failed with exit code $exitCode." }
+          $process = Start-Process -FilePath "build-cpp/Release/TwitchFarmingCpp.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          Write-Host ("Smoke test exit code: 0x{0:X8}" -f [uint32]$process.ExitCode)
+          if ($process.ExitCode -ne 0) { throw "Application startup smoke test failed with exit code $($process.ExitCode)." }
       - name: Package portable executable
         shell: pwsh
         run: |
