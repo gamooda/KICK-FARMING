@@ -730,6 +730,8 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         save->setIcon(IconFactory::icon(QStringLiteral("save"), QColor("#FFFFFF"), 16));
         connect(save, &QPushButton::clicked, this, &MainWindow::saveSettingsControls);
         auto *settingsContent = new QWidget;
+        settingsContent->setObjectName(QStringLiteral("settingsContent"));
+        settingsContent->setAttribute(Qt::WA_StyledBackground, true);
         auto *settingsContentLayout = new QVBoxLayout(settingsContent);
         settingsContentLayout->setContentsMargins(0, 0, 4, 12);
         settingsContentLayout->setSpacing(12);
@@ -1496,7 +1498,9 @@ void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
         QWidget { color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
-        QMainWindow, #appRoot, #pages { background:#0D0D11; }
+        QMainWindow, #appRoot, #pages, #settingsContent { background:#0D0D11; }
+        QScrollArea, QScrollArea::viewport { background:transparent; border:0; }
+        QWidget#followersWrap, QWidget#settingsContent { background:#0D0D11; }
         QLabel { background:transparent; border:0; }
         #topbar { background:#0D0D11; border-bottom:1px solid #22222E; }
         #globalSearch { background:#191725; border:1px solid #514071; border-radius:15px; padding:6px 12px; color:#EEE8FA; }
