@@ -30,6 +30,11 @@ jobs:
         run: |
           windeployqt --release --compiler-runtime --no-translations --dir build-cpp/Release build-cpp/Release/TwitchFarmingCpp.exe
           if ($LASTEXITCODE -ne 0) { throw "Qt runtime deployment failed." }
+      - name: Smoke test startup
+        shell: pwsh
+        run: |
+          & "build-cpp/Release/TwitchFarmingCpp.exe" --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "Application startup smoke test failed." }
       - name: Package portable executable
         shell: pwsh
         run: |
