@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 #include "twitchauth.h"
 #include "twitchapiclient.h"
+#include "twitchfarmengine.h"
+#include "applogger.h"
 
 #include <QFrame>
 #include <QDesktopServices>
@@ -42,6 +44,7 @@ MainWindow::MainWindow(QWidget *parent)
     config_.load();
     twitchAuth_ = new TwitchAuthManager(this);
     twitchApi_ = new TwitchApiClient(this);
+    farmEngine_ = new TwitchFarmEngine(this);
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
         if (authStatus_)
             authStatus_->setText(status);
@@ -56,6 +59,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
         twitchApi_->setCredentials(twitchAuth_->accessToken(), userId);
+        farmEngine_->setCredentials(twitchAuth_->accessToken(), userId);
         twitchApi_->fetchAccountProfile();
         twitchApi_->fetchFollowedChannels();
         for (const QString &channel : config_.channels()) {
@@ -72,6 +76,8 @@ MainWindow::MainWindow(QWidget *parent)
             authCode_->setText(QStringLiteral("Аккаунт подтверждён"));
         if (logoutButton_)
             logoutButton_->setEnabled(true);
+        if (farmToggleButton_)
+            farmToggleButton_->setEnabled(true);
     });
     connect(twitchApi_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
         if (authStatus_)
@@ -120,11 +126,38 @@ MainWindow::MainWindow(QWidget *parent)
         if (followersStatus_)
             followersStatus_->setText(message);
     });
+    connect(farmEngine_, &TwitchFarmEngine::statusChanged, this, [this](const QString &status) {
+        if (farmStatus_)
+            farmStatus_->setText(status);
+        if (farmToggleButton_)
+            farmToggleButton_->setText(farmEngine_->isRunning() ? QStringLiteral("Остановить фарм") : QStringLiteral("Запустить фарм"));
+        if (addChannelButton_)
+            addChannelButton_->setEnabled(!farmEngine_->isRunning());
+        if (removeChannelButton_)
+            removeChannelButton_->setEnabled(!farmEngine_->isRunning());
+    });
+    connect(farmEngine_, &TwitchFarmEngine::activeSlotsChanged, this, [this](const QJsonArray &slots) {
+        if (!farmSlots_)
+            return;
+        QStringList names;
+        for (const QJsonValue &value : slots) {
+            const QJsonObject slot = value.toObject();
+            names.append(QStringLiteral("@%1").arg(slot.value(QStringLiteral("login")).toString()));
+        }
+        farmSlots_->setText(names.isEmpty()
+            ? QStringLiteral("Активные слоты: —")
+            : QStringLiteral("Активные слоты: %1").arg(names.join(QStringLiteral("  ·  "))));
+    });
+    connect(farmEngine_, &TwitchFarmEngine::logMessage, this, [](const QString &message) {
+        AppLogger::write(QStringLiteral("INFO"), message);
+    });
     connect(twitchAuth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
         if (authStatus_)
             authStatus_->setText(message);
         if (authButton_)
             authButton_->setEnabled(true);
+        if (farmToggleButton_)
+            farmToggleButton_->setEnabled(false);
     });
     buildInterface();
     applyTheme();
@@ -232,6 +265,14 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             channelStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
         });
         connect(channelInput_, &QLineEdit::returnPressed, addChannelButton_, &QPushButton::click);
+        connect(farmToggleButton_, &QPushButton::clicked, this, [this] {
+            if (farmEngine_->isRunning()) {
+                farmEngine_->stop();
+                return;
+            }
+            farmEngine_->setChannels(config_.channels());
+            farmEngine_->start();
+        });
         connect(removeChannelButton_, &QPushButton::clicked, this, [this] {
             if (!channelList_->currentItem()) {
                 channelStatus_->setText(QStringLiteral("Сначала выбери канал."));
@@ -258,6 +299,9 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
                 QDesktopServices::openUrl(QUrl(verificationUrl_));
         });
         connect(logoutButton_, &QPushButton::clicked, this, [this] {
+            farmEngine_->stop();
+            farmEngine_->setCredentials(QString(), QString());
+            farmToggleButton_->setEnabled(false);
             twitchAuth_->logout();
             authButton_->setText(QStringLiteral("Подключить Twitch"));
             authCode_->setText(QStringLiteral("Код появится после запроса"));
