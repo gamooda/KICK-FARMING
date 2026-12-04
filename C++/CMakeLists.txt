@@ -13,6 +13,8 @@ qt_add_executable(TwitchFarmingCpp WIN32
     src/main.cpp
     src/mainwindow.cpp
     src/mainwindow.h
+    src/twitchauth.cpp
+    src/twitchauth.h
 )
 
 target_link_libraries(TwitchFarmingCpp PRIVATE
