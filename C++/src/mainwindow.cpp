@@ -1298,7 +1298,7 @@ void MainWindow::checkForUpdates()
         QString downloadUrl;
         for (const QJsonValue &value : document.array()) {
             const QJsonObject release = value.toObject();
-            if (release.value(QStringLiteral("draft")).toBool() || release.value(QStringLiteral("prerelease")).toBool() == false && release.value(QStringLiteral("tag_name")).toString().startsWith(QStringLiteral("cpp-preview-")) == false)
+            if (release.value(QStringLiteral("draft")).toBool())
                 continue;
             const QString tag = release.value(QStringLiteral("tag_name")).toString();
             const QVector<int> candidateVersion = parseVersion(tag);
