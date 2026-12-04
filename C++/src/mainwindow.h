@@ -2,6 +2,8 @@
 
 #include <QMainWindow>
 #include <QHash>
+#include <QJsonArray>
+#include <QElapsedTimer>
 #include "appconfig.h"
 #include <QString>
 
@@ -13,6 +15,11 @@ class QStackedWidget;
 class QTimer;
 class QPushButton;
 class QLineEdit;
+class QGridLayout;
+class QNetworkAccessManager;
+class QSlider;
+class QComboBox;
+class QCheckBox;
 class TwitchAuthManager;
 class TwitchApiClient;
 class TwitchFarmEngine;
@@ -31,6 +38,10 @@ private:
     void showWelcomeOverlay(const QString &message = QString());
     void applyTheme();
     void refreshChannelList();
+    void renderFollowers(const QJsonArray &channels);
+    void refreshSettingsControls();
+    void saveSettingsControls();
+    void loadAvatar(QLabel *target, const QString &url, int size);
     QWidget *createPage(const QString &title, const QString &description);
 
     QListWidget *navigation_ = nullptr;
@@ -63,9 +74,28 @@ private:
     QPushButton *farmToggleButton_ = nullptr;
     QLabel *farmStatus_ = nullptr;
     QLabel *farmSlots_ = nullptr;
+    QWidget *followersWrap_ = nullptr;
+    QGridLayout *followersGrid_ = nullptr;
+    QLineEdit *followersInput_ = nullptr;
+    QLabel *followersCount_ = nullptr;
+    QNetworkAccessManager *imageNetwork_ = nullptr;
+    QLabel *accountAvatarLabel_ = nullptr;
+    QLabel *settingsTwitchAvatar_ = nullptr;
+    QLabel *settingsTwitchName_ = nullptr;
+    QLabel *settingsTwitchStatus_ = nullptr;
+    QLabel *topPointsLabel_ = nullptr;
+    QLabel *topSessionLabel_ = nullptr;
+    QElapsedTimer sessionClock_;
+    QTimer *sessionUiTimer_ = nullptr;
     QListWidget *followersList_ = nullptr;
     QLabel *followersStatus_ = nullptr;
     QPushButton *refreshFollowersButton_ = nullptr;
     QPushButton *addFollowerButton_ = nullptr;
     QHash<QString, QString> channelPointsText_;
+    QHash<QString, int> channelPointBalances_;
+    QHash<QString, QCheckBox *> optionSwitches_;
+    QHash<QString, QCheckBox *> appSwitches_;
+    QComboBox *languageCombo_ = nullptr;
+    QCheckBox *soundSwitch_ = nullptr;
+    QSlider *volumeSlider_ = nullptr;
 };
