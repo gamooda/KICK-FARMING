@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   build:
-    if: github.ref != 'refs/heads/feature/cpp-native-port'
+    if: github.event.head_commit.message == null || !contains(github.event.head_commit.message, '[cpp-ci-only]')
     runs-on: windows-latest
     steps:
       - name: Checkout
