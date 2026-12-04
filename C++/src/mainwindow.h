@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include "appconfig.h"
 #include <QString>
 
 class QLabel;
@@ -8,6 +9,7 @@ class QListWidget;
 class QStackedWidget;
 class QTimer;
 class QPushButton;
+class QLineEdit;
 class TwitchAuthManager;
 
 class MainWindow final : public QMainWindow
@@ -20,6 +22,7 @@ public:
 private:
     void buildInterface();
     void applyTheme();
+    void refreshChannelList();
     QWidget *createPage(const QString &title, const QString &description);
 
     QListWidget *navigation_ = nullptr;
@@ -33,4 +36,10 @@ private:
     QPushButton *authButton_ = nullptr;
     QPushButton *browserButton_ = nullptr;
     QString verificationUrl_;
+    AppConfig config_;
+    QListWidget *channelList_ = nullptr;
+    QLineEdit *channelInput_ = nullptr;
+    QLabel *channelStatus_ = nullptr;
+    QPushButton *addChannelButton_ = nullptr;
+    QPushButton *removeChannelButton_ = nullptr;
 };
