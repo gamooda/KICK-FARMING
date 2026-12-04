@@ -39,6 +39,7 @@ private:
     QLabel *initializationText_ = nullptr;
     QLabel *welcomeStatus_ = nullptr;
     QLabel *welcomeCode_ = nullptr;
+    QPushButton *welcomeLoginButton_ = nullptr;
     QLabel *accountNameLabel_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     QLabel *status_ = nullptr;
