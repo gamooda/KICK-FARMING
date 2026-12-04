@@ -3,9 +3,12 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QUrl>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <functional>
 #include <QTimer>
 
 struct TwitchFarmStream
