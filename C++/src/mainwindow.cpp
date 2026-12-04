@@ -5,6 +5,7 @@
 #include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPainter>
@@ -33,6 +34,7 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("Twitch Farming"));
     resize(1180, 760);
     setMinimumSize(920, 620);
+    config_.load();
     twitchAuth_ = new TwitchAuthManager(this);
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
         if (authStatus_)
@@ -117,6 +119,64 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         panelLayout->addWidget(browserButton_);
         layout->addWidget(panel);
 
+        auto *channelsPanel = new QFrame;
+        channelsPanel->setObjectName(QStringLiteral("channelsPanel"));
+        auto *channelsLayout = new QVBoxLayout(channelsPanel);
+        channelsLayout->setContentsMargins(20, 18, 20, 18);
+        channelsLayout->setSpacing(10);
+
+        auto *channelsTitle = new QLabel(QStringLiteral("Каналы для фарминга"));
+        channelsTitle->setObjectName(QStringLiteral("authTitle"));
+        channelList_ = new QListWidget;
+        channelList_->setObjectName(QStringLiteral("channelList"));
+        channelList_->setMinimumHeight(150);
+        channelInput_ = new QLineEdit;
+        channelInput_->setObjectName(QStringLiteral("channelInput"));
+        channelInput_->setPlaceholderText(QStringLiteral("Twitch-логин или ссылка Kick"));
+        channelStatus_ = new QLabel(QStringLiteral("Каналы сохраняются локально."));
+        channelStatus_->setObjectName(QStringLiteral("channelStatus"));
+
+        auto *channelButtons = new QHBoxLayout;
+        addChannelButton_ = new QPushButton(QStringLiteral("Добавить канал"));
+        addChannelButton_->setObjectName(QStringLiteral("primaryButton"));
+        removeChannelButton_ = new QPushButton(QStringLiteral("Удалить выбранный"));
+        removeChannelButton_->setObjectName(QStringLiteral("secondaryButton"));
+        channelButtons->addWidget(addChannelButton_);
+        channelButtons->addWidget(removeChannelButton_);
+
+        channelsLayout->addWidget(channelsTitle);
+        channelsLayout->addWidget(channelList_);
+        channelsLayout->addWidget(channelInput_);
+        channelsLayout->addLayout(channelButtons);
+        channelsLayout->addWidget(channelStatus_);
+        layout->addWidget(channelsPanel);
+        refreshChannelList();
+
+        connect(addChannelButton_, &QPushButton::clicked, this, [this] {
+            QString normalized;
+            if (!config_.addChannel(channelInput_->text(), &normalized)) {
+                channelStatus_->setText(QStringLiteral("Некорректный канал или он уже добавлен."));
+                return;
+            }
+            channelInput_->clear();
+            refreshChannelList();
+            channelStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
+        });
+        connect(channelInput_, &QLineEdit::returnPressed, addChannelButton_, &QPushButton::click);
+        connect(removeChannelButton_, &QPushButton::clicked, this, [this] {
+            if (!channelList_->currentItem()) {
+                channelStatus_->setText(QStringLiteral("Сначала выбери канал."));
+                return;
+            }
+            const QString channel = channelList_->currentItem()->data(Qt::UserRole).toString();
+            if (config_.removeChannel(channel)) {
+                refreshChannelList();
+                channelStatus_->setText(QStringLiteral("Канал удалён · %1").arg(channel));
+            } else {
+                channelStatus_->setText(QStringLiteral("Не удалось сохранить изменения."));
+            }
+        });
+
         connect(authButton_, &QPushButton::clicked, this, [this] {
             authButton_->setEnabled(false);
             authButton_->setText(QStringLiteral("Подключение…"));
@@ -176,6 +236,22 @@ void MainWindow::buildInterface()
 
     connect(navigation_, &QListWidget::currentRowChanged,
             pages_, &QStackedWidget::setCurrentIndex);
+}
+
+void MainWindow::refreshChannelList()
+{
+    if (!channelList_)
+        return;
+    channelList_->clear();
+    for (const QString &channel : config_.channels()) {
+        const bool kick = channel.startsWith(QStringLiteral("kick:"));
+        const QString label = kick
+            ? QStringLiteral("KICK  ·  %1").arg(channel.mid(5))
+            : QStringLiteral("TWITCH  ·  %1").arg(channel);
+        auto *item = new QListWidgetItem(label);
+        item->setData(Qt::UserRole, channel);
+        channelList_->addItem(item);
+    }
 }
 
 void MainWindow::applyTheme()
