@@ -5,6 +5,9 @@ name: Cpp Check
     branches:
       - feature/cpp-native-port
 
+permissions:
+  contents: write
+
 concurrency:
   group: cpp-native-${{ github.ref }}
   cancel-in-progress: true
@@ -47,3 +50,11 @@ jobs:
           name: Twitch-Farming-Cpp-Windows
           path: Twitch-Farming-Cpp-Windows.zip
           if-no-files-found: error
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: cpp-preview-${{ github.run_number }}
+          name: Twitch Farming C++ Preview ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: Twitch-Farming-Cpp-Windows.zip
