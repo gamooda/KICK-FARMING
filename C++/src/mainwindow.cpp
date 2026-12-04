@@ -55,6 +55,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
         if (authStatus_)
             authStatus_->setText(status);
+        if (initializationText_ && initializationOverlay_ && initializationOverlay_->isVisible())
+            initializationText_->setText(status);
+        if (welcomeStatus_ && welcomeOverlay_ && welcomeOverlay_->isVisible())
+            welcomeStatus_->setText(status);
     });
     connect(twitchAuth_, &TwitchAuthManager::deviceCodeReady, this, [this](const QString &code, const QString &url) {
         verificationUrl_ = url;
@@ -85,6 +89,10 @@ MainWindow::MainWindow(QWidget *parent)
             initializationOverlay_->hide();
         if (welcomeOverlay_)
             welcomeOverlay_->hide();
+        if (welcomeLoginButton_) {
+            welcomeLoginButton_->setEnabled(true);
+            welcomeLoginButton_->setText(QStringLiteral("Войти через Twitch"));
+        }
         if (authButton_) {
             authButton_->setText(QStringLiteral("Переподключить Twitch"));
             authButton_->setEnabled(true);
@@ -173,6 +181,10 @@ MainWindow::MainWindow(QWidget *parent)
             authStatus_->setText(message);
         if (authButton_)
             authButton_->setEnabled(true);
+        if (welcomeLoginButton_) {
+            welcomeLoginButton_->setEnabled(true);
+            welcomeLoginButton_->setText(QStringLiteral("Повторить подключение"));
+        }
         if (farmToggleButton_)
             farmToggleButton_->setEnabled(false);
         if (initializationOverlay_ && initializationOverlay_->isVisible())
@@ -669,6 +681,7 @@ void MainWindow::buildAuthOverlays()
     welcomeCode_->setAlignment(Qt::AlignCenter);
     welcomeLayout->addWidget(welcomeCode_);
     auto *login = new QPushButton(QStringLiteral("Войти через Twitch"));
+    welcomeLoginButton_ = login;
     login->setObjectName(QStringLiteral("primaryButton"));
     login->setIcon(IconFactory::icon(QStringLiteral("login"), QColor("#FFFFFF"), 17));
     login->setMinimumHeight(42);
