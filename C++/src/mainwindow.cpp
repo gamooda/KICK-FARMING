@@ -136,11 +136,11 @@ MainWindow::MainWindow(QWidget *parent)
         if (removeChannelButton_)
             removeChannelButton_->setEnabled(!farmEngine_->isRunning());
     });
-    connect(farmEngine_, &TwitchFarmEngine::activeSlotsChanged, this, [this](const QJsonArray &slots) {
+    connect(farmEngine_, &TwitchFarmEngine::activeSlotsChanged, this, [this](const QJsonArray &slotData) {
         if (!farmSlots_)
             return;
         QStringList names;
-        for (const QJsonValue &value : slots) {
+        for (const QJsonValue &value : slotData) {
             const QJsonObject slot = value.toObject();
             names.append(QStringLiteral("@%1").arg(slot.value(QStringLiteral("login")).toString()));
         }
