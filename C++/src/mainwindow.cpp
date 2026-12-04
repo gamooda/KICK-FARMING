@@ -27,11 +27,12 @@
 namespace {
 const QStringList pageNames{
     QStringLiteral("Каналы"),
+    QStringLiteral("Инвентарь Drops"),
     QStringLiteral("Фолловеры"),
-    QStringLiteral("Drops"),
-    QStringLiteral("Прогнозы"),
-    QStringLiteral("События"),
-    QStringLiteral("Настройки")
+    QStringLiteral("Настройки"),
+    QStringLiteral("Настройки прогнозов"),
+    QStringLiteral("События и журнал"),
+    QStringLiteral("О проекте")
 };
 }
 
@@ -188,6 +189,22 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
     layout->addWidget(heading);
     layout->addWidget(hint);
     if (title == QStringLiteral("Каналы")) {
+        auto *activePanel = new QFrame;
+        activePanel->setObjectName(QStringLiteral("activePanel"));
+        auto *activeLayout = new QVBoxLayout(activePanel);
+        activeLayout->setContentsMargins(14, 12, 14, 12);
+        activeLayout->setSpacing(8);
+        auto *activeCaption = new QLabel(QStringLiteral("АКТИВНЫЙ ФАРМ СЕЙЧАС"));
+        activeCaption->setObjectName(QStringLiteral("sectionCaption"));
+        farmStatus_ = new QLabel(QStringLiteral("Фарм не запущен"));
+        farmStatus_->setObjectName(QStringLiteral("farmStatus"));
+        farmSlots_ = new QLabel(QStringLiteral("Слоты 1 и 2 · ожидание запуска"));
+        farmSlots_->setObjectName(QStringLiteral("farmSlots"));
+        activeLayout->addWidget(activeCaption);
+        activeLayout->addWidget(farmStatus_);
+        activeLayout->addWidget(farmSlots_);
+        layout->addWidget(activePanel);
+
         auto *panel = new QFrame;
         panel->setObjectName(QStringLiteral("authPanel"));
         auto *panelLayout = new QVBoxLayout(panel);
@@ -249,15 +266,9 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         channelsLayout->addWidget(channelInput_);
         channelsLayout->addLayout(channelButtons);
         channelsLayout->addWidget(channelStatus_);
-        farmStatus_ = new QLabel(QStringLiteral("Фарм не запущен"));
-        farmStatus_->setObjectName(QStringLiteral("channelStatus"));
-        farmSlots_ = new QLabel(QStringLiteral("Активные слоты: —"));
-        farmSlots_->setObjectName(QStringLiteral("channelStatus"));
         farmToggleButton_ = new QPushButton(QStringLiteral("Запустить фарм"));
         farmToggleButton_->setObjectName(QStringLiteral("primaryButton"));
         farmToggleButton_->setEnabled(false);
-        channelsLayout->addWidget(farmStatus_);
-        channelsLayout->addWidget(farmSlots_);
         channelsLayout->addWidget(farmToggleButton_);
         layout->addWidget(channelsPanel);
         refreshChannelList();
@@ -372,20 +383,56 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
 void MainWindow::buildInterface()
 {
     auto *root = new QWidget;
-    auto *outer = new QHBoxLayout(root);
+    root->setObjectName(QStringLiteral("appRoot"));
+    auto *outer = new QVBoxLayout(root);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
 
+    auto *topbar = new QFrame;
+    topbar->setObjectName(QStringLiteral("topbar"));
+    topbar->setFixedHeight(54);
+    auto *topLayout = new QHBoxLayout(topbar);
+    topLayout->setContentsMargins(16, 7, 14, 7);
+    topLayout->setSpacing(12);
+    auto *search = new QLineEdit;
+    search->setObjectName(QStringLiteral("globalSearch"));
+    search->setPlaceholderText(QStringLiteral("⌕  Поиск каналов..."));
+    search->setMaximumWidth(310);
+    topLayout->addWidget(search, 1);
+    topLayout->addStretch();
+    auto *farmPill = new QLabel(QStringLiteral("●  ФАРМ TWITCH + KICK"));
+    farmPill->setObjectName(QStringLiteral("topPill"));
+    topLayout->addWidget(farmPill);
+    auto *pointsPill = new QLabel(QStringLiteral("◉  Очки Twitch"));
+    pointsPill->setObjectName(QStringLiteral("topMeta"));
+    topLayout->addWidget(pointsPill);
+    auto *timerPill = new QLabel(QStringLiteral("СЕССИЯ"));
+    timerPill->setObjectName(QStringLiteral("topMeta"));
+    topLayout->addWidget(timerPill);
+    outer->addWidget(topbar);
+
+    auto *body = new QWidget;
+    auto *bodyLayout = new QHBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->setSpacing(0);
+
     auto *sidebar = new QFrame;
     sidebar->setObjectName(QStringLiteral("sidebar"));
-    sidebar->setFixedWidth(224);
+    sidebar->setFixedWidth(238);
     auto *side = new QVBoxLayout(sidebar);
-    side->setContentsMargins(16, 20, 16, 18);
-    side->setSpacing(12);
+    side->setContentsMargins(12, 16, 12, 12);
+    side->setSpacing(7);
 
+    auto *logo = new QLabel(QStringLiteral("▣"));
+    logo->setObjectName(QStringLiteral("brandIcon"));
+    logo->setAlignment(Qt::AlignCenter);
+    logo->setFixedHeight(56);
+    side->addWidget(logo);
     auto *brand = new QLabel(QStringLiteral("TWITCH FARMING"));
     brand->setObjectName(QStringLiteral("brand"));
+    brand->setAlignment(Qt::AlignCenter);
     side->addWidget(brand);
+    side->addSpacing(12);
 
     navigation_ = new QListWidget;
     navigation_->setObjectName(QStringLiteral("navigation"));
@@ -394,24 +441,47 @@ void MainWindow::buildInterface()
     navigation_->setCurrentRow(0);
     side->addWidget(navigation_, 1);
 
+    auto *account = new QFrame;
+    account->setObjectName(QStringLiteral("accountFooter"));
+    auto *accountLayout = new QHBoxLayout(account);
+    accountLayout->setContentsMargins(9, 8, 9, 8);
+    auto *accountAvatar = new QLabel(QStringLiteral("G"));
+    accountAvatar->setObjectName(QStringLiteral("accountAvatar"));
+    accountAvatar->setFixedSize(34, 34);
+    accountAvatar->setAlignment(Qt::AlignCenter);
+    auto *accountName = new QLabel(QStringLiteral("Аккаунт Twitch"));
+    accountName->setObjectName(QStringLiteral("accountName"));
+    accountLayout->addWidget(accountAvatar);
+    accountLayout->addWidget(accountName, 1);
+    side->addWidget(account);
     status_ = new QLabel(QStringLiteral("●  C++ PORT · FOUNDATION"));
     status_->setObjectName(QStringLiteral("status"));
     side->addWidget(status_);
 
     pages_ = new QStackedWidget;
-    pages_->addWidget(createPage(QStringLiteral("Каналы"), QStringLiteral("Нативный интерфейс C++ создаётся отдельно от рабочей Python-версии. Подключение платформ и перенос логики будут добавляться поэтапно.")));
-    pages_->addWidget(createPage(QStringLiteral("Фолловеры"), QStringLiteral("Модуль списка подписок Twitch и Kick ещё не перенесён.")));
-    pages_->addWidget(createPage(QStringLiteral("Drops"), QStringLiteral("Модуль кампаний, прогресса и получения наград ещё не перенесён.")));
-    pages_->addWidget(createPage(QStringLiteral("Прогнозы"), QStringLiteral("Модуль прогнозов и автоматизации ещё не перенесён.")));
-    pages_->addWidget(createPage(QStringLiteral("События"), QStringLiteral("Модуль журнала и уведомлений ещё не перенесён.")));
-    pages_->addWidget(createPage(QStringLiteral("Настройки"), QStringLiteral("Авторизация, конфигурация, локализация и обновления будут переноситься отдельно.")));
+    pages_->setObjectName(QStringLiteral("pages"));
+    pages_->addWidget(createPage(QStringLiteral("Каналы"), QStringLiteral("Управление каналами и автоматическим просмотром Twitch.")));
+    pages_->addWidget(createPage(QStringLiteral("Инвентарь Drops"), QStringLiteral("Кампании, прогресс просмотра и полученные награды Twitch.")));
+    pages_->addWidget(createPage(QStringLiteral("Фолловеры"), QStringLiteral("Подписки Twitch с быстрым добавлением каналов в фарм.")));
+    pages_->addWidget(createPage(QStringLiteral("Настройки"), QStringLiteral("Аккаунты, параметры приложения и поведение фарма.")));
+    pages_->addWidget(createPage(QStringLiteral("Настройки прогнозов"), QStringLiteral("Стратегии ставок, лимиты и фильтры участников.")));
+    pages_->addWidget(createPage(QStringLiteral("События и журнал"), QStringLiteral("Состояние фоновых задач и журнал работы приложения.")));
+    pages_->addWidget(createPage(QStringLiteral("О проекте"), QStringLiteral("Нативная версия Twitch Farming на C++ и Qt 6.")));
 
-    outer->addWidget(sidebar);
-    outer->addWidget(pages_, 1);
+    bodyLayout->addWidget(sidebar);
+    bodyLayout->addWidget(pages_, 1);
+    outer->addWidget(body, 1);
     setCentralWidget(root);
 
-    connect(navigation_, &QListWidget::currentRowChanged,
-            pages_, &QStackedWidget::setCurrentIndex);
+    connect(navigation_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
+    connect(search, &QLineEdit::textChanged, this, [this](const QString &value) {
+        if (!channelList_)
+            return;
+        for (int i = 0; i < channelList_->count(); ++i) {
+            auto *item = channelList_->item(i);
+            item->setHidden(!item->text().contains(value, Qt::CaseInsensitive));
+        }
+    });
 }
 
 void MainWindow::refreshChannelList()
@@ -435,73 +505,46 @@ void MainWindow::refreshChannelList()
 void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
-        QMainWindow, QWidget {
-            background: #111014;
-            color: #eeeaf4;
-            font-family: "Segoe UI";
-            font-size: 9pt;
-        }
-        #sidebar {
-            background: #17141d;
-            border-right: 1px solid #302a38;
-        }
-        #brand {
-            color: #f2eaff;
-            font-size: 15pt;
-            font-weight: 800;
-            letter-spacing: 1px;
-            padding: 8px 4px 18px 4px;
-        }
-        #navigation {
-            background: transparent;
-            border: none;
-            outline: none;
-        }
-        #navigation::item {
-            min-height: 42px;
-            padding-left: 14px;
-            border-radius: 8px;
-            color: #b9b1c4;
-        }
-        #navigation::item:hover {
-            background: #272130;
-            color: #ffffff;
-        }
-        #navigation::item:selected {
-            background: #352449;
-            color: #d8baff;
-        }
-        #status {
-            color: #aa91c7;
-            padding: 10px 6px;
-            font-size: 8pt;
-        }
-        #pageTitle {
-            color: #f4effa;
-            font-size: 20pt;
-            font-weight: 700;
-        }
-        #pageHint {
-            color: #a9a1b2;
-            font-size: 10pt;
-        }
-        QScrollBar:vertical {
-            background: transparent;
-            width: 9px;
-            margin: 2px;
-        }
-        QScrollBar::handle:vertical {
-            background: #51475c;
-            min-height: 28px;
-            border-radius: 4px;
-        }
-        QScrollBar::handle:vertical:hover {
-            background: #77658d;
-        }
-        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
-        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
-            background: transparent;
-            height: 0;
-        }
+        QWidget { background:#0C0C15; color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
+        QMainWindow { background:#0C0C15; }
+        #topbar { background:#10101A; border-bottom:1px solid #28263A; }
+        #globalSearch { background:#191725; border:1px solid #514071; border-radius:15px; padding:6px 12px; color:#EEE8FA; }
+        #globalSearch:focus { border-color:#A36BFF; }
+        #topPill { color:#75DDB2; background:#1B2928; border:1px solid #315747; border-radius:10px; padding:5px 9px; font-size:8pt; font-weight:800; }
+        #topMeta { color:#BDB5CC; font-size:8pt; padding:4px; }
+        #sidebar { background:#11101B; border-right:1px solid #2B263D; }
+        #brandIcon { color:#F4EFFF; background:#8A4DE8; border:0; border-radius:13px; font-size:30pt; font-weight:900; margin:0 78px; }
+        #brand { color:#F5F1FF; font-size:14pt; font-weight:900; letter-spacing:1px; padding:2px 0 8px; }
+        #navigation { background:transparent; border:0; outline:0; }
+        #navigation::item { min-height:43px; padding:0 12px; margin:2px 0; border-radius:9px; color:#AFA9C0; }
+        #navigation::item:hover { background:#211D31; color:white; }
+        #navigation::item:selected { background:#392653; border:1px solid #63458C; color:#E9DBFF; }
+        #accountFooter { background:#191724; border:1px solid #322A43; border-radius:9px; }
+        #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
+        #accountName { color:#E8E2F2; font-weight:700; }
+        #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
+        #pages { background:#0C0C15; }
+        #pageTitle { color:#FFFFFF; font-size:20pt; font-weight:900; }
+        #pageHint { color:#918BA2; font-size:9pt; }
+        #activePanel { background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #211B31,stop:1 #171522); border:1px solid #45365E; border-radius:12px; }
+        #sectionCaption { color:#B596FF; font-size:8pt; font-weight:900; letter-spacing:1px; }
+        #farmStatus { color:#9CE8C7; font-size:10pt; font-weight:800; }
+        #farmSlots { color:#C5B9D8; font-size:9pt; }
+        #authPanel, #channelsPanel { background:#171522; border:1px solid #37314D; border-radius:11px; }
+        #authTitle { color:#F2EDFF; font-size:11pt; font-weight:800; }
+        #authStatus, #channelStatus { color:#AAA2B9; }
+        #authCode { color:#D8C5FF; font-size:12pt; font-weight:800; }
+        #channelList { background:#11101A; border:1px solid #302B40; border-radius:8px; padding:5px; }
+        #channelList::item { padding:9px; border-radius:6px; }
+        #channelList::item:selected { background:#352253; color:#F1E8FF; }
+        QLineEdit { background:#11101A; border:1px solid #383247; border-radius:7px; padding:8px; color:#F4F1F9; selection-background-color:#7950BD; }
+        QPushButton { background:#211E2C; border:1px solid #383247; color:#D2CBE0; padding:8px 12px; border-radius:7px; font-weight:700; }
+        QPushButton:hover { background:#302640; border-color:#7656A2; color:white; }
+        QPushButton:disabled { color:#696575; background:#181720; border-color:#282632; }
+        QPushButton#primaryButton { background:#8748E8; border:1px solid #9D69F4; color:white; }
+        QPushButton#primaryButton:hover { background:#995CF5; }
+        QScrollBar:vertical { background:transparent; width:8px; margin:2px; }
+        QScrollBar::handle:vertical { background:#51475C; min-height:28px; border-radius:4px; }
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical, QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; height:0; }
     )"));
 }
