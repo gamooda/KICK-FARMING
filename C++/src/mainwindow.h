@@ -24,6 +24,8 @@ class QNetworkAccessManager;
 class QSlider;
 class QComboBox;
 class QCheckBox;
+class QProgressBar;
+class QUrl;
 class TwitchAuthManager;
 class TwitchApiClient;
 class TwitchFarmEngine;
