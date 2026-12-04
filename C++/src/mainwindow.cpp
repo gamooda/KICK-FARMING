@@ -1300,8 +1300,10 @@ void MainWindow::checkForUpdates()
             return left.size() > right.size();
         };
         const QString currentReleaseTag = QStringLiteral(APP_RELEASE_TAG);
-        const QString currentCommitSha = QStringLiteral(APP_COMMIT_SHA);
-        const QVector<int> currentVersion = parseVersion(QCoreApplication::applicationVersion());
+        const QVector<int> taggedCurrentVersion = parseVersion(currentReleaseTag);
+        const QVector<int> currentVersion = taggedCurrentVersion.isEmpty()
+            ? parseVersion(QCoreApplication::applicationVersion())
+            : taggedCurrentVersion;
         QVector<int> latestVersion;
         QString latestTag;
         QString downloadUrl;
@@ -1324,8 +1326,7 @@ void MainWindow::checkForUpdates()
             }
         }
         const bool sameRelease = !latestTag.isEmpty() && latestTag.compare(currentReleaseTag, Qt::CaseInsensitive) == 0;
-        const bool sameCommit = !currentCommitSha.isEmpty() && currentCommitSha == QStringLiteral(APP_COMMIT_SHA);
-        if (latestVersion.isEmpty() || sameRelease || sameCommit || !isNewer(latestVersion, currentVersion) || downloadUrl.isEmpty()) {
+        if (latestVersion.isEmpty() || sameRelease || !isNewer(latestVersion, currentVersion) || downloadUrl.isEmpty()) {
             updateDownloadUrl_.clear();
             updateTag_.clear();
             updateStatus_->setText(QStringLiteral("Установлена актуальная версия · v%1").arg(QCoreApplication::applicationVersion()));
