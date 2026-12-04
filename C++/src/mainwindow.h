@@ -36,6 +36,7 @@ private:
     void buildInterface();
     void buildAuthOverlays();
     void resizeEvent(QResizeEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void showWelcomeOverlay(const QString &message = QString());
     void applyTheme();
     void refreshChannelList();
@@ -85,6 +86,9 @@ private:
     QLabel *settingsTwitchAvatar_ = nullptr;
     QLabel *settingsTwitchName_ = nullptr;
     QLabel *settingsTwitchStatus_ = nullptr;
+    QLineEdit *settingsTwitchLogin_ = nullptr;
+    QPushButton *settingsConnectTwitch_ = nullptr;
+    QPushButton *settingsLogoutTwitch_ = nullptr;
     QLabel *topPointsLabel_ = nullptr;
     QLabel *topSessionLabel_ = nullptr;
     QElapsedTimer sessionClock_;
