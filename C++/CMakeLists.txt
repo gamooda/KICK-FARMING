@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
-project(TwitchFarmingCpp VERSION 0.1.0 LANGUAGES CXX)
+project(TwitchFarmingCpp LANGUAGES CXX)
+set(APP_VERSION "1.0.0" CACHE STRING "Application version")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +29,8 @@ qt_add_executable(TwitchFarmingCpp WIN32
     src/twitchauth.cpp
     src/twitchauth.h
 )
+
+target_compile_definitions(TwitchFarmingCpp PRIVATE APP_VERSION=\"${APP_VERSION}\")
 
 target_link_libraries(TwitchFarmingCpp PRIVATE
     Qt6::Core
