@@ -5,6 +5,10 @@ name: Cpp Check
     branches:
       - feature/cpp-native-port
 
+concurrency:
+  group: cpp-native-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: windows-2022
