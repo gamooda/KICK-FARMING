@@ -11,6 +11,7 @@
 #include <QPushButton>
 #include <QUrl>
 #include <QStackedWidget>
+#include <QStringList>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
