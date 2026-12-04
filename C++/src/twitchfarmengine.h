@@ -25,6 +25,7 @@ struct TwitchFarmStream
     QSet<QString> watchedSegments;
     QStringList watchedSegmentOrder;
     qint64 lastMinuteSent = 0;
+    qint64 lastSegmentAt = 0;
     qint64 lastSpadeAttempt = 0;
     bool playbackLoading = false;
     bool playlistLoading = false;
