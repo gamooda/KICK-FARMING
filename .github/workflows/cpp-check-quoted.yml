@@ -1,4 +1,4 @@
-name: Cpp Check
+name: Build Cpp Windows
 
 "on":
   push:
@@ -6,10 +6,34 @@ name: Cpp Check
       - feature/cpp-native-port
     paths:
       - ".github/workflows/cpp-check-quoted.yml"
+      - "C++/**"
+
+permissions:
+  contents: read
 
 jobs:
-  check:
+  build:
+    name: Windows x64 / Qt 6
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: echo workflow-parser-ok
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.0"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+          modules: qtsvg
+      - name: Configure CMake
+        run: cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64
+      - name: Compile Release
+        run: cmake --build build-cpp --config Release --parallel
+      - name: Upload C++ executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Twitch-Farming-Cpp-Prototype
+          path: build-cpp/Release/TwitchFarmingCpp.exe
+          if-no-files-found: error
