@@ -18,6 +18,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QUrl>
 #include <QVector>
@@ -1134,9 +1135,19 @@ void MainWindow::loadAvatar(QLabel *target, const QString &url, int size)
         const bool ok = reply->error() == QNetworkReply::NoError;
         reply->deleteLater();
         if (!ok || safeTarget.isNull() || safeTarget->property("avatarUrl").toString() != url) return;
-        QPixmap pixmap;
-        if (pixmap.loadFromData(bytes)) {
-            safeTarget->setPixmap(pixmap.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+        QPixmap source;
+        if (source.loadFromData(bytes)) {
+            const QPixmap scaled = source.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+            QPixmap circular(size, size);
+            circular.fill(Qt::transparent);
+            QPainter painter(&circular);
+            painter.setRenderHint(QPainter::Antialiasing);
+            QPainterPath clip;
+            clip.addEllipse(QRectF(0, 0, size, size));
+            painter.setClipPath(clip);
+            painter.drawPixmap(0, 0, scaled);
+            painter.end();
+            safeTarget->setPixmap(circular);
             safeTarget->setText(QString());
         }
     });
