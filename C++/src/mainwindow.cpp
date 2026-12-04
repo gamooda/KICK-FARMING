@@ -510,14 +510,19 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
     if (title == QStringLiteral("Настройки")) {
         auto *gridWrap = new QWidget;
         gridWrap->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-        auto *grid = new QGridLayout(gridWrap);
-        grid->setContentsMargins(0, 0, 0, 0);
-        grid->setHorizontalSpacing(12);
-        grid->setVerticalSpacing(8);
-        grid->setRowStretch(0, 0);
-        grid->setRowStretch(1, 0);
-        grid->setColumnStretch(0, 1);
-        grid->setColumnStretch(1, 1);
+        auto *columnsLayout = new QHBoxLayout(gridWrap);
+        columnsLayout->setContentsMargins(0, 0, 0, 0);
+        columnsLayout->setSpacing(12);
+        auto *leftColumnWidget = new QWidget;
+        auto *leftColumn = new QVBoxLayout(leftColumnWidget);
+        leftColumn->setContentsMargins(0, 0, 0, 0);
+        leftColumn->setSpacing(8);
+        auto *rightColumnWidget = new QWidget;
+        auto *rightColumn = new QVBoxLayout(rightColumnWidget);
+        rightColumn->setContentsMargins(0, 0, 0, 0);
+        rightColumn->setSpacing(8);
+        columnsLayout->addWidget(leftColumnWidget, 1);
+        columnsLayout->addWidget(rightColumnWidget, 1);
         const auto makeCard = [](const QString &eyebrow, const QString &description) {
             auto *card = new QFrame;
             card->setObjectName(QStringLiteral("settingCard"));
@@ -610,7 +615,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         kickButton->setEnabled(false);
         kickButton->setToolTip(QStringLiteral("Kick-модуль пока не перенесён."));
         accountBox->addWidget(kickButton);
-        grid->addWidget(accounts, 0, 0, Qt::AlignTop);
+        leftColumn->addWidget(accounts, 0, Qt::AlignTop);
 
         auto *actions = makeCard(QStringLiteral("ДЕЙСТВИЯ ФАРМА"), QStringLiteral("Сохраняются локально. Функции станут активны после переноса соответствующих модулей."));
         auto *actionBox = qobject_cast<QVBoxLayout *>(actions->layout());
@@ -639,7 +644,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             actionGrid->addWidget(check, i / 2, i % 2);
         }
         actionBox->addWidget(actionGridWidget);
-        grid->addWidget(actions, 1, 0, Qt::AlignTop);
+        leftColumn->addWidget(actions, 0, Qt::AlignTop);
 
         auto *update = makeCard(QStringLiteral("ОБНОВЛЕНИЕ"), QStringLiteral("Проверка и установка новых версий через GitHub Releases."));
         auto *updateBox = qobject_cast<QVBoxLayout *>(update->layout());
@@ -667,7 +672,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             }
             checkForUpdates();
         });
-        grid->addWidget(update, 0, 1, Qt::AlignTop);
+        rightColumn->addWidget(update, 0, Qt::AlignTop);
 
         auto *application = makeCard(QStringLiteral("ПРИЛОЖЕНИЕ"), QStringLiteral("Локальные параметры интерфейса и поведения окна."));
         auto *appBox = qobject_cast<QVBoxLayout *>(application->layout());
@@ -717,7 +722,9 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             cacheButtons->addWidget(button, i / 2, i % 2);
         }
         appBox->addLayout(cacheButtons);
-        grid->addWidget(application, 1, 1, Qt::AlignTop);
+        rightColumn->addWidget(application, 0, Qt::AlignTop);
+        leftColumn->addStretch(1);
+        rightColumn->addStretch(1);
         auto *save = new QPushButton(QStringLiteral("Сохранить настройки"));
         save->setObjectName(QStringLiteral("primaryButton"));
         save->setIcon(IconFactory::icon(QStringLiteral("save"), QColor("#FFFFFF"), 16));
@@ -873,7 +880,7 @@ void MainWindow::buildInterface()
     accountLayout->addWidget(accountAvatarLabel_);
     accountLayout->addWidget(accountNameLabel_, 1);
     side->addWidget(account);
-    status_ = new QLabel(QStringLiteral("●  v") + QCoreApplication::applicationVersion());
+    status_ = new QLabel(QStringLiteral("v") + QCoreApplication::applicationVersion());
     status_->setObjectName(QStringLiteral("status"));
     side->addWidget(status_);
 
@@ -1279,7 +1286,7 @@ void MainWindow::checkForUpdates()
             const QRegularExpression semantic(QStringLiteral("^v?(\\d+)\\.(\\d+)\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
             const auto previewMatch = preview.match(tag);
             if (previewMatch.hasMatch())
-                return {1, 0, previewMatch.captured(1).toInt()};
+                return {0, 1, previewMatch.captured(1).toInt()};
             const auto semanticMatch = semantic.match(tag);
             if (semanticMatch.hasMatch())
                 return {semanticMatch.captured(1).toInt(), semanticMatch.captured(2).toInt(), semanticMatch.captured(3).toInt()};
@@ -1292,6 +1299,8 @@ void MainWindow::checkForUpdates()
             }
             return left.size() > right.size();
         };
+        const QString currentReleaseTag = QStringLiteral(APP_RELEASE_TAG);
+        const QString currentCommitSha = QStringLiteral(APP_COMMIT_SHA);
         const QVector<int> currentVersion = parseVersion(QCoreApplication::applicationVersion());
         QVector<int> latestVersion;
         QString latestTag;
@@ -1314,10 +1323,12 @@ void MainWindow::checkForUpdates()
                 }
             }
         }
-        if (latestVersion.isEmpty() || !isNewer(latestVersion, currentVersion) || downloadUrl.isEmpty()) {
+        const bool sameRelease = !latestTag.isEmpty() && latestTag.compare(currentReleaseTag, Qt::CaseInsensitive) == 0;
+        const bool sameCommit = !currentCommitSha.isEmpty() && currentCommitSha == QStringLiteral(APP_COMMIT_SHA);
+        if (latestVersion.isEmpty() || sameRelease || sameCommit || !isNewer(latestVersion, currentVersion) || downloadUrl.isEmpty()) {
             updateDownloadUrl_.clear();
             updateTag_.clear();
-            updateStatus_->setText(QStringLiteral("Установлена последняя версия · v%1").arg(QCoreApplication::applicationVersion()));
+            updateStatus_->setText(QStringLiteral("Установлена актуальная версия · v%1").arg(QCoreApplication::applicationVersion()));
             updateButton_->setText(QStringLiteral("Проверить"));
             updateButton_->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
             updateButton_->setEnabled(true);
@@ -1484,21 +1495,21 @@ void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
         QWidget { color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
-        QMainWindow, #appRoot, #pages { background:#0F0F13; }
+        QMainWindow, #appRoot, #pages { background:#0D0D11; }
         QLabel { background:transparent; border:0; }
-        #topbar { background:#0F0F13; border-bottom:1px solid #23232E; }
+        #topbar { background:#0D0D11; border-bottom:1px solid #22222E; }
         #globalSearch { background:#191725; border:1px solid #514071; border-radius:15px; padding:6px 12px; color:#EEE8FA; }
         #globalSearch:focus { border-color:#A36BFF; }
         #topPill { color:#75DDB2; background:#1B2928; border:1px solid #315747; border-radius:10px; padding:5px 9px; font-size:8pt; font-weight:800; }
         #topMeta { color:#BDB5CC; font-size:8pt; padding:4px; }
-        #sidebar { background:#0F0F13; border-right:1px solid #23232E; }
+        #sidebar { background:#121217; border-right:1px solid #22222E; }
         #brandIcon { background:#914DE8; border:0; border-radius:14px; }
         #brand { color:#F5F1FF; font-size:14pt; font-weight:900; letter-spacing:1px; padding:2px 0 8px; }
         #navigation { background:transparent; border:0; outline:0; }
         #navigation::item { min-height:43px; padding:0 12px; margin:2px 0; border-radius:9px; color:#AFA9C0; }
         #navigation::item:hover { background:#211D31; color:white; }
         #navigation::item:selected { background:#392653; border:1px solid #63458C; color:#E9DBFF; }
-        #accountFooter { background:#16161D; border:1px solid #23232E; border-radius:9px; }
+        #accountFooter { background:#16161E; border:1px solid #22222E; border-radius:9px; }
         #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
         #accountName { color:#E8E2F2; font-weight:700; }
         #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
@@ -1525,7 +1536,7 @@ void MainWindow::applyTheme()
         #initializationCard, #welcomeCard { background:#171522; border:1px solid #594176; border-radius:15px; }
         #overlayTitle { color:#F5F0FF; font-size:17pt; font-weight:900; padding:3px; }
         #overlayText { color:#AAA2B9; font-size:9pt; padding:4px; }
-        #settingCard { background:#16161D; border:1px solid #23232E; border-radius:10px; }
+        #settingCard { background:#16161E; border:1px solid #22222E; border-radius:10px; }
         #mutedText { color:#AAA2B9; padding:2px 1px; }
         #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
         #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
