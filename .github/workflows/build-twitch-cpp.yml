@@ -1,10 +1,16 @@
-name: Build Twitch Farming C++
+name: Twitch Farming C++ Build
 
-on:
+"on":
   workflow_dispatch:
   push:
     branches:
       - feature/cpp-native-port
+    paths:
+      - "C++/**"
+      - ".github/workflows/build-twitch-cpp.yml"
+  pull_request:
+    branches:
+      - main
     paths:
       - "C++/**"
       - ".github/workflows/build-twitch-cpp.yml"
@@ -14,6 +20,7 @@ permissions:
 
 jobs:
   windows:
+    name: Windows x64 / Qt 6
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -29,13 +36,13 @@ jobs:
           cache: true
           modules: qtsvg
 
-      - name: Configure
+      - name: Configure CMake
         run: cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64
 
-      - name: Build
+      - name: Compile Release
         run: cmake --build build-cpp --config Release --parallel
 
-      - name: Upload C++ prototype
+      - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
           name: Twitch-Farming-Cpp-Prototype
