@@ -146,6 +146,7 @@ void TwitchFarmEngine::refreshStreams()
                 stream.watchedSegments.clear();
                 stream.watchedSegmentOrder.clear();
                 stream.lastMinuteSent = 0;
+                stream.lastSegmentAt = 0;
             }
 
             stream.login = login;
