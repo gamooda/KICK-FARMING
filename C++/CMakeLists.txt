@@ -19,6 +19,8 @@ qt_add_executable(TwitchFarmingCpp WIN32
     src/appconfig.h
     src/mainwindow.cpp
     src/mainwindow.h
+    src/twitchfarmengine.cpp
+    src/twitchfarmengine.h
     src/twitchapiclient.cpp
     src/twitchapiclient.h
     src/twitchauth.cpp
