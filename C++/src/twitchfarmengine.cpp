@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
@@ -185,7 +186,7 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
     if (rotate) {
         activeSlots_.clear();
         rotationCursor_ = rotationCursor_ % available.size();
-        for (int index = 0; index < qMin(2, available.size()); ++index)
+        for (int index = 0; index < qMin(2, static_cast<int>(available.size())); ++index)
             activeSlots_.append(available.at((rotationCursor_ + index) % available.size()));
         rotationCursor_ = (rotationCursor_ + 2) % available.size();
     } else {
@@ -421,7 +422,7 @@ void TwitchFarmEngine::fetchMediaPlaylist(const QString &login, const QUrl &url)
 
 void TwitchFarmEngine::markPlaylistSegments(const QString &login, const QUrl &baseUrl, const QStringList &segments)
 {
-    Q_UNUSED(baseUrl)
+    Q_UNUSED(baseUrl);
     if (!running_ || !streams_.contains(login))
         return;
 
@@ -430,7 +431,7 @@ void TwitchFarmEngine::markPlaylistSegments(const QString &login, const QUrl &ba
         if (stream.watchedSegments.contains(segment))
             continue;
 
-        QNetworkRequest request(QUrl(segment));
+        QNetworkRequest request{QUrl(segment)};
         request.setRawHeader("User-Agent", userAgent.toUtf8());
         QNetworkReply *reply = network_.head(request);
         connect(reply, &QNetworkReply::finished, this, [this, reply, login, segment] {
