@@ -13,6 +13,7 @@ class QPushButton;
 class QLineEdit;
 class TwitchAuthManager;
 class TwitchApiClient;
+class TwitchFarmEngine;
 
 class MainWindow final : public QMainWindow
 {
@@ -46,6 +47,10 @@ private:
     QPushButton *addChannelButton_ = nullptr;
     QPushButton *removeChannelButton_ = nullptr;
     TwitchApiClient *twitchApi_ = nullptr;
+    TwitchFarmEngine *farmEngine_ = nullptr;
+    QPushButton *farmToggleButton_ = nullptr;
+    QLabel *farmStatus_ = nullptr;
+    QLabel *farmSlots_ = nullptr;
     QListWidget *followersList_ = nullptr;
     QLabel *followersStatus_ = nullptr;
     QPushButton *refreshFollowersButton_ = nullptr;
