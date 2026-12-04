@@ -5,6 +5,8 @@ name: Cpp Check
     branches:
       - feature/cpp-native-port
 
+run-name: Build C++ Preview ${{ github.run_number }}
+
 permissions:
   contents: write
 
