@@ -29,7 +29,9 @@ private:
     void requestJson(const QUrl &url, JsonCallback callback);
     void fetchFollowedPage(const QString &cursor, const QJsonArray &collected);
     void fetchChannelDetails(const QJsonArray &followed);
-    void fetchStreams(const QJsonArray &profiles, const QJsonArray &followed);
+    void fetchProfileBatch(const QJsonArray &followed, int offset, const QJsonArray &profiles);
+    void fetchStreamBatch(const QJsonArray &profiles, const QJsonArray &followed, int offset, const QJsonArray &streams);
+    void publishFollowedChannels(const QJsonArray &profiles, const QJsonArray &followed, const QJsonArray &streams);
 
     QNetworkRequest makeRequest(const QUrl &url) const;
 
