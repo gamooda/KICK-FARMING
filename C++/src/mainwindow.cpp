@@ -1,11 +1,15 @@
 #include "mainwindow.h"
+#include "twitchauth.h"
 
 #include <QFrame>
+#include <QDesktopServices>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPainter>
+#include <QPushButton>
+#include <QUrl>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -28,6 +32,35 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("Twitch Farming"));
     resize(1180, 760);
     setMinimumSize(920, 620);
+    twitchAuth_ = new TwitchAuthManager(this);
+    connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
+        if (authStatus_)
+            authStatus_->setText(status);
+    });
+    connect(twitchAuth_, &TwitchAuthManager::deviceCodeReady, this, [this](const QString &code, const QString &url) {
+        verificationUrl_ = url;
+        if (authCode_)
+            authCode_->setText(code);
+        if (browserButton_)
+            browserButton_->setEnabled(true);
+        QDesktopServices::openUrl(QUrl(verificationUrl_));
+    });
+    connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &) {
+        if (authStatus_)
+            authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(username));
+        if (authButton_) {
+            authButton_->setText(QStringLiteral("Переподключить Twitch"));
+            authButton_->setEnabled(true);
+        }
+        if (authCode_)
+            authCode_->setText(QStringLiteral("Аккаунт подтверждён"));
+    });
+    connect(twitchAuth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
+        if (authStatus_)
+            authStatus_->setText(message);
+        if (authButton_)
+            authButton_->setEnabled(true);
+    });
     buildInterface();
     applyTheme();
 
@@ -55,6 +88,46 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
 
     layout->addWidget(heading);
     layout->addWidget(hint);
+    if (title == QStringLiteral("Каналы")) {
+        auto *panel = new QFrame;
+        panel->setObjectName(QStringLiteral("authPanel"));
+        auto *panelLayout = new QVBoxLayout(panel);
+        panelLayout->setContentsMargins(20, 18, 20, 18);
+        panelLayout->setSpacing(12);
+
+        auto *panelTitle = new QLabel(QStringLiteral("Подключение Twitch"));
+        panelTitle->setObjectName(QStringLiteral("authTitle"));
+        authStatus_ = new QLabel(QStringLiteral("Аккаунт Twitch не подключён"));
+        authStatus_->setObjectName(QStringLiteral("authStatus"));
+        authCode_ = new QLabel(QStringLiteral("Код появится после запроса"));
+        authCode_->setObjectName(QStringLiteral("authCode"));
+        authCode_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+
+        authButton_ = new QPushButton(QStringLiteral("Подключить Twitch"));
+        authButton_->setObjectName(QStringLiteral("primaryButton"));
+        browserButton_ = new QPushButton(QStringLiteral("Открыть страницу подтверждения"));
+        browserButton_->setObjectName(QStringLiteral("secondaryButton"));
+        browserButton_->setEnabled(false);
+
+        panelLayout->addWidget(panelTitle);
+        panelLayout->addWidget(authStatus_);
+        panelLayout->addWidget(authCode_);
+        panelLayout->addWidget(authButton_);
+        panelLayout->addWidget(browserButton_);
+        layout->addWidget(panel);
+
+        connect(authButton_, &QPushButton::clicked, this, [this] {
+            authButton_->setEnabled(false);
+            authButton_->setText(QStringLiteral("Подключение…"));
+            authCode_->setText(QStringLiteral("Ожидание кода…"));
+            browserButton_->setEnabled(false);
+            twitchAuth_->startLogin();
+        });
+        connect(browserButton_, &QPushButton::clicked, this, [this] {
+            if (!verificationUrl_.isEmpty())
+                QDesktopServices::openUrl(QUrl(verificationUrl_));
+        });
+    }
     layout->addStretch();
     return page;
 }
