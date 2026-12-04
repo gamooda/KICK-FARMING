@@ -19,10 +19,12 @@ public:
     void setCredentials(const QString &accessToken, const QString &userId);
     void fetchAccountProfile();
     void fetchFollowedChannels();
+    void fetchChannelPoints(const QString &channelLogin);
 
 signals:
     void accountProfileReady(const QJsonObject &profile);
     void followedChannelsReady(const QJsonArray &channels);
+    void channelPointsReady(const QString &login, int balance, const QString &pointsName, const QString &iconUrl);
     void errorOccurred(const QString &message);
 
 private:
@@ -30,6 +32,9 @@ private:
 
     void requestJson(const QUrl &url, JsonCallback callback);
     void fetchFollowedPage(const QString &cursor, const QJsonArray &collected);
+    void requestGraphql(const QJsonObject &payload, JsonCallback callback);
+    void claimChannelBonus(const QString &channelId, const QString &claimId);
+    void fetchChannelPointsBranding(const QString &login, int balance);
     void fetchChannelDetails(const QJsonArray &followed);
     void fetchProfileBatch(const QJsonArray &followed, int offset, const QJsonArray &profiles);
     void fetchStreamBatch(const QJsonArray &profiles, const QJsonArray &followed, int offset, const QJsonArray &streams);
@@ -40,4 +45,6 @@ private:
     QNetworkAccessManager network_;
     QString accessToken_;
     QString userId_;
+    QString deviceId_;
+    QString clientSessionId_;
 };
