@@ -4,6 +4,9 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QElapsedTimer>
+#include <QPixmap>
+#include <QPointer>
+#include <QList>
 #include "appconfig.h"
 #include <QString>
 
@@ -44,6 +47,8 @@ private:
     void refreshSettingsControls();
     void saveSettingsControls();
     void loadAvatar(QLabel *target, const QString &url, int size);
+    void checkForUpdates();
+    void downloadUpdate(const QUrl &url, const QString &tag);
     QWidget *createPage(const QString &title, const QString &description);
 
     QListWidget *navigation_ = nullptr;
@@ -82,6 +87,15 @@ private:
     QLineEdit *followersInput_ = nullptr;
     QLabel *followersCount_ = nullptr;
     QNetworkAccessManager *imageNetwork_ = nullptr;
+    QNetworkAccessManager *updateNetwork_ = nullptr;
+    QHash<QString, QPixmap> avatarSourceCache_;
+    QHash<QString, QList<QPointer<QLabel>>> avatarTargets_;
+    QHash<QString, bool> avatarRequests_;
+    QLabel *updateStatus_ = nullptr;
+    QProgressBar *updateProgress_ = nullptr;
+    QPushButton *updateButton_ = nullptr;
+    QString updateDownloadUrl_;
+    QString updateTag_;
     QLabel *accountAvatarLabel_ = nullptr;
     QLabel *settingsTwitchAvatar_ = nullptr;
     QLabel *settingsTwitchName_ = nullptr;
