@@ -202,6 +202,8 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
             if (!activeSlots_.contains(login))
                 activeSlots_.append(login);
         }
+        if (rotationCursor_ == 0 && !available.isEmpty())
+            rotationCursor_ = activeSlots_.size() % available.size();
     }
 
     publishSlots();
@@ -444,6 +446,7 @@ void TwitchFarmEngine::markPlaylistSegments(const QString &login, const QUrl &ba
             TwitchFarmStream &stream = streams_[login];
             stream.watchedSegments.insert(segment);
             stream.watchedSegmentOrder.append(segment);
+            stream.lastSegmentAt = QDateTime::currentSecsSinceEpoch();
             if (stream.watchedSegmentOrder.size() > 256) {
                 stream.watchedSegments.remove(stream.watchedSegmentOrder.takeFirst());
             }
@@ -517,6 +520,8 @@ void TwitchFarmEngine::sendSpadeEvent(const QString &login)
         return;
     TwitchFarmStream &stream = streams_[login];
     if (stream.broadcastId.isEmpty() || stream.userId.isEmpty() || stream.gameId.isEmpty() || stream.gameName.isEmpty())
+        return;
+    if (stream.lastSegmentAt == 0 || QDateTime::currentSecsSinceEpoch() - stream.lastSegmentAt > 90)
         return;
 
     const QJsonObject properties{
