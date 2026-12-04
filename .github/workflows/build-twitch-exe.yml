@@ -7,10 +7,8 @@ on:
       - main
       - feature/kick-platform-support
       - feature/kick-session-token-farming
-      - feature/cpp-native-port
     paths:
       - "Twitch Farming/**"
-      - "C++/**"
       - ".github/workflows/build-twitch-exe.yml"
       - ".github/scripts/qt-smoke-test.py"
       - ".github/scripts/drops-watch-selection-test.py"
@@ -21,7 +19,6 @@ permissions:
 
 jobs:
   build:
-    if: github.event.head_commit.message == null || !contains(github.event.head_commit.message, '[cpp-ci-only]')
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -173,29 +170,3 @@ jobs:
             Source code and GPL-3.0 license are available in the repository.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  cpp-build:
-    if: github.ref == 'refs/heads/feature/cpp-native-port'
-    runs-on: windows-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: "6.8.0"
-          host: windows
-          target: desktop
-          arch: win64_msvc2022_64
-          cache: true
-          modules: qtsvg
-      - name: Configure CMake
-        run: cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64
-      - name: Compile Release
-        run: cmake --build build-cpp --config Release --parallel
-      - name: Upload C++ executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: Twitch-Farming-Cpp-Prototype
-          path: build-cpp/Release/TwitchFarmingCpp.exe
-          if-no-files-found: error
