@@ -15,6 +15,8 @@ public:
     explicit TwitchAuthManager(QObject *parent = nullptr);
 
     void startLogin();
+    bool restoreSession();
+    void logout();
     void cancel();
 
     bool isAuthenticated() const;
@@ -32,6 +34,7 @@ private:
     void requestDeviceCode();
     void pollDeviceToken();
     void validateAccessToken(const QString &token);
+    void refreshAccessToken();
     void finishFailure(const QString &message);
     void clearReply(QNetworkReply *reply);
 
@@ -50,4 +53,5 @@ private:
     int pollInterval_ = 5;
     bool authenticated_ = false;
     bool cancelled_ = false;
+    bool restorePending_ = false;
 };
