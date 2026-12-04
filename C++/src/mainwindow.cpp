@@ -97,6 +97,7 @@ MainWindow::MainWindow(QWidget *parent)
     resize(1180, 760);
     setMinimumSize(760, 560);
     config_.load();
+    qApp->installEventFilter(this);
     twitchAuth_ = new TwitchAuthManager(this);
     imageNetwork_ = new QNetworkAccessManager(this);
     twitchApi_ = new TwitchApiClient(this);
@@ -153,6 +154,9 @@ MainWindow::MainWindow(QWidget *parent)
             logoutButton_->setEnabled(true);
         if (farmToggleButton_)
             farmToggleButton_->setEnabled(true);
+        if (settingsTwitchLogin_) settingsTwitchLogin_->hide();
+        if (settingsConnectTwitch_) settingsConnectTwitch_->hide();
+        if (settingsLogoutTwitch_) settingsLogoutTwitch_->show();
     });
     connect(twitchApi_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
         const QString display = profile.value(QStringLiteral("display_name")).toString(profile.value(QStringLiteral("login")).toString());
@@ -162,6 +166,9 @@ MainWindow::MainWindow(QWidget *parent)
             settingsTwitchName_->setText(display);
         if (settingsTwitchStatus_)
             settingsTwitchStatus_->setText(QStringLiteral("АККАУНТ ПОДКЛЮЧЁН"));
+        if (settingsTwitchLogin_) settingsTwitchLogin_->hide();
+        if (settingsConnectTwitch_) settingsConnectTwitch_->hide();
+        if (settingsLogoutTwitch_) settingsLogoutTwitch_->show();
         if (accountNameLabel_)
             accountNameLabel_->setText(display);
         const QString avatarUrl = profile.value(QStringLiteral("profile_image_url")).toString();
@@ -235,6 +242,17 @@ MainWindow::MainWindow(QWidget *parent)
     buildInterface();
     buildAuthOverlays();
     applyTheme();
+    for (QWidget *widget : QApplication::allWidgets()) {
+        if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QScrollBar *>(widget))
+            widget->setContextMenuPolicy(Qt::NoContextMenu);
+    }
+    if (twitchAuth_->isAuthenticated()) {
+        if (settingsTwitchLogin_) settingsTwitchLogin_->hide();
+        if (settingsConnectTwitch_) settingsConnectTwitch_->hide();
+        if (settingsLogoutTwitch_) settingsLogoutTwitch_->show();
+        if (settingsTwitchName_) settingsTwitchName_->setText(twitchAuth_->username());
+        if (settingsTwitchStatus_) settingsTwitchStatus_->setText(QStringLiteral("АККАУНТ ПОДКЛЮЧЁН"));
+    }
     if (twitchAuth_->restoreSession()) {
         initializationOverlay_->show();
         initializationOverlay_->raise();
@@ -515,15 +533,19 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         twitchRow->addWidget(settingsTwitchAvatar_);
         twitchRow->addLayout(twitchInfo, 1);
         accountBox->addLayout(twitchRow);
-        auto *twitchLogin = new QLineEdit;
+        settingsTwitchLogin_ = new QLineEdit;
+        auto *twitchLogin = settingsTwitchLogin_;
         twitchLogin->setPlaceholderText(QStringLiteral("Логин Twitch"));
         twitchLogin->setText(config_.username());
         accountBox->addWidget(twitchLogin);
         auto *twitchActions = new QHBoxLayout;
-        auto *connectTwitch = new QPushButton(QStringLiteral("Подключить"));
+        settingsConnectTwitch_ = new QPushButton(QStringLiteral("Подключить"));
+        auto *connectTwitch = settingsConnectTwitch_;
         connectTwitch->setObjectName(QStringLiteral("primaryButton"));
+        disconnectTwitch->hide();
         connectTwitch->setIcon(IconFactory::icon(QStringLiteral("login"), QColor("#FFFFFF"), 15));
-        auto *disconnectTwitch = new QPushButton(QStringLiteral("Выйти"));
+        settingsLogoutTwitch_ = new QPushButton(QStringLiteral("Выйти"));
+        auto *disconnectTwitch = settingsLogoutTwitch_;
         disconnectTwitch->setIcon(IconFactory::icon(QStringLiteral("logout"), QColor("#C7B9DD"), 15));
         auto *openData = new QPushButton(QStringLiteral("Папка с данными"));
         openData->setIcon(IconFactory::icon(QStringLiteral("folder"), QColor("#C7B9DD"), 15));
@@ -548,6 +570,11 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
                 settingsTwitchStatus_->setText(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
             if (accountNameLabel_)
                 accountNameLabel_->setText(QStringLiteral("АККАУНТ НЕ ПОДКЛЮЧЁН"));
+            if (settingsTwitchLogin_) settingsTwitchLogin_->show();
+            if (settingsConnectTwitch_) settingsConnectTwitch_->show();
+            if (settingsLogoutTwitch_) settingsLogoutTwitch_->hide();
+            if (settingsTwitchAvatar_) { settingsTwitchAvatar_->setPixmap(QPixmap()); settingsTwitchAvatar_->setText(QStringLiteral("T")); }
+            if (accountAvatarLabel_) { accountAvatarLabel_->setPixmap(QPixmap()); accountAvatarLabel_->setText(QStringLiteral("T")); }
         });
         connect(openData, &QPushButton::clicked, this, [this] {
             QDesktopServices::openUrl(QUrl::fromLocalFile(config_.directory()));
@@ -955,6 +982,23 @@ void MainWindow::showWelcomeOverlay(const QString &message)
     welcomeOverlay_->raise();
 }
 
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::ChildAdded) {
+        auto *childEvent = static_cast<QChildEvent *>(event);
+        QObject *child = childEvent->child();
+        if (auto *widget = qobject_cast<QWidget *>(child)) {
+            if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QScrollBar *>(widget))
+                widget->setContextMenuPolicy(Qt::NoContextMenu);
+        }
+    }
+    if (auto *widget = qobject_cast<QWidget *>(watched)) {
+        if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QScrollBar *>(widget))
+            widget->setContextMenuPolicy(Qt::NoContextMenu);
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
@@ -972,7 +1016,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
                 cards.append(item->widget());
             delete item;
         }
-        const int columns = followersScroll_->viewport()->width() < 1080 ? 2 : 3;
+        const int columns = followersScroll_->viewport()->width() < 820 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
@@ -1061,7 +1105,7 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
             twitchApi_->fetchFollowedChannels();
         });
         row->addWidget(addButton);
-        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 1080 ? 2 : 3;
+        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 820 ? 2 : 3;
         followersGrid_->addWidget(card, rowIndex / columns, rowIndex % columns);
         ++rowIndex;
         if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
@@ -1169,7 +1213,7 @@ void MainWindow::applyTheme()
         #navigation::item:hover { background:#211D31; color:white; }
         #navigation::item:selected { background:#392653; border:1px solid #63458C; color:#E9DBFF; }
         #accountFooter { background:#191724; border:1px solid #322A43; border-radius:9px; }
-        #accountAvatar { background:#A51A82; border-radius:17px; color:white; font-size:13pt; font-weight:900; }
+        #accountAvatar { background:#A51A82; border-radius:50%; color:white; font-size:13pt; font-weight:900; }
         #accountName { color:#E8E2F2; font-weight:700; }
         #status { color:#9F8ABF; padding:7px 4px 0; font-size:8pt; }
         #pageTitle { color:#FFFFFF; font-size:20pt; font-weight:900; }
@@ -1198,11 +1242,12 @@ void MainWindow::applyTheme()
         #settingCard { background:#171522; border:1px solid #37314D; border-radius:11px; }
         #mutedText { color:#AAA2B9; padding:2px 1px; }
         #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
-        #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
+        #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:50%; font-size:18pt; font-weight:900; }
         QCheckBox#switchCheck { spacing:10px; color:#D9D2E5; padding:5px 2px; }
         QCheckBox#switchCheck::indicator { width:0px; height:0px; border:0; }
         #followersScroll, #settingsScroll { background:transparent; border:0; }
         #followerCard { background:#171522; border:1px solid #37314D; border-radius:10px; }
+        #followerCard QWidget { background:transparent; }
         #followerCard[added="true"] { border-color:#3E624F; }
         #followerAvatar { background:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
         #followerName { color:#F5F0FF; font-size:10pt; font-weight:800; padding:2px 1px; }
