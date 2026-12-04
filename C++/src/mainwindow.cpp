@@ -40,8 +40,43 @@
 #include <QDateTime>
 #include <QFileDialog>
 #include <QSizePolicy>
+#include <QStyleOptionButton>
 
 namespace {
+class SwitchCheckBox final : public QCheckBox
+{
+public:
+    explicit SwitchCheckBox(const QString &text, QWidget *parent = nullptr)
+        : QCheckBox(text, parent)
+    {
+        setCursor(Qt::PointingHandCursor);
+        setMinimumHeight(30);
+        setContentsMargins(0, 0, 0, 0);
+    }
+
+    QSize sizeHint() const override
+    {
+        return QSize(qMax(130, fontMetrics().horizontalAdvance(text()) + 54), 30);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF track(0, (height() - 20) / 2.0, 38, 20);
+        painter.setPen(QPen(isChecked() ? QColor("#A16BF2") : QColor("#51475F"), 1));
+        painter.setBrush(isChecked() ? QColor("#8750D6") : QColor("#343041"));
+        painter.drawRoundedRect(track, 10, 10);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(Qt::white);
+        painter.drawEllipse(QRectF(isChecked() ? 21 : 3, (height() - 14) / 2.0, 14, 14));
+        painter.setPen(palette().color(QPalette::WindowText));
+        painter.drawText(QRect(52, 0, qMax(0, width() - 52), height()),
+                         Qt::AlignVCenter | Qt::AlignLeft, text());
+    }
+};
+
 const QStringList pageNames{
     QStringLiteral("Каналы"),
     QStringLiteral("Инвентарь Drops"),
@@ -58,7 +93,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     setWindowTitle(QStringLiteral("Twitch Farming"));
     resize(1180, 760);
-    setMinimumSize(920, 620);
+    setMinimumSize(760, 560);
     config_.load();
     twitchAuth_ = new TwitchAuthManager(this);
     imageNetwork_ = new QNetworkAccessManager(this);
@@ -541,7 +576,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         };
         const QJsonObject savedOptions = config_.options();
         for (const auto &entry : optionNames) {
-            auto *check = new QCheckBox(entry.second);
+            auto *check = new SwitchCheckBox(entry.second);
             check->setObjectName(QStringLiteral("switchCheck"));
             check->setChecked(savedOptions.value(entry.first).toBool(true));
             optionSwitches_.insert(entry.first, check);
@@ -573,7 +608,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         languageRow->addWidget(languageText, 1);
         languageRow->addWidget(languageCombo_);
         appBox->addLayout(languageRow);
-        soundSwitch_ = new QCheckBox(QStringLiteral("Звуки интерфейса"));
+        soundSwitch_ = new SwitchCheckBox(QStringLiteral("Звуки интерфейса"));
         soundSwitch_->setObjectName(QStringLiteral("switchCheck"));
         appBox->addWidget(soundSwitch_);
         auto *volumeRow = new QHBoxLayout;
@@ -591,7 +626,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             {QStringLiteral("auto_start_farm"), QStringLiteral("Запускать фарм автоматически")}
         };
         for (const auto &entry : appNames) {
-            auto *check = new QCheckBox(entry.second);
+            auto *check = new SwitchCheckBox(entry.second);
             check->setObjectName(QStringLiteral("switchCheck"));
             check->setChecked(savedApp.value(entry.first).toBool(false));
             appSwitches_.insert(entry.first, check);
@@ -609,12 +644,25 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         }
         appBox->addLayout(cacheButtons);
         grid->addWidget(application, 1, 1);
-        layout->addWidget(gridWrap);
         auto *save = new QPushButton(QStringLiteral("Сохранить настройки"));
         save->setObjectName(QStringLiteral("primaryButton"));
         save->setIcon(IconFactory::icon(QStringLiteral("save"), QColor("#FFFFFF"), 16));
         connect(save, &QPushButton::clicked, this, &MainWindow::saveSettingsControls);
-        layout->addWidget(save);
+        auto *settingsContent = new QWidget;
+        auto *settingsContentLayout = new QVBoxLayout(settingsContent);
+        settingsContentLayout->setContentsMargins(0, 0, 4, 12);
+        settingsContentLayout->setSpacing(12);
+        settingsContentLayout->addWidget(gridWrap);
+        settingsContentLayout->addWidget(save);
+        settingsContentLayout->addStretch();
+        auto *settingsScroll = new QScrollArea;
+        settingsScroll->setObjectName(QStringLiteral("settingsScroll"));
+        settingsScroll->setWidgetResizable(true);
+        settingsScroll->setFrameShape(QFrame::NoFrame);
+        settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        settingsScroll->setWidget(settingsContent);
+        layout->addWidget(settingsScroll, 1);
         refreshSettingsControls();
     }
     if (title == QStringLiteral("Фолловеры")) {
@@ -643,9 +691,11 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         followersGrid_->setContentsMargins(0, 0, 4, 8);
         followersGrid_->setHorizontalSpacing(10);
         followersGrid_->setVerticalSpacing(10);
-        for (int i = 0; i < 3; ++i)
-            followersGrid_->setColumnStretch(i, 1);
+        followersGrid_->setColumnStretch(0, 1);
+        followersGrid_->setColumnStretch(1, 1);
+        followersGrid_->setColumnStretch(2, 1);
         scroll->setWidget(followersWrap_);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         layout->addWidget(scroll, 1);
         followersStatus_ = followersCount_;
         connect(refreshFollowersButton_, &QPushButton::clicked, this, [this] {
@@ -911,6 +961,20 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         if (welcomeOverlay_)
             welcomeOverlay_->setGeometry(centralWidget()->rect());
     }
+    if (followersGrid_ && followersWrap_) {
+        QVector<QWidget *> cards;
+        while (QLayoutItem *item = followersGrid_->takeAt(0)) {
+            if (item->widget())
+                cards.append(item->widget());
+            delete item;
+        }
+        const int width = followersWrap_->width();
+        const int columns = width < 560 ? 1 : (width < 850 ? 2 : 3);
+        for (int column = 0; column < 3; ++column)
+            followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
+        for (int i = 0; i < cards.size(); ++i)
+            followersGrid_->addWidget(cards.at(i), i / columns, i % columns);
+    }
 }
 
 void MainWindow::renderFollowers(const QJsonArray &channels)
@@ -1127,9 +1191,8 @@ void MainWindow::applyTheme()
         #sectionTitle { color:#F2EDFF; font-size:10pt; font-weight:800; padding:2px; }
         #accountAvatarLarge { background:#8A4DE8; color:white; border-radius:26px; font-size:18pt; font-weight:900; }
         QCheckBox#switchCheck { spacing:10px; color:#D9D2E5; padding:5px 2px; }
-        QCheckBox#switchCheck::indicator { width:36px; height:20px; border-radius:10px; background:#343041; border:1px solid #51475F; }
-        QCheckBox#switchCheck::indicator:checked { background:#8750D6; border:1px solid #A16BF2; }
-        #followersScroll { background:transparent; border:0; }
+        QCheckBox#switchCheck::indicator { width:0px; height:0px; border:0; }
+        #followersScroll, #settingsScroll { background:transparent; border:0; }
         #followerCard { background:#171522; border:1px solid #37314D; border-radius:10px; }
         #followerCard[added="true"] { border-color:#3E624F; }
         #followerAvatar { background:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
