@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QHash>
 #include "appconfig.h"
 #include <QString>
 
@@ -49,4 +50,5 @@ private:
     QLabel *followersStatus_ = nullptr;
     QPushButton *refreshFollowersButton_ = nullptr;
     QPushButton *addFollowerButton_ = nullptr;
+    QHash<QString, QString> channelPointsText_;
 };
