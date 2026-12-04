@@ -1,8 +1,11 @@
 #include "mainwindow.h"
 #include "twitchauth.h"
+#include "twitchapiclient.h"
 
 #include <QFrame>
 #include <QDesktopServices>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -11,6 +14,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QUrl>
+#include <algorithm>
 #include <QStackedWidget>
 #include <QStringList>
 #include <QTimer>
@@ -36,6 +40,7 @@ MainWindow::MainWindow(QWidget *parent)
     setMinimumSize(920, 620);
     config_.load();
     twitchAuth_ = new TwitchAuthManager(this);
+    twitchApi_ = new TwitchApiClient(this);
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
         if (authStatus_)
             authStatus_->setText(status);
@@ -48,7 +53,10 @@ MainWindow::MainWindow(QWidget *parent)
             browserButton_->setEnabled(true);
         QDesktopServices::openUrl(QUrl(verificationUrl_));
     });
-    connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &) {
+    connect(twitchAuth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
+        twitchApi_->setCredentials(twitchAuth_->accessToken(), userId);
+        twitchApi_->fetchAccountProfile();
+        twitchApi_->fetchFollowedChannels();
         if (authStatus_)
             authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(username));
         if (authButton_) {
@@ -59,6 +67,46 @@ MainWindow::MainWindow(QWidget *parent)
             authCode_->setText(QStringLiteral("Аккаунт подтверждён"));
         if (logoutButton_)
             logoutButton_->setEnabled(true);
+    });
+    connect(twitchApi_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
+        if (authStatus_)
+            authStatus_->setText(QStringLiteral("Подключён Twitch · %1").arg(profile.value(QStringLiteral("display_name")).toString(profile.value(QStringLiteral("login")).toString())));
+    });
+    connect(twitchApi_, &TwitchApiClient::followedChannelsReady, this, [this](const QJsonArray &channels) {
+        if (!followersList_)
+            return;
+        followersList_->clear();
+        QVector<QJsonObject> sorted;
+        sorted.reserve(channels.size());
+        for (const QJsonValue &value : channels)
+            sorted.append(value.toObject());
+        std::sort(sorted.begin(), sorted.end(), [](const QJsonObject &left, const QJsonObject &right) {
+            const bool leftLive = left.value(QStringLiteral("is_live")).toBool();
+            const bool rightLive = right.value(QStringLiteral("is_live")).toBool();
+            if (leftLive != rightLive)
+                return leftLive;
+            return left.value(QStringLiteral("viewer_count")).toInt() > right.value(QStringLiteral("viewer_count")).toInt();
+        });
+        for (const QJsonObject &profile : sorted) {
+            const QString login = profile.value(QStringLiteral("login")).toString();
+            const QString displayName = profile.value(QStringLiteral("display_name")).toString(login);
+            const bool live = profile.value(QStringLiteral("is_live")).toBool();
+            const int viewers = profile.value(QStringLiteral("viewer_count")).toInt();
+            const QString label = live
+                ? QStringLiteral("●  %1  ·  %2 зрителей").arg(displayName).arg(viewers)
+                : QStringLiteral("%1  ·  офлайн").arg(displayName);
+            auto *item = new QListWidgetItem(label);
+            item->setData(Qt::UserRole, login);
+            const QString game = profile.value(QStringLiteral("game_name")).toString();
+            const QString title = profile.value(QStringLiteral("stream_title")).toString();
+            item->setToolTip(live ? QStringLiteral("%1\n%2").arg(game, title) : login);
+            followersList_->addItem(item);
+        }
+        followersStatus_->setText(QStringLiteral("Загружено каналов: %1").arg(channels.size()));
+    });
+    connect(twitchApi_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
+        if (followersStatus_)
+            followersStatus_->setText(message);
     });
     connect(twitchAuth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
         if (authStatus_)
@@ -200,6 +248,51 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             authButton_->setText(QStringLiteral("Подключить Twitch"));
             authCode_->setText(QStringLiteral("Код появится после запроса"));
             logoutButton_->setEnabled(false);
+        });
+    }
+    if (title == QStringLiteral("Фолловеры")) {
+        auto *panel = new QFrame;
+        panel->setObjectName(QStringLiteral("channelsPanel"));
+        auto *panelLayout = new QVBoxLayout(panel);
+        panelLayout->setContentsMargins(20, 18, 20, 18);
+        panelLayout->setSpacing(10);
+
+        auto *panelTitle = new QLabel(QStringLiteral("Подписки Twitch"));
+        panelTitle->setObjectName(QStringLiteral("authTitle"));
+        followersStatus_ = new QLabel(QStringLiteral("Подключи Twitch для загрузки подписок."));
+        followersStatus_->setObjectName(QStringLiteral("channelStatus"));
+        followersList_ = new QListWidget;
+        followersList_->setObjectName(QStringLiteral("channelList"));
+        followersList_->setMinimumHeight(300);
+        refreshFollowersButton_ = new QPushButton(QStringLiteral("Обновить подписки"));
+        refreshFollowersButton_->setObjectName(QStringLiteral("secondaryButton"));
+        addFollowerButton_ = new QPushButton(QStringLiteral("Добавить выбранный канал"));
+        addFollowerButton_->setObjectName(QStringLiteral("primaryButton"));
+
+        panelLayout->addWidget(panelTitle);
+        panelLayout->addWidget(followersStatus_);
+        panelLayout->addWidget(followersList_);
+        panelLayout->addWidget(refreshFollowersButton_);
+        panelLayout->addWidget(addFollowerButton_);
+        layout->addWidget(panel);
+
+        connect(refreshFollowersButton_, &QPushButton::clicked, this, [this] {
+            followersStatus_->setText(QStringLiteral("Загружаю подписки Twitch…"));
+            twitchApi_->fetchFollowedChannels();
+        });
+        connect(addFollowerButton_, &QPushButton::clicked, this, [this] {
+            if (!followersList_->currentItem()) {
+                followersStatus_->setText(QStringLiteral("Сначала выбери канал."));
+                return;
+            }
+            const QString login = followersList_->currentItem()->data(Qt::UserRole).toString();
+            QString normalized;
+            if (config_.addChannel(login, &normalized)) {
+                refreshChannelList();
+                followersStatus_->setText(QStringLiteral("Добавлен канал · %1").arg(normalized));
+            } else {
+                followersStatus_->setText(QStringLiteral("Канал уже добавлен или не удалось сохранить."));
+            }
         });
     }
     layout->addStretch();
