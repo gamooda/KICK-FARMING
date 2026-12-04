@@ -32,7 +32,7 @@ qt_add_executable(TwitchFarmingCpp WIN32
     src/twitchauth.h
 )
 
-target_compile_definitions(TwitchFarmingCpp PRIVATE APP_VERSION=\"${APP_VERSION}\")
+target_compile_definitions(TwitchFarmingCpp PRIVATE APP_VERSION=\"${APP_VERSION}\" APP_RELEASE_TAG=\"${APP_RELEASE_TAG}\" APP_COMMIT_SHA=\"${APP_COMMIT_SHA}\")
 
 target_link_libraries(TwitchFarmingCpp PRIVATE
     Qt6::Core
