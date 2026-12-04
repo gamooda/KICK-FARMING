@@ -45,6 +45,18 @@
 #include <QFileDialog>
 #include <QSizePolicy>
 #include <QStyleOptionButton>
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QStandardPaths>
+#include <QProcess>
+#include <QNetworkAccessManager>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QProgressBar>
+#include <QScrollBar>
+#include <QTemporaryFile>
+#include <QDateTime>
 
 namespace {
 class SwitchCheckBox final : public QCheckBox
@@ -102,6 +114,7 @@ MainWindow::MainWindow(QWidget *parent)
     qApp->installEventFilter(this);
     twitchAuth_ = new TwitchAuthManager(this);
     imageNetwork_ = new QNetworkAccessManager(this);
+    updateNetwork_ = new QNetworkAccessManager(this);
     twitchApi_ = new TwitchApiClient(this);
     farmEngine_ = new TwitchFarmEngine(this);
     connect(twitchAuth_, &TwitchAuthManager::statusChanged, this, [this](const QString &status) {
@@ -606,25 +619,50 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
             {QStringLiteral("chat"), QStringLiteral("IRC-чат")}
         };
         const QJsonObject savedOptions = config_.options();
-        for (const auto &entry : optionNames) {
+        auto *actionGridWidget = new QWidget;
+        auto *actionGrid = new QGridLayout(actionGridWidget);
+        actionGrid->setContentsMargins(0, 0, 0, 0);
+        actionGrid->setHorizontalSpacing(12);
+        actionGrid->setVerticalSpacing(5);
+        actionGrid->setColumnStretch(0, 1);
+        actionGrid->setColumnStretch(1, 1);
+        for (int i = 0; i < optionNames.size(); ++i) {
+            const auto &entry = optionNames.at(i);
             auto *check = new SwitchCheckBox(entry.second);
             check->setObjectName(QStringLiteral("switchCheck"));
             check->setChecked(savedOptions.value(entry.first).toBool(true));
             optionSwitches_.insert(entry.first, check);
-            actionBox->addWidget(check);
+            actionGrid->addWidget(check, i / 2, i % 2);
         }
+        actionBox->addWidget(actionGridWidget);
         grid->addWidget(actions, 1, 0);
 
-        auto *update = makeCard(QStringLiteral("ОБНОВЛЕНИЕ"), QStringLiteral("Проверка новой версии приложения."));
+        auto *update = makeCard(QStringLiteral("ОБНОВЛЕНИЕ"), QStringLiteral("Проверка и установка новых версий через GitHub Releases."));
         auto *updateBox = qobject_cast<QVBoxLayout *>(update->layout());
-        auto *version = new QLabel(QStringLiteral("Текущая версия: C++ Preview"));
+        const QString currentVersion = QStringLiteral("v") + QCoreApplication::applicationVersion();
+        auto *version = new QLabel(QStringLiteral("Текущая версия: %1").arg(currentVersion));
         version->setObjectName(QStringLiteral("mutedText"));
-        auto *checkUpdate = new QPushButton(QStringLiteral("Проверить"));
-        checkUpdate->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
-        checkUpdate->setEnabled(false);
-        checkUpdate->setToolTip(QStringLiteral("Проверка обновлений ещё не перенесена."));
+        updateStatus_ = new QLabel(QStringLiteral("Проверяй обновления вручную."));
+        updateStatus_->setObjectName(QStringLiteral("mutedText"));
+        updateStatus_->setWordWrap(true);
+        updateProgress_ = new QProgressBar;
+        updateProgress_->setRange(0, 100);
+        updateProgress_->setValue(0);
+        updateProgress_->hide();
+        updateButton_ = new QPushButton(QStringLiteral("Проверить"));
+        updateButton_->setObjectName(QStringLiteral("secondaryButton"));
+        updateButton_->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
         updateBox->addWidget(version);
-        updateBox->addWidget(checkUpdate, 0, Qt::AlignLeft);
+        updateBox->addWidget(updateStatus_);
+        updateBox->addWidget(updateProgress_);
+        updateBox->addWidget(updateButton_, 0, Qt::AlignLeft);
+        connect(updateButton_, &QPushButton::clicked, this, [this] {
+            if (!updateDownloadUrl_.isEmpty() && !updateTag_.isEmpty()) {
+                downloadUpdate(QUrl(updateDownloadUrl_), updateTag_);
+                return;
+            }
+            checkForUpdates();
+        });
         grid->addWidget(update, 0, 1);
 
         auto *application = makeCard(QStringLiteral("ПРИЛОЖЕНИЕ"), QStringLiteral("Локальные параметры интерфейса и поведения окна."));
@@ -668,6 +706,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         const QStringList cacheIcons{QStringLiteral("image"), QStringLiteral("trash"), QStringLiteral("palette")};
         for (int i = 0; i < cacheLabels.size(); ++i) {
             auto *button = new QPushButton(cacheLabels.at(i));
+            button->setObjectName(QStringLiteral("secondaryButton"));
             button->setIcon(IconFactory::icon(cacheIcons.at(i), QColor("#C7B9DD"), 14));
             button->setEnabled(false);
             button->setToolTip(QStringLiteral("Эта функция ещё не перенесена."));
@@ -691,7 +730,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         settingsScroll->setWidgetResizable(true);
         settingsScroll->setFrameShape(QFrame::NoFrame);
         settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        settingsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
         settingsScroll->setWidget(settingsContent);
         layout->addWidget(settingsScroll, 1);
         refreshSettingsControls();
@@ -1021,7 +1060,7 @@ void MainWindow::resizeEvent(QResizeEvent *event)
                 cards.append(item->widget());
             delete item;
         }
-        const int columns = followersScroll_->viewport()->width() < 700 ? 2 : 3;
+        const int columns = followersScroll_->viewport()->width() < 1100 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
@@ -1112,7 +1151,7 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
             twitchApi_->fetchFollowedChannels();
         });
         row->addWidget(addButton);
-        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 700 ? 2 : 3;
+        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 1100 ? 2 : 3;
         followersGrid_->addWidget(card, rowIndex / columns, rowIndex % columns);
         ++rowIndex;
         if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
@@ -1128,34 +1167,247 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
 
 void MainWindow::loadAvatar(QLabel *target, const QString &url, int size)
 {
-    if (!target || url.isEmpty() || !imageNetwork_) return;
+    if (!target || url.isEmpty() || !imageNetwork_)
+        return;
     target->setProperty("avatarUrl", url);
+    target->setProperty("avatarSize", size);
+    const auto applyAvatar = [url](QLabel *label, const QPixmap &source) {
+        if (!label || label->property("avatarUrl").toString() != url)
+            return;
+        const int targetSize = label->property("avatarSize").toInt();
+        if (targetSize <= 0)
+            return;
+        const QPixmap scaled = source.scaled(targetSize, targetSize, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+        QPixmap circular(targetSize, targetSize);
+        circular.fill(Qt::transparent);
+        QPainter painter(&circular);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QPainterPath clip;
+        clip.addEllipse(QRectF(0, 0, targetSize, targetSize));
+        painter.setClipPath(clip);
+        painter.drawPixmap(0, 0, scaled);
+        painter.end();
+        label->setPixmap(circular);
+        label->setText(QString());
+    };
+    if (avatarSourceCache_.contains(url)) {
+        applyAvatar(target, avatarSourceCache_.value(url));
+        return;
+    }
+    const QString cacheDirectory = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("avatars"));
+    const QString cacheFile = QDir(cacheDirectory).filePath(QString::fromLatin1(QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex()) + QStringLiteral(".img"));
+    QPixmap diskPixmap;
+    if (diskPixmap.load(cacheFile)) {
+        avatarSourceCache_.insert(url, diskPixmap);
+        applyAvatar(target, diskPixmap);
+        return;
+    }
+    avatarTargets_[url].append(QPointer<QLabel>(target));
+    if (avatarRequests_.value(url, false))
+        return;
+    avatarRequests_.insert(url, true);
     QNetworkRequest request{QUrl(url)};
-    request.setRawHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+    request.setRawHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36");
     request.setRawHeader("Referer", "https://www.twitch.tv/");
+    request.setRawHeader("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    QPointer<QLabel> safeTarget(target);
     QNetworkReply *reply = imageNetwork_->get(request);
-    connect(reply, &QNetworkReply::finished, this, [reply, safeTarget, url, size] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, cacheDirectory, cacheFile, applyAvatar] {
         const QByteArray bytes = reply->readAll();
         const bool ok = reply->error() == QNetworkReply::NoError;
         reply->deleteLater();
-        if (!ok || safeTarget.isNull() || safeTarget->property("avatarUrl").toString() != url) return;
-        QPixmap source;
-        if (source.loadFromData(bytes)) {
-            const QPixmap scaled = source.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-            QPixmap circular(size, size);
-            circular.fill(Qt::transparent);
-            QPainter painter(&circular);
-            painter.setRenderHint(QPainter::Antialiasing);
-            QPainterPath clip;
-            clip.addEllipse(QRectF(0, 0, size, size));
-            painter.setClipPath(clip);
-            painter.drawPixmap(0, 0, scaled);
-            painter.end();
-            safeTarget->setPixmap(circular);
-            safeTarget->setText(QString());
+        avatarRequests_.remove(url);
+        if (ok) {
+            QPixmap source;
+            if (source.loadFromData(bytes)) {
+                avatarSourceCache_.insert(url, source);
+                QDir().mkpath(cacheDirectory);
+                QFile cached(cacheFile);
+                if (cached.open(QIODevice::WriteOnly))
+                    cached.write(bytes);
+                const auto targets = avatarTargets_.take(url);
+                for (const QPointer<QLabel> &label : targets)
+                    if (!label.isNull())
+                        applyAvatar(label, source);
+                return;
+            }
         }
+        avatarTargets_.remove(url);
+        AppLogger::write(QStringLiteral("WARN"), QStringLiteral("Не удалось загрузить аватар: %1").arg(url));
+    });
+}
+
+void MainWindow::checkForUpdates()
+{
+    if (!updateNetwork_ || !updateButton_)
+        return;
+    updateButton_->setEnabled(false);
+    updateButton_->setText(QStringLiteral("Проверка…"));
+    updateStatus_->setText(QStringLiteral("Подключение к GitHub Releases…"));
+    updateProgress_->hide();
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")));
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
+    request.setRawHeader("User-Agent", "Twitch-Farming-Updater");
+    QNetworkReply *reply = updateNetwork_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        const QByteArray payload = reply->readAll();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool ok = reply->error() == QNetworkReply::NoError && httpStatus >= 200 && httpStatus < 300;
+        const QString error = reply->errorString();
+        reply->deleteLater();
+        if (!ok) {
+            updateStatus_->setText(QStringLiteral("Ошибка проверки GitHub: %1").arg(error));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        QJsonParseError parseError;
+        const QJsonDocument document = QJsonDocument::fromJson(payload, &parseError);
+        if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+            updateStatus_->setText(QStringLiteral("GitHub вернул некорректный список релизов."));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        int latestBuild = 0;
+        QString latestTag;
+        QString downloadUrl;
+        const QRegularExpression tagPattern(QStringLiteral("^cpp-preview-(\\d+)$"));
+        for (const QJsonValue &value : document.array()) {
+            const QJsonObject release = value.toObject();
+            const QString tag = release.value(QStringLiteral("tag_name")).toString();
+            const auto match = tagPattern.match(tag);
+            if (!match.hasMatch())
+                continue;
+            const int build = match.captured(1).toInt();
+            if (build <= latestBuild)
+                continue;
+            for (const QJsonValue &assetValue : release.value(QStringLiteral("assets")).toArray()) {
+                const QJsonObject asset = assetValue.toObject();
+                if (asset.value(QStringLiteral("name")).toString() == QStringLiteral("Twitch-Farming-Cpp-Windows.zip")) {
+                    latestBuild = build;
+                    latestTag = tag;
+                    downloadUrl = asset.value(QStringLiteral("browser_download_url")).toString();
+                    break;
+                }
+            }
+        }
+        const QString current = QCoreApplication::applicationVersion();
+        const QRegularExpression versionPattern(QStringLiteral("(\\d+)$"));
+        const auto currentMatch = versionPattern.match(current);
+        const int currentBuild = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
+        if (latestBuild <= currentBuild || downloadUrl.isEmpty()) {
+            updateDownloadUrl_.clear();
+            updateTag_.clear();
+            updateStatus_->setText(QStringLiteral("Установлена последняя версия · v%1").arg(current));
+            updateButton_->setText(QStringLiteral("Проверить"));
+            updateButton_->setIcon(IconFactory::icon(QStringLiteral("refresh"), QColor("#C7B9DD"), 15));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        updateDownloadUrl_ = downloadUrl;
+        updateTag_ = latestTag;
+        updateStatus_->setText(QStringLiteral("Доступна новая версия · %1").arg(latestTag));
+        updateButton_->setText(QStringLiteral("Обновить"));
+        updateButton_->setIcon(IconFactory::icon(QStringLiteral("download"), QColor("#FFFFFF"), 15));
+        updateButton_->setEnabled(true);
+    });
+}
+
+void MainWindow::downloadUpdate(const QUrl &url, const QString &tag)
+{
+    if (!url.isValid() || !updateNetwork_)
+        return;
+    updateButton_->setEnabled(false);
+    updateButton_->setText(QStringLiteral("Загрузка…"));
+    updateStatus_->setText(QStringLiteral("Скачивание %1…").arg(tag));
+    updateProgress_->setValue(0);
+    updateProgress_->show();
+    QNetworkRequest request(url);
+    request.setRawHeader("User-Agent", "Twitch-Farming-Updater");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = updateNetwork_->get(request);
+    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 received, qint64 total) {
+        if (total > 0) {
+            updateProgress_->setRange(0, 100);
+            updateProgress_->setValue(static_cast<int>((received * 100) / total));
+            updateStatus_->setText(QStringLiteral("Скачивание обновления · %1%").arg(updateProgress_->value()));
+        } else {
+            updateProgress_->setRange(0, 0);
+            updateStatus_->setText(QStringLiteral("Скачивание обновления…"));
+        }
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, tag] {
+        const QByteArray bytes = reply->readAll();
+        const bool ok = reply->error() == QNetworkReply::NoError && bytes.size() > 1000000;
+        const QString error = reply->errorString();
+        reply->deleteLater();
+        if (!ok) {
+            updateProgress_->hide();
+            updateStatus_->setText(QStringLiteral("Не удалось скачать обновление: %1").arg(error));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        const QString tempRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("TwitchFarmingUpdate-%1").arg(QCoreApplication::applicationPid()));
+        QDir(tempRoot).removeRecursively();
+        if (!QDir().mkpath(tempRoot)) {
+            updateStatus_->setText(QStringLiteral("Не удалось создать временную папку обновления."));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        const QString zipPath = QDir(tempRoot).filePath(QStringLiteral("update.zip"));
+        QFile archive(zipPath);
+        if (!archive.open(QIODevice::WriteOnly) || archive.write(bytes) != bytes.size()) {
+            archive.close();
+            updateStatus_->setText(QStringLiteral("Не удалось сохранить архив обновления."));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        archive.close();
+        const QString appDirectory = QCoreApplication::applicationDirPath();
+        const QString executable = QCoreApplication::applicationFilePath();
+        const QString scriptPath = QDir(tempRoot).filePath(QStringLiteral("install-update.ps1"));
+        auto psQuote = [](QString value) {
+            value.replace(QStringLiteral("'"), QStringLiteral("''"));
+            return QStringLiteral("'%1'").arg(value);
+        };
+        QString script;
+        script += QStringLiteral("$ErrorActionPreference = 'Stop'\n");
+        script += QStringLiteral("$processId = %1\n").arg(QCoreApplication::applicationPid());
+        script += QStringLiteral("$appDir = %1\n").arg(psQuote(QDir::toNativeSeparators(appDirectory)));
+        script += QStringLiteral("$zip = %1\n").arg(psQuote(QDir::toNativeSeparators(zipPath)));
+        script += QStringLiteral("$stage = %1\n").arg(psQuote(QDir::toNativeSeparators(QDir(tempRoot).filePath(QStringLiteral("stage")))));
+        script += QStringLiteral("$exe = %1\n").arg(psQuote(QDir::toNativeSeparators(executable)));
+        script += QStringLiteral("Wait-Process -Id $processId\n");
+        script += QStringLiteral("Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n");
+        script += QStringLiteral("Get-ChildItem -LiteralPath $stage -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $appDir -Recurse -Force }\n");
+        script += QStringLiteral("Start-Process -FilePath $exe\n");
+        script += QStringLiteral("Start-Sleep -Seconds 2\n");
+        script += QStringLiteral("Remove-Item -LiteralPath %1 -Recurse -Force -ErrorAction SilentlyContinue\n").arg(psQuote(QDir::toNativeSeparators(tempRoot)));
+        QFile installer(scriptPath);
+        if (!installer.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            updateStatus_->setText(QStringLiteral("Не удалось подготовить установщик обновления."));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        installer.write(script.toUtf8());
+        installer.close();
+        const bool started = QProcess::startDetached(QStringLiteral("powershell.exe"),
+            {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"), QStringLiteral("-File"), scriptPath});
+        if (!started) {
+            updateStatus_->setText(QStringLiteral("Не удалось запустить установщик обновления."));
+            updateButton_->setText(QStringLiteral("Повторить"));
+            updateButton_->setEnabled(true);
+            return;
+        }
+        updateStatus_->setText(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag));
+        updateProgress_->setValue(100);
+        QTimer::singleShot(400, qApp, &QCoreApplication::quit);
     });
 }
 
@@ -1263,7 +1515,7 @@ void MainWindow::applyTheme()
         QCheckBox#switchCheck { spacing:10px; color:#D9D2E5; padding:5px 2px; }
         QCheckBox#switchCheck::indicator { width:0px; height:0px; border:0; }
         #followersScroll, #settingsScroll { background:transparent; border:0; }
-        QFrame#followerCard { background-color:#171522; border:1px solid #403052; border-radius:10px; }
+        QFrame#followerCard { background-color:#1B1A24; border:1px solid #302B3A; border-radius:10px; }
         #followerCard QWidget, #followerCard QLabel { background-color:transparent; }
         #followerCard[added="true"] { border-color:#3E624F; }
         QLabel#followerAvatar { background-color:#302342; color:#E7D7FF; border:1px solid #594176; border-radius:26px; font-size:16pt; font-weight:800; }
@@ -1279,9 +1531,9 @@ void MainWindow::applyTheme()
         #welcomeCode { color:#D8C1FF; background:#100E19; border:1px solid #45365E; border-radius:9px; padding:14px 16px; margin:4px 0; font-family:Consolas; font-size:12pt; font-weight:900; letter-spacing:2px; }
         QProgressBar { background:#100E19; border:0; border-radius:3px; max-height:5px; }
         QProgressBar::chunk { background:#9856F0; border-radius:3px; }
-        QScrollArea#settingsScroll QScrollBar:vertical { background:#100F17; width:7px; margin:3px 1px 3px 1px; border-radius:3px; }
-        QScrollArea#settingsScroll QScrollBar::handle:vertical { background:#5B5269; min-height:32px; border-radius:3px; }
-        QScrollArea#settingsScroll QScrollBar::handle:vertical:hover { background:#8063A8; }
+        QScrollArea#settingsScroll QScrollBar:vertical { background:#100F17; width:8px; margin:2px 1px; border-radius:4px; }
+        QScrollArea#settingsScroll QScrollBar::handle:vertical { background:#494353; min-height:32px; border-radius:4px; }
+        QScrollArea#settingsScroll QScrollBar::handle:vertical:hover { background:#655A76; }
         QScrollArea#settingsScroll QScrollBar::add-line:vertical, QScrollArea#settingsScroll QScrollBar::sub-line:vertical { height:0; }
         QScrollArea#settingsScroll QScrollBar::add-page:vertical, QScrollArea#settingsScroll QScrollBar::sub-page:vertical { background:transparent; }
         QScrollBar:vertical { background:transparent; width:8px; margin:2px; }
