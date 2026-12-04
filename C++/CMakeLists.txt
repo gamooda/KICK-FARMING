@@ -7,10 +7,12 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Svg)
 
 qt_add_executable(TwitchFarmingCpp WIN32
     src/main.cpp
+    src/iconfactory.cpp
+    src/iconfactory.h
     src/appconfig.cpp
     src/applogger.cpp
     src/applogger.h
@@ -32,6 +34,7 @@ target_link_libraries(TwitchFarmingCpp PRIVATE
     Qt6::Gui
     Qt6::Widgets
     Qt6::Network
+    Qt6::Svg
 )
 
 if(WIN32)
