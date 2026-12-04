@@ -1,5 +1,6 @@
 #include "twitchapiclient.h"
 
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
@@ -116,75 +117,96 @@ void TwitchApiClient::fetchChannelDetails(const QJsonArray &followed)
         emit followedChannelsReady(QJsonArray());
         return;
     }
+    fetchProfileBatch(followed, 0, QJsonArray());
+}
+
+void TwitchApiClient::fetchProfileBatch(const QJsonArray &followed, int offset, const QJsonArray &profiles)
+{
+    if (offset >= followed.size()) {
+        fetchStreamBatch(profiles, followed, 0, QJsonArray());
+        return;
+    }
 
     QUrl url(QStringLiteral("https://api.twitch.tv/helix/users"));
     QUrlQuery query;
-    for (const QJsonValue &value : followed) {
-        const QString id = value.toObject().value(QStringLiteral("broadcaster_id")).toString();
+    const int end = qMin(offset + 100, followed.size());
+    for (int index = offset; index < end; ++index) {
+        const QString id = followed.at(index).toObject().value(QStringLiteral("broadcaster_id")).toString();
         if (!id.isEmpty())
             query.addQueryItem(QStringLiteral("id"), id);
     }
     url.setQuery(query);
 
-    requestJson(url, [this, followed](const QJsonObject &payload, const QString &error) {
+    requestJson(url, [this, followed, offset, profiles](const QJsonObject &payload, const QString &error) {
         if (!error.isEmpty()) {
             emit errorOccurred(QStringLiteral("Не удалось загрузить профили каналов: %1").arg(error));
             return;
         }
-        fetchStreams(payload.value(QStringLiteral("data")).toArray(), followed);
+        QJsonArray allProfiles = profiles;
+        const QJsonArray page = payload.value(QStringLiteral("data")).toArray();
+        for (const QJsonValue &value : page)
+            allProfiles.append(value);
+        fetchProfileBatch(followed, offset + 100, allProfiles);
     });
 }
 
-void TwitchApiClient::fetchStreams(const QJsonArray &profiles, const QJsonArray &followed)
+void TwitchApiClient::fetchStreamBatch(const QJsonArray &profiles, const QJsonArray &followed, int offset, const QJsonArray &streams)
 {
-    if (profiles.isEmpty()) {
-        emit followedChannelsReady(QJsonArray());
+    if (offset >= profiles.size()) {
+        publishFollowedChannels(profiles, followed, streams);
         return;
     }
 
     QUrl url(QStringLiteral("https://api.twitch.tv/helix/streams"));
     QUrlQuery query;
-    for (const QJsonValue &value : profiles) {
-        const QString id = value.toObject().value(QStringLiteral("id")).toString();
+    const int end = qMin(offset + 100, profiles.size());
+    for (int index = offset; index < end; ++index) {
+        const QString id = profiles.at(index).toObject().value(QStringLiteral("id")).toString();
         if (!id.isEmpty())
             query.addQueryItem(QStringLiteral("user_id"), id);
     }
     url.setQuery(query);
 
-    requestJson(url, [this, profiles, followed](const QJsonObject &payload, const QString &error) {
+    requestJson(url, [this, profiles, followed, offset, streams](const QJsonObject &payload, const QString &error) {
         if (!error.isEmpty()) {
             emit errorOccurred(QStringLiteral("Не удалось загрузить статусы каналов: %1").arg(error));
             return;
         }
-
-        QHash<QString, QJsonObject> followedById;
-        for (const QJsonValue &value : followed) {
-            const QJsonObject item = value.toObject();
-            followedById.insert(item.value(QStringLiteral("broadcaster_id")).toString(), item);
-        }
-
-        QHash<QString, QJsonObject> streamsById;
-        const QJsonArray streams = payload.value(QStringLiteral("data")).toArray();
-        for (const QJsonValue &value : streams) {
-            const QJsonObject stream = value.toObject();
-            streamsById.insert(stream.value(QStringLiteral("user_id")).toString(), stream);
-        }
-
-        QJsonArray result;
-        for (const QJsonValue &value : profiles) {
-            QJsonObject profile = value.toObject();
-            const QString id = profile.value(QStringLiteral("id")).toString();
-            const QJsonObject follow = followedById.value(id);
-            const QJsonObject stream = streamsById.value(id);
-            profile.insert(QStringLiteral("login"), profile.value(QStringLiteral("login")).toString());
-            profile.insert(QStringLiteral("followed_at"), follow.value(QStringLiteral("followed_at")));
-            profile.insert(QStringLiteral("is_live"), !stream.isEmpty());
-            profile.insert(QStringLiteral("viewer_count"), stream.value(QStringLiteral("viewer_count")).toInt());
-            profile.insert(QStringLiteral("game_name"), stream.value(QStringLiteral("game_name")).toString());
-            profile.insert(QStringLiteral("stream_title"), stream.value(QStringLiteral("title")).toString());
-            result.append(profile);
-        }
-
-        emit followedChannelsReady(result);
+        QJsonArray allStreams = streams;
+        const QJsonArray page = payload.value(QStringLiteral("data")).toArray();
+        for (const QJsonValue &value : page)
+            allStreams.append(value);
+        fetchStreamBatch(profiles, followed, offset + 100, allStreams);
     });
+}
+
+void TwitchApiClient::publishFollowedChannels(const QJsonArray &profiles, const QJsonArray &followed, const QJsonArray &streams)
+{
+    QHash<QString, QJsonObject> followedById;
+    for (const QJsonValue &value : followed) {
+        const QJsonObject item = value.toObject();
+        followedById.insert(item.value(QStringLiteral("broadcaster_id")).toString(), item);
+    }
+
+    QHash<QString, QJsonObject> streamsById;
+    for (const QJsonValue &value : streams) {
+        const QJsonObject stream = value.toObject();
+        streamsById.insert(stream.value(QStringLiteral("user_id")).toString(), stream);
+    }
+
+    QJsonArray result;
+    for (const QJsonValue &value : profiles) {
+        QJsonObject profile = value.toObject();
+        const QString id = profile.value(QStringLiteral("id")).toString();
+        const QJsonObject follow = followedById.value(id);
+        const QJsonObject stream = streamsById.value(id);
+        profile.insert(QStringLiteral("followed_at"), follow.value(QStringLiteral("followed_at")));
+        profile.insert(QStringLiteral("is_live"), !stream.isEmpty());
+        profile.insert(QStringLiteral("viewer_count"), stream.value(QStringLiteral("viewer_count")).toInt());
+        profile.insert(QStringLiteral("game_name"), stream.value(QStringLiteral("game_name")).toString());
+        profile.insert(QStringLiteral("stream_title"), stream.value(QStringLiteral("title")).toString());
+        result.append(profile);
+    }
+
+    emit followedChannelsReady(result);
 }
