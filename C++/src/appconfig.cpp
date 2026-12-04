@@ -205,6 +205,24 @@ QJsonObject AppConfig::appSettings() const
     return data_.value(QStringLiteral("app_settings")).toObject();
 }
 
+bool AppConfig::setOptions(const QJsonObject &options)
+{
+    QJsonObject merged = this->options();
+    for (auto it = options.begin(); it != options.end(); ++it)
+        merged.insert(it.key(), it.value());
+    data_.insert(QStringLiteral("settings"), merged);
+    return save();
+}
+
+bool AppConfig::setAppSettings(const QJsonObject &settings)
+{
+    QJsonObject merged = appSettings();
+    for (auto it = settings.begin(); it != settings.end(); ++it)
+        merged.insert(it.key(), it.value());
+    data_.insert(QStringLiteral("app_settings"), merged);
+    return save();
+}
+
 QString AppConfig::normalizeChannel(const QString &rawValue)
 {
     QString value = rawValue.trimmed();
