@@ -5,6 +5,7 @@
 #include "applogger.h"
 #include "iconfactory.h"
 
+#include <QApplication>
 #include <QFrame>
 #include <QFile>
 #include <QTextStream>
