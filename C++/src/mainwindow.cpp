@@ -57,6 +57,8 @@ MainWindow::MainWindow(QWidget *parent)
         }
         if (authCode_)
             authCode_->setText(QStringLiteral("Аккаунт подтверждён"));
+        if (logoutButton_)
+            logoutButton_->setEnabled(true);
     });
     connect(twitchAuth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
         if (authStatus_)
@@ -66,6 +68,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     buildInterface();
     applyTheme();
+    twitchAuth_->restoreSession();
 
     animationTimer_ = new QTimer(this);
     connect(animationTimer_, &QTimer::timeout, this, [this] {
@@ -111,12 +114,16 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         browserButton_ = new QPushButton(QStringLiteral("Открыть страницу подтверждения"));
         browserButton_->setObjectName(QStringLiteral("secondaryButton"));
         browserButton_->setEnabled(false);
+        logoutButton_ = new QPushButton(QStringLiteral("Отключить Twitch"));
+        logoutButton_->setObjectName(QStringLiteral("secondaryButton"));
+        logoutButton_->setEnabled(false);
 
         panelLayout->addWidget(panelTitle);
         panelLayout->addWidget(authStatus_);
         panelLayout->addWidget(authCode_);
         panelLayout->addWidget(authButton_);
         panelLayout->addWidget(browserButton_);
+        panelLayout->addWidget(logoutButton_);
         layout->addWidget(panel);
 
         auto *channelsPanel = new QFrame;
@@ -187,6 +194,12 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         connect(browserButton_, &QPushButton::clicked, this, [this] {
             if (!verificationUrl_.isEmpty())
                 QDesktopServices::openUrl(QUrl(verificationUrl_));
+        });
+        connect(logoutButton_, &QPushButton::clicked, this, [this] {
+            twitchAuth_->logout();
+            authButton_->setText(QStringLiteral("Подключить Twitch"));
+            authCode_->setText(QStringLiteral("Код появится после запроса"));
+            logoutButton_->setEnabled(false);
         });
     }
     layout->addStretch();
