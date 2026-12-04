@@ -40,6 +40,7 @@ private:
     QTimer expiryTimer_;
     QPointer<QNetworkReply> activeReply_;
     QString deviceCode_;
+    QString deviceId_;
     QString userCode_;
     QString verificationUrl_;
     QString accessToken_;
