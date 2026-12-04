@@ -10,7 +10,13 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName("Twitch Farming");
     QCoreApplication::setOrganizationName("Gamooda");
 #ifndef APP_VERSION
-#define APP_VERSION "1.0.0"
+#define APP_VERSION "0.1.0"
+#endif
+#ifndef APP_RELEASE_TAG
+#define APP_RELEASE_TAG "unknown"
+#endif
+#ifndef APP_COMMIT_SHA
+#define APP_COMMIT_SHA "unknown"
 #endif
     QCoreApplication::setApplicationVersion(APP_VERSION);
 
