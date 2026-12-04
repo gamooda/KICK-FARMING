@@ -12,6 +12,8 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network)
 qt_add_executable(TwitchFarmingCpp WIN32
     src/main.cpp
     src/appconfig.cpp
+    src/credentialstore.cpp
+    src/credentialstore.h
     src/appconfig.h
     src/mainwindow.cpp
     src/mainwindow.h
@@ -25,6 +27,10 @@ target_link_libraries(TwitchFarmingCpp PRIVATE
     Qt6::Widgets
     Qt6::Network
 )
+
+if(WIN32)
+    target_link_libraries(TwitchFarmingCpp PRIVATE Crypt32)
+endif()
 
 if(MSVC)
     target_compile_options(TwitchFarmingCpp PRIVATE /W4 /permissive- /utf-8)
