@@ -37,6 +37,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPixmap>
+#include <QPointer>
+#include <QScrollBar>
 #include <QDateTime>
 #include <QFileDialog>
 #include <QSizePolicy>
@@ -682,7 +684,8 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         followersCount_ = new QLabel(QStringLiteral("Найдено подписок: 0"));
         followersCount_->setObjectName(QStringLiteral("mutedText"));
         layout->addWidget(followersCount_);
-        auto *scroll = new QScrollArea;
+        followersScroll_ = new QScrollArea;
+        auto *scroll = followersScroll_;
         scroll->setObjectName(QStringLiteral("followersScroll"));
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
@@ -968,8 +971,8 @@ void MainWindow::resizeEvent(QResizeEvent *event)
                 cards.append(item->widget());
             delete item;
         }
-        const int width = followersWrap_->width();
-        const int columns = width < 560 ? 1 : (width < 850 ? 2 : 3);
+        const int width = followersScroll_ ? followersScroll_->viewport()->width() : this->width();
+        const int columns = width < 1080 ? 2 : 3;
         for (int column = 0; column < 3; ++column)
             followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
         for (int i = 0; i < cards.size(); ++i)
@@ -1058,7 +1061,8 @@ void MainWindow::renderFollowers(const QJsonArray &channels)
             twitchApi_->fetchFollowedChannels();
         });
         row->addWidget(addButton);
-        followersGrid_->addWidget(card, rowIndex / 3, rowIndex % 3);
+        const int columns = followersScroll_ && followersScroll_->viewport()->width() < 1080 ? 2 : 3;
+        followersGrid_->addWidget(card, rowIndex / columns, rowIndex % columns);
         ++rowIndex;
         if (avatarUrl.startsWith(QStringLiteral("https://"))) loadAvatar(avatar, avatarUrl, 52);
     }
@@ -1075,16 +1079,21 @@ void MainWindow::loadAvatar(QLabel *target, const QString &url, int size)
 {
     if (!target || url.isEmpty() || !imageNetwork_) return;
     target->setProperty("avatarUrl", url);
-    QNetworkReply *reply = imageNetwork_->get(QNetworkRequest(QUrl(url)));
-    connect(reply, &QNetworkReply::finished, this, [reply, target, url, size] {
+    QNetworkRequest request{QUrl(url)};
+    request.setRawHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
+    request.setRawHeader("Referer", "https://www.twitch.tv/");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QPointer<QLabel> safeTarget(target);
+    QNetworkReply *reply = imageNetwork_->get(request);
+    connect(reply, &QNetworkReply::finished, this, [reply, safeTarget, url, size] {
         const QByteArray bytes = reply->readAll();
         const bool ok = reply->error() == QNetworkReply::NoError;
         reply->deleteLater();
-        if (!ok || !target || target->property("avatarUrl").toString() != url) return;
+        if (!ok || safeTarget.isNull() || safeTarget->property("avatarUrl").toString() != url) return;
         QPixmap pixmap;
         if (pixmap.loadFromData(bytes)) {
-            target->setPixmap(pixmap.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
-            target->setText(QString());
+            safeTarget->setPixmap(pixmap.scaled(size, size, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+            safeTarget->setText(QString());
         }
     });
 }
@@ -1208,6 +1217,11 @@ void MainWindow::applyTheme()
         #welcomeCode { color:#D8C1FF; background:#100E19; border:1px solid #45365E; border-radius:9px; padding:14px 16px; margin:4px 0; font-family:Consolas; font-size:12pt; font-weight:900; letter-spacing:2px; }
         QProgressBar { background:#100E19; border:0; border-radius:3px; max-height:5px; }
         QProgressBar::chunk { background:#9856F0; border-radius:3px; }
+        QScrollArea#settingsScroll QScrollBar:vertical { background:#100F17; width:7px; margin:3px 1px 3px 1px; border-radius:3px; }
+        QScrollArea#settingsScroll QScrollBar::handle:vertical { background:#5B5269; min-height:32px; border-radius:3px; }
+        QScrollArea#settingsScroll QScrollBar::handle:vertical:hover { background:#8063A8; }
+        QScrollArea#settingsScroll QScrollBar::add-line:vertical, QScrollArea#settingsScroll QScrollBar::sub-line:vertical { height:0; }
+        QScrollArea#settingsScroll QScrollBar::add-page:vertical, QScrollArea#settingsScroll QScrollBar::sub-page:vertical { background:transparent; }
         QScrollBar:vertical { background:transparent; width:8px; margin:2px; }
         QScrollBar::handle:vertical { background:#51475C; min-height:28px; border-radius:4px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical, QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background:transparent; height:0; }
