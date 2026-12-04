@@ -6,6 +6,8 @@
 #include <QString>
 
 class QLabel;
+class QFrame;
+class QResizeEvent;
 class QListWidget;
 class QStackedWidget;
 class QTimer;
@@ -24,11 +26,20 @@ public:
 
 private:
     void buildInterface();
+    void buildAuthOverlays();
+    void resizeEvent(QResizeEvent *event) override;
+    void showWelcomeOverlay(const QString &message = QString());
     void applyTheme();
     void refreshChannelList();
     QWidget *createPage(const QString &title, const QString &description);
 
     QListWidget *navigation_ = nullptr;
+    QFrame *initializationOverlay_ = nullptr;
+    QFrame *welcomeOverlay_ = nullptr;
+    QLabel *initializationText_ = nullptr;
+    QLabel *welcomeStatus_ = nullptr;
+    QLabel *welcomeCode_ = nullptr;
+    QLabel *accountNameLabel_ = nullptr;
     QStackedWidget *pages_ = nullptr;
     QLabel *status_ = nullptr;
     QTimer *animationTimer_ = nullptr;
