@@ -27,7 +27,7 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
       - name: Configure CMake
-        run: cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64
+        run: cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64 -DAPP_VERSION=1.0.${{ github.run_number }}
       - name: Build Release
         run: cmake --build build-cpp --config Release --parallel
       - name: Deploy Qt runtime
