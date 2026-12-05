@@ -49,13 +49,50 @@ void sendState()
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (message == WM_SIZE && controller) {
-        RECT rect{};
-        GetClientRect(hwnd, &rect);
-        controller->put_Bounds(rect);
+    if (message == WM_SIZE) {
+        if (wParam == SIZE_MINIMIZED && backend && backend->state().value(QStringLiteral("appSettings")).toObject().value(QStringLiteral("minimize_to_tray")).toBool(false)) {
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        if (controller) {
+            RECT rect{};
+            GetClientRect(hwnd, &rect);
+            controller->put_Bounds(rect);
+        }
         return 0;
     }
+    if (message == WM_CLOSE) {
+        if (backend && backend->state().value(QStringLiteral("appSettings")).toObject().value(QStringLiteral("minimize_to_tray")).toBool(false)) {
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    if (message == WM_APP + 1) {
+        if (LOWORD(lParam) == WM_LBUTTONUP || LOWORD(lParam) == WM_LBUTTONDBLCLK) {
+            restoreWindow();
+            return 0;
+        }
+        if (LOWORD(lParam) == WM_RBUTTONUP) {
+            POINT point{};
+            GetCursorPos(&point);
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1001, L"Открыть Twitch Farming");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_STRING, 1002, L"Выход");
+            SetForegroundWindow(hwnd);
+            const UINT selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd, nullptr);
+            DestroyMenu(menu);
+            if (selected == 1001)
+                restoreWindow();
+            else if (selected == 1002)
+                DestroyWindow(hwnd);
+            return 0;
+        }
+    }
     if (message == WM_DESTROY) {
+        removeTrayIcon();
         PostQuitMessage(0);
         return 0;
     }
@@ -94,6 +131,16 @@ void startWebView()
                                                 ShowWindow(hostWindow, IsZoomed(hostWindow) ? SW_RESTORE : SW_MAXIMIZE);
                                             else if (action == QStringLiteral("close"))
                                                 PostMessageW(hostWindow, WM_CLOSE, 0, 0);
+                                            else if (action == QStringLiteral("checkUpdates"))
+                                                checkUpdates();
+                                            else if (action == QStringLiteral("downloadUpdate"))
+                                                downloadUpdate();
+                                            else if (action == QStringLiteral("openLogs")) {
+                                                const std::wstring path = AppLogger::logFilePath().toStdWString();
+                                                ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                            } else if (action == QStringLiteral("refreshDrops")) {
+                                                updateMessage(QStringLiteral("Модуль Twitch Drops ещё не перенесён в WebView2 backend."));
+                                            }
                                             else if (action == QStringLiteral("drag")) {
                                                 ReleaseCapture();
                                                 SendMessageW(hostWindow, WM_NCLBUTTONDOWN, HTCAPTION, 0);
@@ -139,14 +186,24 @@ int main(int argc, char **argv)
         return 2;
 
     backend = new TwitchApplicationController(&app);
+    updateNetwork = new QNetworkAccessManager(&app);
     QObject::connect(backend, &TwitchApplicationController::stateChanged, &app, [](const QJsonObject &) { sendState(); });
     QObject::connect(backend, &TwitchApplicationController::openExternalUrl, &app, [](const QString &url) {
         const std::wstring target = url.toStdWString();
         ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     });
 
+    addTrayIcon();
+    RECT workArea{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
+    const int windowWidth = 1180;
+    const int windowHeight = 760;
+    const int x = workArea.left + ((workArea.right - workArea.left) - windowWidth) / 2;
+    const int y = workArea.top + ((workArea.bottom - workArea.top) - windowHeight) / 2;
+    SetWindowPos(hostWindow, HWND_TOPMOST, x, y, windowWidth, windowHeight, SWP_SHOWWINDOW);
     ShowWindow(hostWindow, SW_SHOW);
     UpdateWindow(hostWindow);
+    QTimer::singleShot(1000, &app, [] { if (hostWindow) SetWindowPos(hostWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); });
     startWebView();
 
     QTimer pump;
