@@ -556,8 +556,7 @@ let lastUiError="";
 function saveSettings(){const options={};document.querySelectorAll("#farmActions input[data-option]").forEach(input=>options[input.dataset.option]=input.checked);const appSettings={language:document.getElementById("language").value,ui_sounds:document.getElementById("soundsEnabled").checked,ui_sound_volume:Number(document.getElementById("volume").value),minimize_to_tray:document.getElementById("minimizeToTray").checked,auto_start_farm:document.getElementById("autoStartFarm").checked};settingsDirty=false;send("saveSettings",{options,appSettings});document.getElementById("saveStatus").textContent="Настройки сохранены.";setTimeout(()=>{document.getElementById("saveStatus").textContent="";},2500);}
 ["language","minimizeToTray","autoStartFarm"].forEach(id=>document.getElementById(id).addEventListener("change",()=>{settingsDirty=true;}));
 document.getElementById("soundsEnabled").addEventListener("change",event=>{settingsDirty=true;const enabled=event.target.checked;setUiSoundSettings(enabled,uiSoundVolume);send("setAppSettings",{value:{ui_sounds:enabled}});if(uiSoundsEnabled)playUiSound(enabled?"toggle_on":"toggle_off");});
-document.getElementById("volume").addEventListener("input",event=>{uiSoundVolume=Number(event.target.value);updateVolumeFill(uiSoundVolume);setUiSoundSettings(uiSoundsEnabled,uiSoundVolume);settingsDirty=true;});
-document.getElementById("volume").addEventListener("change",()=>{send("setAppSettings",{value:{ui_sound_volume:uiSoundVolume}});});
+document.getElementById("volume").addEventListener("input",event=>{uiSoundVolume=Number(event.target.value);updateVolumeFill(uiSoundVolume);setUiSoundSettings(uiSoundsEnabled,uiSoundVolume);settingsDirty=true;send("setAppSettings",{value:{ui_sound_volume:uiSoundVolume}});});
 document.addEventListener("pointerdown",event=>{const button=event.target.closest(".nav button");if(button)button.dataset.wasChecked=String(button.classList.contains("active"));},true);
 document.addEventListener("keydown",event=>{if(event.key!=="Enter"&&event.key!==" ")return;const button=event.target.closest(".nav button");if(button)button.dataset.wasChecked=String(button.classList.contains("active"));},true);
 document.addEventListener("click",event=>{const button=event.target.closest("button");if(button&&!button.disabled)playButtonSound(button);});
@@ -566,7 +565,7 @@ installSvgIcons(document);updateVolumeFill(document.getElementById("volume").val
 )HTML"
     R"HTML(chrome.webview.addEventListener("message",event=>{const data=event.data||{};if(data.type==="state")render(data);if(data.type==="notification")notifyUi(data.message);if(data.type==="update"){document.getElementById("updateStatus").textContent=data.updateStatus||"";updateAvailable=data.updateReady===true;setIconButton(document.getElementById("updateButton"),updateAvailable?"download":"refresh",updateAvailable?"Установить обновление":"Проверить");if(data.updateProgress!==undefined){const progress=document.getElementById("updateProgress");progress.style.display="block";progress.value=data.updateProgress;}else if(!updateAvailable)document.getElementById("updateProgress").style.display="none";}if(data.type==="drops")document.getElementById("dropsStatus").textContent=data.message;});
 send("getState");send("getLogs");
-</script></body></html>;)HTML";
+</script></body></html>;;)HTML";
 
 void sendUiEvent(const QJsonObject &event)
 {
