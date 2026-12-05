@@ -1,0 +1,190 @@
+#include "appcontroller.h"
+#include "twitchauth.h"
+#include "twitchapiclient.h"
+#include "twitchfarmengine.h"
+#include "applogger.h"
+
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonValue>
+
+TwitchApplicationController::TwitchApplicationController(QObject *parent)
+    : QObject(parent)
+{
+    config_.load();
+    auth_ = new TwitchAuthManager(this);
+    api_ = new TwitchApiClient(this);
+    farm_ = new TwitchFarmEngine(this);
+
+    connect(auth_, &TwitchAuthManager::statusChanged, this, [this](const QString &value) {
+        status_ = value;
+        publish();
+    });
+    connect(auth_, &TwitchAuthManager::deviceCodeReady, this, [this](const QString &code, const QString &url) {
+        status_ = QStringLiteral("Подтверди вход в Twitch");
+        QJsonObject data = state();
+        data.insert(QStringLiteral("deviceCode"), code);
+        data.insert(QStringLiteral("verificationUrl"), url);
+        emit stateChanged(data);
+        emit openExternalUrl(url);
+    });
+    connect(auth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
+        config_.setUsername(username);
+        api_->setCredentials(auth_->accessToken(), userId);
+        farm_->setCredentials(auth_->accessToken(), userId);
+        farm_->setChannels(config_.channels());
+        api_->fetchAccountProfile();
+        api_->fetchFollowedChannels();
+        status_ = QStringLiteral("Подключён Twitch · %1").arg(username);
+        publish();
+    });
+    connect(auth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
+        lastError_ = message;
+        status_ = message;
+        publish();
+    });
+    connect(api_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
+        profile_ = profile;
+        publish();
+    });
+    connect(api_, &TwitchApiClient::followedChannelsReady, this, [this](const QJsonArray &channels) {
+        followers_ = channels;
+        publish();
+    });
+    connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &, int, const QString &, const QString &) {
+        publish();
+    });
+    connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
+        lastError_ = message;
+        publish();
+    });
+    connect(farm_, &TwitchFarmEngine::statusChanged, this, [this](const QString &value) {
+        farmStatus_ = value;
+        publish();
+    });
+    connect(farm_, &TwitchFarmEngine::activeSlotsChanged, this, [this](const QJsonArray &value) {
+        slots_ = value;
+        publish();
+    });
+    connect(farm_, &TwitchFarmEngine::logMessage, this, [](const QString &message) {
+        AppLogger::write(QStringLiteral("INFO"), message);
+    });
+
+    if (auth_->restoreSession()) {
+        status_ = QStringLiteral("Восстанавливаю сессию Twitch");
+    } else {
+        status_ = QStringLiteral("Требуется подключение Twitch");
+    }
+    publish();
+}
+
+QJsonObject TwitchApplicationController::state() const
+{
+    QJsonArray channels;
+    for (const QString &channel : config_.channels())
+        channels.append(channel);
+
+    return {
+        {QStringLiteral("type"), QStringLiteral("state")},
+        {QStringLiteral("authenticated"), auth_->isAuthenticated()},
+        {QStringLiteral("username"), auth_->username()},
+        {QStringLiteral("status"), status_},
+        {QStringLiteral("farmStatus"), farmStatus_},
+        {QStringLiteral("farmRunning"), farm_->isRunning()},
+        {QStringLiteral("channels"), channels},
+        {QStringLiteral("followers"), followers_},
+        {QStringLiteral("profile"), profile_},
+        {QStringLiteral("options"), config_.options()},
+        {QStringLiteral("appSettings"), config_.appSettings()},
+        {QStringLiteral("betSettings"), config_.betSettings()},
+        {QStringLiteral("slots"), slots_},
+        {QStringLiteral("error"), lastError_}
+    };
+}
+
+void TwitchApplicationController::publish()
+{
+    emit stateChanged(state());
+}
+
+void TwitchApplicationController::startLogin()
+{
+    lastError_.clear();
+    auth_->startLogin();
+}
+
+void TwitchApplicationController::toggleFarm()
+{
+    if (!auth_->isAuthenticated()) {
+        lastError_ = QStringLiteral("Сначала подключи Twitch.");
+        publish();
+        return;
+    }
+    if (farm_->isRunning()) {
+        farm_->stop();
+    } else {
+        farm_->setChannels(config_.channels());
+        farm_->start();
+    }
+}
+
+void TwitchApplicationController::addChannel(const QString &channel)
+{
+    QString normalized;
+    if (!config_.addChannel(channel, &normalized)) {
+        lastError_ = QStringLiteral("Не удалось добавить канал.");
+        publish();
+        return;
+    }
+    farm_->setChannels(config_.channels());
+    if (auth_->isAuthenticated())
+        api_->fetchChannelPoints(normalized);
+    lastError_.clear();
+    publish();
+}
+
+void TwitchApplicationController::removeChannel(const QString &channel)
+{
+    config_.removeChannel(channel);
+    farm_->setChannels(config_.channels());
+    publish();
+}
+
+void TwitchApplicationController::refreshFollowers()
+{
+    if (auth_->isAuthenticated())
+        api_->fetchFollowedChannels();
+}
+
+void TwitchApplicationController::handleMessage(const QJsonObject &message)
+{
+    const QString action = message.value(QStringLiteral("action")).toString();
+    if (action == QStringLiteral("login")) {
+        startLogin();
+    } else if (action == QStringLiteral("logout")) {
+        farm_->stop();
+        auth_->logout();
+        status_ = QStringLiteral("Требуется подключение Twitch");
+        profile_ = {};
+        followers_ = {};
+        publish();
+    } else if (action == QStringLiteral("toggleFarm")) {
+        toggleFarm();
+    } else if (action == QStringLiteral("addChannel")) {
+        addChannel(message.value(QStringLiteral("channel")).toString());
+    } else if (action == QStringLiteral("removeChannel")) {
+        removeChannel(message.value(QStringLiteral("channel")).toString());
+    } else if (action == QStringLiteral("refreshFollowers")) {
+        refreshFollowers();
+    } else if (action == QStringLiteral("openUrl")) {
+        emit openExternalUrl(message.value(QStringLiteral("url")).toString());
+    } else if (action == QStringLiteral("setOptions")) {
+        config_.setOptions(message.value(QStringLiteral("value")).toObject());
+        publish();
+    } else if (action == QStringLiteral("setAppSettings")) {
+        config_.setAppSettings(message.value(QStringLiteral("value")).toObject());
+        publish();
+    } else if (action == QStringLiteral("getState")) {
+        publish();
+    }
+}
