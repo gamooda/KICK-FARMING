@@ -43,11 +43,14 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
             if (!channel.startsWith(QStringLiteral("kick:"))) api_->fetchChannelPoints(channel);
         sessionClock_.start();
         status_ = QStringLiteral("Подключён Twitch · %1").arg(username);
+        notify(QStringLiteral("Запрос авторизации Twitch отправлен."));
+        notify(QStringLiteral("Аккаунт Twitch подключён."));
         publish();
     });
     connect(auth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
         lastError_ = message;
         status_ = message;
+        notify(message);
         publish();
     });
     connect(api_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
@@ -99,6 +102,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
         lastError_ = message;
+        notify(message);
         publish();
     });
     connect(farm_, &TwitchFarmEngine::channelPointsChanged, this, [this](const QString &login, int balance) {
@@ -164,6 +168,13 @@ void TwitchApplicationController::publish()
     emit stateChanged(state());
 }
 
+void TwitchApplicationController::notify(const QString &message)
+{
+    const QString value = message.trimmed();
+    if (!value.isEmpty())
+        emit notificationRaised(value);
+}
+
 void TwitchApplicationController::startLogin()
 {
     lastError_.clear();
@@ -176,15 +187,18 @@ void TwitchApplicationController::toggleFarm()
 {
     if (!auth_->isAuthenticated()) {
         lastError_ = QStringLiteral("Сначала подключи Twitch.");
+        notify(lastError_);
         publish();
         return;
     }
-    if (farm_->isRunning())
+    if (farm_->isRunning()) {
         farm_->stop();
-    else {
+        notify(QStringLiteral("Остановка фарма запрошена."));
+    } else {
         farm_->setChannels(config_.channels());
         farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         farm_->start();
+        notify(QStringLiteral("Запуск фарма запрошен."));
     }
 }
 
@@ -193,6 +207,7 @@ void TwitchApplicationController::addChannel(const QString &channel)
     QString normalized;
     if (!config_.addChannel(channel, &normalized)) {
         lastError_ = QStringLiteral("Не удалось добавить канал.");
+        notify(lastError_);
         publish();
         return;
     }
@@ -200,6 +215,7 @@ void TwitchApplicationController::addChannel(const QString &channel)
     if (auth_->isAuthenticated() && !normalized.startsWith(QStringLiteral("kick:")))
         api_->fetchChannelPoints(normalized);
     lastError_.clear();
+    notify(QStringLiteral("Канал добавлен."));
     publish();
 }
 
@@ -207,13 +223,16 @@ void TwitchApplicationController::removeChannel(const QString &channel)
 {
     config_.removeChannel(channel);
     farm_->setChannels(config_.channels());
+    notify(QStringLiteral("Канал удалён."));
     publish();
 }
 
 void TwitchApplicationController::refreshFollowers()
 {
-    if (auth_->isAuthenticated())
+    if (auth_->isAuthenticated()) {
         api_->fetchFollowedChannels();
+        notify(QStringLiteral("Загрузка списка подписок запущена."));
+    }
 }
 
 void TwitchApplicationController::handleMessage(const QJsonObject &message)
@@ -235,6 +254,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         points_ = {};
         deviceCode_.clear();
         verificationUrl_.clear();
+        notify(QStringLiteral("Сессия Twitch завершена."));
         publish();
     } else if (action == QStringLiteral("toggleFarm")) {
         toggleFarm();
@@ -248,6 +268,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         if (auth_->isAuthenticated()) {
             drops_ = {};
             api_->fetchDropsInventory();
+            notify(QStringLiteral("Обновление кампаний Twitch и Kick запущено."));
             publish();
         }
     } else if (action == QStringLiteral("claimDrop")) {
@@ -261,19 +282,38 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
     } else if (action == QStringLiteral("setAppSettings")) {
         config_.setAppSettings(message.value(QStringLiteral("value")).toObject());
         publish();
+    } else if (action == QStringLiteral("saveSettings")) {
+        const bool optionsSaved = config_.setOptions(message.value(QStringLiteral("options")).toObject());
+        const bool appSettingsSaved = config_.setAppSettings(message.value(QStringLiteral("appSettings")).toObject());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
+        notify(optionsSaved && appSettingsSaved ? QStringLiteral("Настройки сохранены.") : QStringLiteral("Не удалось сохранить настройки."));
+        publish();
     } else if (action == QStringLiteral("setBetSettings")) {
         config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
         farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         publish();
+    } else if (action == QStringLiteral("saveBetSettings")) {
+        const bool saved = config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
+        notify(saved ? QStringLiteral("Параметры прогнозов сохранены.") : QStringLiteral("Не удалось сохранить параметры."));
+        publish();
     } else if (action == QStringLiteral("setCustomPresets")) {
-        config_.setCustomPresets(message.value(QStringLiteral("value")).toObject());
+        const bool saved = config_.setCustomPresets(message.value(QStringLiteral("value")).toObject());
+        if (!message.value(QStringLiteral("notification")).toString().isEmpty())
+            notify(saved ? message.value(QStringLiteral("notification")).toString() : QStringLiteral("Не удалось сохранить пресет."));
         publish();
     } else if (action == QStringLiteral("setSelectedPreset")) {
         config_.setSelectedPreset(message.value(QStringLiteral("value")).toString());
         publish();
     } else if (action == QStringLiteral("clearLogs")) {
         QFile file(AppLogger::logFilePath());
-        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) file.close();
+        const bool cleared = file.open(QIODevice::WriteOnly | QIODevice::Truncate);
+        if (cleared) {
+            file.close();
+            notify(QStringLiteral("Журнал очищен."));
+        } else {
+            notify(QStringLiteral("Не удалось очистить журнал."));
+        }
         publish();
     } else if (action == QStringLiteral("getLogs")) {
         QFile file(AppLogger::logFilePath());
