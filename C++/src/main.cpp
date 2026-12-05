@@ -55,7 +55,7 @@ input:focus,select:focus{border-color:#8c55d3}
 ::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-track{background:#111117;border-radius:8px}
 ::-webkit-scrollbar-thumb{background:#393342;border:1px solid #111117;border-radius:8px}::-webkit-scrollbar-thumb:hover{background:#51465f}
 .shell{height:100%;display:grid;grid-template:38px 1fr/225px minmax(0,1fr)}
-.bar{grid-column:1/3;background:#101015;border-bottom:1px solid #24222d;display:flex;align-items:center;justify-content:space-between;padding-left:14px;user-select:none}
+.bar{grid-column:1/3;background:#0d0d11;border-bottom:1px solid #24222d;display:flex;align-items:center;justify-content:space-between;padding-left:14px;user-select:none}
 .drag{flex:1;height:100%;display:flex;align-items:center;color:#aa9dbd;font-size:11px;font-weight:800;letter-spacing:1.5px}
 .window button{width:44px;height:38px;border:0;border-radius:0;background:transparent;padding:0}.window .close:hover{background:#bd3045}
 .side{background:var(--side);border-right:1px solid #24222d;padding:20px 13px 15px;display:flex;flex-direction:column;min-height:0}
@@ -704,14 +704,9 @@ int main(int argc, char **argv)
 
     const MARGINS frameMargins{-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hostWindow, &frameMargins);
-#ifdef DWMWA_BORDER_COLOR
     const COLORREF darkFrameColor = RGB(13, 13, 17);
-    DwmSetWindowAttribute(hostWindow, DWMWA_BORDER_COLOR, &darkFrameColor, sizeof(darkFrameColor));
-#endif
-#ifdef DWMWA_CAPTION_COLOR
-    const COLORREF darkCaptionColor = RGB(13, 13, 17);
-    DwmSetWindowAttribute(hostWindow, DWMWA_CAPTION_COLOR, &darkCaptionColor, sizeof(darkCaptionColor));
-#endif
+    DwmSetWindowAttribute(hostWindow, static_cast<DWMWINDOWATTRIBUTE>(34), &darkFrameColor, sizeof(darkFrameColor));
+    DwmSetWindowAttribute(hostWindow, static_cast<DWMWINDOWATTRIBUTE>(35), &darkFrameColor, sizeof(darkFrameColor));
 
     backend = new TwitchApplicationController(&app);
     updateNetwork = new QNetworkAccessManager(&app);
