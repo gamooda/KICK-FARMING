@@ -16,6 +16,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     auth_ = new TwitchAuthManager(this);
     api_ = new TwitchApiClient(this);
     farm_ = new TwitchFarmEngine(this);
+    farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
 
     connect(auth_, &TwitchAuthManager::statusChanged, this, [this](const QString &value) {
         status_ = value;
@@ -33,6 +34,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         api_->setCredentials(auth_->accessToken(), userId);
         farm_->setCredentials(auth_->accessToken(), userId);
         farm_->setChannels(config_.channels());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         if (config_.appSettings().value(QStringLiteral("auto_start_farm")).toBool(false)) farm_->start();
         api_->fetchAccountProfile();
         api_->fetchFollowedChannels();
@@ -92,10 +94,17 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &iconUrl) {
         points_.insert(login, QJsonObject{{QStringLiteral("balance"), balance}, {QStringLiteral("name"), pointsName}, {QStringLiteral("icon"), iconUrl}});
+        farm_->setChannelPoints(login, balance);
         publish();
     });
     connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
         lastError_ = message;
+        publish();
+    });
+    connect(farm_, &TwitchFarmEngine::channelPointsChanged, this, [this](const QString &login, int balance) {
+        QJsonObject point = points_.value(login).toObject();
+        point.insert(QStringLiteral("balance"), balance);
+        points_.insert(login, point);
         publish();
     });
     connect(farm_, &TwitchFarmEngine::statusChanged, this, [this](const QString &value) {
@@ -172,6 +181,7 @@ void TwitchApplicationController::toggleFarm()
         farm_->stop();
     else {
         farm_->setChannels(config_.channels());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         farm_->start();
     }
 }
@@ -240,12 +250,14 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         emit openExternalUrl(message.value(QStringLiteral("url")).toString());
     } else if (action == QStringLiteral("setOptions")) {
         config_.setOptions(message.value(QStringLiteral("value")).toObject());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         publish();
     } else if (action == QStringLiteral("setAppSettings")) {
         config_.setAppSettings(message.value(QStringLiteral("value")).toObject());
         publish();
     } else if (action == QStringLiteral("setBetSettings")) {
         config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
+        farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         publish();
     } else if (action == QStringLiteral("clearLogs")) {
         QFile file(AppLogger::logFilePath());

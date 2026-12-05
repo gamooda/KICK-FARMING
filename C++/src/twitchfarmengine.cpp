@@ -7,6 +7,9 @@
 #include <QNetworkRequest>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QRandomGenerator>
+#include <QJsonArray>
+#include "predictionbet.h"
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
@@ -27,12 +30,14 @@ TwitchFarmEngine::TwitchFarmEngine(QObject *parent)
     pollTimer_.setInterval(15000);
     minuteTimer_.setInterval(60000);
     rotationTimer_.setInterval(330000);
+    predictionTimer_.setInterval(5000);
 
     connect(&pollTimer_, &QTimer::timeout, this, [this] {
         refreshStreams();
         watchActiveSlots();
     });
     connect(&minuteTimer_, &QTimer::timeout, this, &TwitchFarmEngine::sendMinuteWatched);
+    connect(&predictionTimer_, &QTimer::timeout, this, &TwitchFarmEngine::pollPredictions);
     connect(&rotationTimer_, &QTimer::timeout, this, [this] {
         chooseSlots(true);
         watchActiveSlots();
@@ -43,6 +48,27 @@ void TwitchFarmEngine::setCredentials(const QString &accessToken, const QString 
 {
     accessToken_ = accessToken;
     userId_ = userId;
+}
+
+void TwitchFarmEngine::setPredictionSettings(const QJsonObject &settings, bool enabled)
+{
+    predictionSettings_ = settings;
+    predictionsEnabled_ = enabled;
+    if (!predictionsEnabled_) {
+        predictionTimer_.stop();
+        cancelPendingPredictions();
+    } else if (running_) {
+        if (!predictionTimer_.isActive())
+            predictionTimer_.start();
+        pollPredictions();
+    }
+}
+
+void TwitchFarmEngine::setChannelPoints(const QString &login, int balance)
+{
+    const QString normalized = login.trimmed().toLower();
+    if (!normalized.isEmpty())
+        channelPoints_.insert(normalized, qMax(0, balance));
 }
 
 void TwitchFarmEngine::setChannels(const QStringList &channels)
@@ -75,6 +101,10 @@ void TwitchFarmEngine::start()
     pollTimer_.start();
     minuteTimer_.start();
     rotationTimer_.start();
+    if (predictionsEnabled_) {
+        predictionTimer_.start();
+        pollPredictions();
+    }
     refreshStreams();
 }
 
@@ -86,6 +116,8 @@ void TwitchFarmEngine::stop()
     pollTimer_.stop();
     minuteTimer_.stop();
     rotationTimer_.stop();
+    predictionTimer_.stop();
+    cancelPendingPredictions();
     activeSlots_.clear();
     publishSlots();
     emit statusChanged(QStringLiteral("Twitch-фарм остановлен."));
@@ -209,6 +241,8 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
 
     publishSlots();
     watchActiveSlots();
+    if (predictionsEnabled_)
+        pollPredictions();
 }
 
 void TwitchFarmEngine::publishSlots()
@@ -269,6 +303,264 @@ void TwitchFarmEngine::requestGraphql(const QJsonObject &payload, std::function<
         const QJsonObject object = document.object();
         reply->deleteLater();
         callback(object, error);
+    });
+}
+
+void TwitchFarmEngine::cancelPendingPredictions()
+{
+    for (auto it = predictionTimers_.begin(); it != predictionTimers_.end(); ++it) {
+        if (it.value()) {
+            it.value()->stop();
+            it.value()->deleteLater();
+        }
+    }
+    predictionTimers_.clear();
+    pendingPredictionEvents_.clear();
+    predictionBetChecks_.clear();
+    ++predictionGeneration_;
+}
+
+void TwitchFarmEngine::pollPredictions()
+{
+    if (!running_ || !predictionsEnabled_ || activeSlots_.isEmpty())
+        return;
+
+    for (const QString &login : activeSlots_) {
+        if (predictionRequests_.contains(login))
+            continue;
+
+        predictionRequests_.insert(login);
+        const int generation = predictionGeneration_;
+        const QJsonObject payload{
+            {QStringLiteral("operationName"), QStringLiteral("ChannelPointsPredictionContext")},
+            {QStringLiteral("variables"), QJsonObject{
+                {QStringLiteral("count"), 1},
+                {QStringLiteral("channelLogin"), login}
+            }},
+            {QStringLiteral("extensions"), QJsonObject{
+                {QStringLiteral("persistedQuery"), QJsonObject{
+                    {QStringLiteral("version"), 1},
+                    {QStringLiteral("sha256Hash"), QStringLiteral("beb846598256b75bd7c1fe54a80431335996153e358ca9c7837ce7bb83d7d383")}
+                }}
+            }}
+        };
+
+        requestGraphql(payload, [this, login, generation](const QJsonObject &response, const QString &error) {
+            predictionRequests_.remove(login);
+            if (generation != predictionGeneration_ || !running_ || !predictionsEnabled_)
+                return;
+            if (!error.isEmpty()) {
+                emit logMessage(QStringLiteral("Prediction poll failed for @%1: %2").arg(login, error));
+                return;
+            }
+
+            const QJsonObject data = response.value(QStringLiteral("data")).toObject();
+            QJsonObject channel = data.value(QStringLiteral("community")).toObject().value(QStringLiteral("channel")).toObject();
+            if (channel.isEmpty())
+                channel = data.value(QStringLiteral("channel")).toObject();
+            for (const QJsonValue &value : channel.value(QStringLiteral("activePredictionEvents")).toArray()) {
+                const QJsonObject event = value.toObject();
+                if (event.value(QStringLiteral("status")).toString(QStringLiteral("ACTIVE")) == QStringLiteral("ACTIVE"))
+                    handlePredictionEvent(login, event);
+            }
+        });
+    }
+}
+
+void TwitchFarmEngine::handlePredictionEvent(const QString &login, const QJsonObject &event)
+{
+    if (!running_ || !predictionsEnabled_)
+        return;
+
+    const QString eventId = event.value(QStringLiteral("id")).toString();
+    if (eventId.isEmpty())
+        return;
+    const QString key = login + QLatin1Char('|') + eventId;
+    if (handledPredictionIds_.contains(key))
+        return;
+
+    pendingPredictionEvents_.insert(key, event);
+    if (!predictionTimers_.contains(key))
+        schedulePrediction(login, eventId, event);
+}
+
+void TwitchFarmEngine::schedulePrediction(const QString &login, const QString &eventId, const QJsonObject &event)
+{
+    const QString key = login + QLatin1Char('|') + eventId;
+    const QString createdText = event.value(QStringLiteral("createdAt")).toString();
+    QDateTime created = QDateTime::fromString(createdText, Qt::ISODateWithMs);
+    if (!created.isValid())
+        created = QDateTime::fromString(createdText, Qt::ISODate);
+    const double windowSeconds = event.value(QStringLiteral("predictionWindowSeconds")).toDouble();
+    if (!created.isValid() || windowSeconds <= 0.0)
+        return;
+
+    const double delay = predictionSettings_.value(QStringLiteral("delay")).toDouble(6.0);
+    const QString mode = predictionSettings_.value(QStringLiteral("delay_mode")).toString(QStringLiteral("FROM_END")).toUpper();
+    double targetSeconds = windowSeconds;
+    if (mode == QStringLiteral("FROM_START")) {
+        targetSeconds = qMin(delay, windowSeconds);
+    } else if (mode == QStringLiteral("FROM_END")) {
+        targetSeconds = qMax(windowSeconds - delay, 0.0);
+    } else if (mode == QStringLiteral("PERCENTAGE")) {
+        targetSeconds = windowSeconds * delay;
+    }
+
+    const QDateTime target = created.addMSecs(qRound64(targetSeconds * 1000.0));
+    const QDateTime end = created.addMSecs(qRound64(windowSeconds * 1000.0));
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (end <= now)
+        return;
+
+    const qint64 remaining = qMax<qint64>(0, now.msecsTo(target));
+    QTimer *timer = new QTimer(this);
+    timer->setSingleShot(true);
+    predictionTimers_.insert(key, timer);
+    connect(timer, &QTimer::timeout, this, [this, timer, key, login, eventId] {
+        predictionTimers_.remove(key);
+        timer->deleteLater();
+        if (!running_ || !predictionsEnabled_ || handledPredictionIds_.contains(key))
+            return;
+        refreshPredictionBeforeBet(login, eventId);
+    });
+    timer->start(static_cast<int>(qMin<qint64>(remaining, 2147483000)));
+    emit logMessage(QStringLiteral("Prediction @%1 scheduled in %2 sec: %3")
+        .arg(login)
+        .arg(remaining / 1000.0, 0, 'f', 1)
+        .arg(event.value(QStringLiteral("title")).toString()));
+}
+
+void TwitchFarmEngine::refreshPredictionBeforeBet(const QString &login, const QString &eventId)
+{
+    const QString key = login + QLatin1Char('|') + eventId;
+    if (!running_ || !predictionsEnabled_ || predictionBetChecks_.contains(key) || handledPredictionIds_.contains(key))
+        return;
+
+    predictionBetChecks_.insert(key);
+    const int generation = predictionGeneration_;
+    const QJsonObject payload{
+        {QStringLiteral("operationName"), QStringLiteral("ChannelPointsPredictionContext")},
+        {QStringLiteral("variables"), QJsonObject{
+            {QStringLiteral("count"), 1},
+            {QStringLiteral("channelLogin"), login}
+        }},
+        {QStringLiteral("extensions"), QJsonObject{
+            {QStringLiteral("persistedQuery"), QJsonObject{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("sha256Hash"), QStringLiteral("beb846598256b75bd7c1fe54a80431335996153e358ca9c7837ce7bb83d7d383")}
+            }}
+        }}
+    };
+
+    requestGraphql(payload, [this, login, eventId, key](const QJsonObject &response, const QString &error) {
+        predictionBetChecks_.remove(key);
+        if (!running_ || !predictionsEnabled_ || handledPredictionIds_.contains(key))
+            return;
+        if (!error.isEmpty()) {
+            handledPredictionIds_.insert(key);
+            emit logMessage(QStringLiteral("Prediction confirmation failed for @%1: %2").arg(login, error));
+            return;
+        }
+
+        const QJsonObject data = response.value(QStringLiteral("data")).toObject();
+        QJsonObject channel = data.value(QStringLiteral("community")).toObject().value(QStringLiteral("channel")).toObject();
+        if (channel.isEmpty())
+            channel = data.value(QStringLiteral("channel")).toObject();
+
+        QJsonObject currentEvent;
+        for (const QJsonValue &value : channel.value(QStringLiteral("activePredictionEvents")).toArray()) {
+            const QJsonObject candidate = value.toObject();
+            if (candidate.value(QStringLiteral("id")).toString() == eventId) {
+                currentEvent = candidate;
+                break;
+            }
+        }
+
+        if (currentEvent.isEmpty() || currentEvent.value(QStringLiteral("status")).toString(QStringLiteral("ACTIVE")) != QStringLiteral("ACTIVE")) {
+            handledPredictionIds_.insert(key);
+            pendingPredictionEvents_.remove(key);
+            emit logMessage(QStringLiteral("Prediction for @%1 is no longer active; bet skipped.").arg(login));
+            return;
+        }
+
+        placePrediction(login, currentEvent);
+    });
+}
+
+void TwitchFarmEngine::placePrediction(const QString &login, const QJsonObject &event)
+{
+    const QString eventId = event.value(QStringLiteral("id")).toString();
+    const QString key = login + QLatin1Char('|') + eventId;
+    if (handledPredictionIds_.contains(key))
+        return;
+
+    if (!channelPoints_.contains(login)) {
+        emit logMessage(QStringLiteral("Waiting for channel points balance for @%1 before placing the prediction.").arg(login));
+        QTimer::singleShot(1000, this, [this, login, eventId] {
+            refreshPredictionBeforeBet(login, eventId);
+        });
+        return;
+    }
+
+    const int balance = channelPoints_.value(login, 0);
+    const QJsonArray outcomes = event.value(QStringLiteral("outcomes")).toArray();
+    const PredictionDecision decision = PredictionBet::calculate(outcomes, predictionSettings_, balance);
+    if (!decision.valid) {
+        handledPredictionIds_.insert(key);
+        pendingPredictionEvents_.remove(key);
+        emit logMessage(QStringLiteral("Prediction skipped for @%1 · %2").arg(login, decision.reason));
+        return;
+    }
+
+    handledPredictionIds_.insert(key);
+    pendingPredictionEvents_.remove(key);
+    emit logMessage(QStringLiteral("Placing %1 points on \"%2\" for @%3 · %4")
+        .arg(decision.amount)
+        .arg(decision.outcomeTitle)
+        .arg(login)
+        .arg(event.value(QStringLiteral("title")).toString()));
+
+    const QJsonObject payload{
+        {QStringLiteral("operationName"), QStringLiteral("MakePrediction")},
+        {QStringLiteral("variables"), QJsonObject{
+            {QStringLiteral("input"), QJsonObject{
+                {QStringLiteral("eventID"), eventId},
+                {QStringLiteral("outcomeID"), decision.outcomeId},
+                {QStringLiteral("points"), decision.amount},
+                {QStringLiteral("transactionID"), QUuid::createUuid().toString(QUuid::Id128)}
+            }}
+        }},
+        {QStringLiteral("extensions"), QJsonObject{
+            {QStringLiteral("persistedQuery"), QJsonObject{
+                {QStringLiteral("version"), 1},
+                {QStringLiteral("sha256Hash"), QStringLiteral("b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8")}
+            }}
+        }}
+    };
+
+    requestGraphql(payload, [this, login, eventId, amount = decision.amount](const QJsonObject &response, const QString &error) {
+        if (!error.isEmpty()) {
+            emit logMessage(QStringLiteral("Prediction bet request failed for @%1: %2").arg(login, error));
+            return;
+        }
+
+        const QJsonObject operation = response.value(QStringLiteral("data")).toObject().value(QStringLiteral("makePrediction")).toObject();
+        if (operation.isEmpty() || !operation.contains(QStringLiteral("error"))) {
+            emit logMessage(QStringLiteral("Twitch did not confirm the prediction bet for @%1.").arg(login));
+            return;
+        }
+        const QJsonValue operationError = operation.value(QStringLiteral("error"));
+        if (!operationError.isNull() && !operationError.isUndefined()) {
+            const QJsonObject errorObject = operationError.toObject();
+            const QString reason = errorObject.value(QStringLiteral("code")).toString(errorObject.value(QStringLiteral("message")).toString(QStringLiteral("Twitch rejected the bet.")));
+            emit logMessage(QStringLiteral("Prediction bet rejected for @%1: %2").arg(login, reason));
+            return;
+        }
+
+        const int updatedBalance = qMax(0, channelPoints_.value(login, 0) - amount);
+        channelPoints_.insert(login, updatedBalance);
+        emit channelPointsChanged(login, updatedBalance);
+        emit logMessage(QStringLiteral("Prediction bet accepted for @%1 · %2 points · event %3").arg(login).arg(amount).arg(eventId));
     });
 }
 

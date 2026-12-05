@@ -1,5 +1,6 @@
 #include "appcontroller.h"
 #include "applogger.h"
+#include "predictionbet.h"
 
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -376,8 +377,10 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Twitch Farming"));
     QCoreApplication::setOrganizationName(QStringLiteral("Gamooda"));
-    if (app.arguments().contains(QStringLiteral("--smoke-test")))
-        return 0;
+    if (app.arguments().contains(QStringLiteral("--smoke-test"))) {
+        QString error;
+        return PredictionBet::selfTest(&error) ? 0 : 10;
+    }
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com) && com != RPC_E_CHANGED_MODE)
         return 1;

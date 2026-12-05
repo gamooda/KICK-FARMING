@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QUrl>
@@ -41,6 +42,8 @@ public:
 
     void setCredentials(const QString &accessToken, const QString &userId);
     void setChannels(const QStringList &channels);
+    void setPredictionSettings(const QJsonObject &settings, bool enabled);
+    void setChannelPoints(const QString &login, int balance);
     void start();
     void stop();
     bool isRunning() const;
@@ -49,9 +52,16 @@ signals:
     void statusChanged(const QString &status);
     void activeSlotsChanged(const QJsonArray &slotData);
     void logMessage(const QString &message);
+    void channelPointsChanged(const QString &login, int balance);
 
 private:
     void refreshStreams();
+    void pollPredictions();
+    void handlePredictionEvent(const QString &login, const QJsonObject &event);
+    void schedulePrediction(const QString &login, const QString &eventId, const QJsonObject &event);
+    void refreshPredictionBeforeBet(const QString &login, const QString &eventId);
+    void placePrediction(const QString &login, const QJsonObject &event);
+    void cancelPendingPredictions();
     void chooseSlots(bool rotate);
     void watchActiveSlots();
     void requestPlaybackToken(const QString &login);
@@ -71,6 +81,7 @@ private:
     QTimer pollTimer_;
     QTimer minuteTimer_;
     QTimer rotationTimer_;
+    QTimer predictionTimer_;
     QString accessToken_;
     QString userId_;
     QString deviceId_;
@@ -79,7 +90,16 @@ private:
     QStringList onlineChannels_;
     QStringList activeSlots_;
     QHash<QString, TwitchFarmStream> streams_;
+    QHash<QString, int> channelPoints_;
+    QHash<QString, QJsonObject> pendingPredictionEvents_;
+    QHash<QString, QTimer *> predictionTimers_;
+    QSet<QString> predictionRequests_;
+    QSet<QString> predictionBetChecks_;
+    QSet<QString> handledPredictionIds_;
+    QJsonObject predictionSettings_;
     int rotationCursor_ = 0;
     bool running_ = false;
     bool streamsLoading_ = false;
+    bool predictionsEnabled_ = true;
+    int predictionGeneration_ = 0;
 };

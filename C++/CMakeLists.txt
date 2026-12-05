@@ -39,6 +39,8 @@ add_executable(TwitchFarmingCpp WIN32
     src/credentialstore.h
     src/twitchfarmengine.cpp
     src/twitchfarmengine.h
+    src/predictionbet.cpp
+    src/predictionbet.h
     src/twitchapiclient.cpp
     src/twitchapiclient.h
     src/twitchauth.cpp
