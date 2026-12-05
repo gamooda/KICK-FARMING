@@ -38,6 +38,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         farm_->setChannels(config_.channels());
         api_->fetchAccountProfile();
         api_->fetchFollowedChannels();
+        api_->fetchDropsInventory();
         for (const QString &channel : config_.channels())
             if (!channel.startsWith(QStringLiteral("kick:"))) api_->fetchChannelPoints(channel);
         sessionClock_.start();
@@ -56,6 +57,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::followedChannelsReady, this, [this](const QJsonArray &channels) {
         followers_ = channels;
+        publish();
+    });
+    connect(api_, &TwitchApiClient::dropsInventoryReady, this, [this](const QJsonArray &drops) {
+        drops_ = drops;
         publish();
     });
     connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &iconUrl) {
@@ -100,6 +105,7 @@ QJsonObject TwitchApplicationController::state() const
         {QStringLiteral("farmRunning"), farm_->isRunning()},
         {QStringLiteral("channels"), channels},
         {QStringLiteral("followers"), followers_},
+        {QStringLiteral("drops"), drops_},
         {QStringLiteral("profile"), profile_},
         {QStringLiteral("options"), config_.options()},
         {QStringLiteral("appSettings"), config_.appSettings()},
@@ -181,6 +187,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         status_ = QStringLiteral("Требуется подключение Twitch");
         profile_ = {};
         followers_ = {};
+        drops_ = {};
         points_ = {};
         sessionTimer_->stop();
         deviceCode_.clear();
@@ -194,6 +201,8 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         removeChannel(message.value(QStringLiteral("channel")).toString());
     } else if (action == QStringLiteral("refreshFollowers")) {
         refreshFollowers();
+    } else if (action == QStringLiteral("refreshDrops")) {
+        if (auth_->isAuthenticated()) api_->fetchDropsInventory();
     } else if (action == QStringLiteral("openUrl")) {
         emit openExternalUrl(message.value(QStringLiteral("url")).toString());
     } else if (action == QStringLiteral("setOptions")) {
