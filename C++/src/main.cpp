@@ -37,6 +37,7 @@ QNetworkAccessManager *updateNetwork = nullptr;
 QString pendingUpdateUrl;
 QString pendingUpdateTag;
 ComPtr<ICoreWebView2Controller> controller;
+ComPtr<ICoreWebView2Controller2> controller2;
 ComPtr<ICoreWebView2> view;
 TwitchApplicationController *backend = nullptr;
 const wchar_t *className = L"TwitchFarmingWebView2";
@@ -824,6 +825,12 @@ void startWebView()
                                 return resultController;
                             }
                             controller = created;
+                            controller.As(&controller2);
+                            if (controller2) {
+                                const COREWEBVIEW2_COLOR darkBackground{255, 13, 13, 17};
+                                controller2->put_DefaultBackgroundColor(darkBackground);
+                            }
+                            controller->put_IsVisible(FALSE);
                             controller->get_CoreWebView2(&view);
                             RECT rect{};
                             GetClientRect(hostWindow, &rect);
@@ -865,6 +872,27 @@ void startWebView()
                                         }
                                         return S_OK;
                                     }).Get(), &token);
+                            EventRegistrationToken navigationToken{};
+                            view->add_NavigationCompleted(
+                                Callback<ICoreWebView2NavigationCompletedEventHandler>(
+                                    [](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
+                                        BOOL succeeded = FALSE;
+                                        args->get_IsSuccess(&succeeded);
+                                        if (hostWindow) {
+                                            if (controller) {
+                                                RECT bounds{};
+                                                GetClientRect(hostWindow, &bounds);
+                                                controller->put_Bounds(bounds);
+                                                controller->put_IsVisible(TRUE);
+                                            }
+                                            ShowWindow(hostWindow, SW_SHOW);
+                                            InvalidateRect(hostWindow, nullptr, TRUE);
+                                            UpdateWindow(hostWindow);
+                                            if (!succeeded)
+                                                MessageBoxW(hostWindow, L"Не удалось полностью загрузить интерфейс WebView2.", L"Twitch Farming", MB_OK | MB_ICONERROR);
+                                        }
+                                        return S_OK;
+                                    }).Get(), &navigationToken);
                             const int wideLength = MultiByteToWideChar(CP_UTF8, 0, html, -1, nullptr, 0);
                             std::wstring wideHtml(static_cast<size_t>(wideLength), L'\0');
                             MultiByteToWideChar(CP_UTF8, 0, html, -1, wideHtml.data(), wideLength);
@@ -917,6 +945,12 @@ int main(int argc, char **argv)
     backend = new TwitchApplicationController(&app);
     updateNetwork = new QNetworkAccessManager(&app);
     QObject::connect(backend, &TwitchApplicationController::stateChanged, &app, [](const QJsonObject &state) { sendUiEvent(state); });
+    QObject::connect(backend, &TwitchApplicationController::notificationRaised, &app, [](const QString &message) {
+        sendUiEvent(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("notification")},
+            {QStringLiteral("message"), message}
+        });
+    });
     QObject::connect(backend, &TwitchApplicationController::openExternalUrl, &app, [](const QString &url) {
         const std::wstring target = url.toStdWString();
         ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -928,9 +962,7 @@ int main(int argc, char **argv)
     const int windowHeight = 760;
     const int x = workArea.left + ((workArea.right - workArea.left) - windowWidth) / 2;
     const int y = workArea.top + ((workArea.bottom - workArea.top) - windowHeight) / 2;
-    SetWindowPos(hostWindow, HWND_TOPMOST, x, y, windowWidth, windowHeight, SWP_SHOWWINDOW);
-    ShowWindow(hostWindow, SW_SHOW);
-    UpdateWindow(hostWindow);
+    SetWindowPos(hostWindow, HWND_TOPMOST, x, y, windowWidth, windowHeight, SWP_NOACTIVATE);
     QTimer::singleShot(1000, &app, [] { if (hostWindow) SetWindowPos(hostWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); });
     startWebView();
     QTimer::singleShot(2500, &app, [] { checkUpdates(); });
@@ -955,6 +987,7 @@ int main(int argc, char **argv)
     if (controller)
         controller->Close();
     view.Reset();
+    controller2.Reset();
     controller.Reset();
     CoUninitialize();
     return result;
