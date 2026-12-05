@@ -43,8 +43,6 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
             if (!channel.startsWith(QStringLiteral("kick:"))) api_->fetchChannelPoints(channel);
         sessionClock_.start();
         status_ = QStringLiteral("Подключён Twitch · %1").arg(username);
-        notify(QStringLiteral("Запрос авторизации Twitch отправлен."));
-        notify(QStringLiteral("Аккаунт Twitch подключён."));
         publish();
     });
     connect(auth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
@@ -243,6 +241,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         if (!preferredUsername.isEmpty())
             config_.setUsername(preferredUsername);
         startLogin();
+        notify(QStringLiteral("Запрос авторизации Twitch отправлен."));
     } else if (action == QStringLiteral("logout")) {
         farm_->stop();
         auth_->logout();
