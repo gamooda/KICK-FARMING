@@ -5,6 +5,7 @@
 #include <QTimer>
 
 #include <windows.h>
+#include <cstring>
 #include <shellapi.h>
 #include <wrl.h>
 #include <WebView2.h>
@@ -99,7 +100,7 @@ void startWebView()
                                         }
                                         return S_OK;
                                     }).Get(), &token);
-                            view->NavigateToString(std::wstring(html, html + strlen(html)).c_str());
+                            const int wideLength = MultiByteToWideChar(CP_UTF8, 0, html, -1, nullptr, 0);\n                            std::wstring wideHtml(static_cast<size_t>(wideLength), L"\\0"[0]);\n                            MultiByteToWideChar(CP_UTF8, 0, html, -1, wideHtml.data(), wideLength);\n                            view->NavigateToString(wideHtml.c_str());
                             return S_OK;
                         }).Get());
             }).Get());
@@ -110,7 +111,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Twitch Farming"));
-    QCoreApplication::setOrganizationName(QStringLiteral("Gamooda"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Gamooda"));\n    if (app.arguments().contains(QStringLiteral("--smoke-test")))\n        return 0;
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com) && com != RPC_E_CHANGED_MODE)
         return 1;
