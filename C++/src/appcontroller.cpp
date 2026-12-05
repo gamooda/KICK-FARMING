@@ -16,9 +16,6 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     auth_ = new TwitchAuthManager(this);
     api_ = new TwitchApiClient(this);
     farm_ = new TwitchFarmEngine(this);
-    sessionTimer_ = new QTimer(this);
-    sessionTimer_->setInterval(1000);
-    connect(sessionTimer_, &QTimer::timeout, this, [this] { if (auth_->isAuthenticated()) publish(); });
 
     connect(auth_, &TwitchAuthManager::statusChanged, this, [this](const QString &value) {
         status_ = value;
@@ -36,13 +33,13 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         api_->setCredentials(auth_->accessToken(), userId);
         farm_->setCredentials(auth_->accessToken(), userId);
         farm_->setChannels(config_.channels());
+        if (config_.appSettings().value(QStringLiteral("auto_start_farm")).toBool(false)) farm_->start();
         api_->fetchAccountProfile();
         api_->fetchFollowedChannels();
         api_->fetchDropsInventory();
         for (const QString &channel : config_.channels())
             if (!channel.startsWith(QStringLiteral("kick:"))) api_->fetchChannelPoints(channel);
         sessionClock_.start();
-        sessionTimer_->start();
         status_ = QStringLiteral("Подключён Twitch · %1").arg(username);
         publish();
     });
@@ -220,7 +217,6 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         followers_ = {};
         drops_ = {};
         points_ = {};
-        sessionTimer_->stop();
         deviceCode_.clear();
         verificationUrl_.clear();
         publish();
