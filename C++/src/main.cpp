@@ -13,6 +13,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QRegularExpression>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
 
@@ -36,6 +37,7 @@ bool trayAdded = false;
 QNetworkAccessManager *updateNetwork = nullptr;
 QString pendingUpdateUrl;
 QString pendingUpdateTag;
+QString pendingStartupUpdateMessage;
 ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2Controller2> controller2;
 ComPtr<ICoreWebView2> view;
@@ -49,6 +51,8 @@ const char *html = R"HTML(<!doctype html>
 <style>
 :root{color-scheme:dark;--bg:#0d0d11;--side:#121218;--panel:#171720;--panel2:#1c1b26;--line:#2a2734;--text:#f3effa;--muted:#948da3;--purple:#9857ed;--purple2:#7540c6;--red:#f15b68}
 *{box-sizing:border-box}html{scrollbar-color:#393342 #111117;scrollbar-width:thin}
+html,body,*{user-select:none;-webkit-user-select:none}
+input,textarea,#eventsText,#eventsText *{user-select:text;-webkit-user-select:text}
 body{margin:0;background:var(--bg);color:var(--text);font:14px "Segoe UI",sans-serif;height:100vh;overflow:hidden}
 body,button,input,select{font-family:"Segoe UI",sans-serif}button,input,select{font-size:13px}
 button{cursor:pointer;color:var(--text);background:#211e2a;border:1px solid #34303f;border-radius:8px;padding:9px 13px;transition:background .15s,border-color .15s}
@@ -598,71 +602,113 @@ void updateMessage(const QString &status, bool ready = false, int progress = -1)
     sendUiEvent(event);
 }
 
+void updateFailure(const QString &message)
+{
+    AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: %1").arg(message));
+    sendNotification(message);
+    updateMessage(message);
+}
+
 void checkUpdates()
 {
-    if (!updateNetwork)
+    if (!updateNetwork) {
+        updateFailure(QStringLiteral("Сервис обновлений ещё не инициализирован."));
         return;
+    }
+
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: checking GitHub Releases."));
     updateMessage(QStringLiteral("Проверка GitHub Releases…"));
+
     QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")));
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setMaximumRedirectsAllowed(10);
+    request.setTransferTimeout(45000);
+
     QNetworkReply *reply = updateNetwork->get(request);
     QObject::connect(reply, &QNetworkReply::finished, [reply] {
         const QByteArray body = reply->readAll();
         const bool ok = reply->error() == QNetworkReply::NoError;
         const QString error = reply->errorString();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString responseUrl = reply->url().toString();
         reply->deleteLater();
-        if (!ok) {
-            const QString message = QStringLiteral("Ошибка проверки обновлений: %1").arg(error);
-            sendNotification(message);
-            updateMessage(message);
+
+        if (!ok || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))) {
+            QString message = QStringLiteral("Ошибка проверки обновлений: %1").arg(error);
+            if (httpStatus > 0)
+                message += QStringLiteral(" · HTTP %1").arg(httpStatus);
+            updateFailure(message);
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: release API request failed at %1").arg(responseUrl));
             return;
         }
-        const QJsonDocument document = QJsonDocument::fromJson(body);
+
+        QJsonParseError parseError{};
+        const QJsonDocument document = QJsonDocument::fromJson(body, &parseError);
         if (!document.isArray()) {
-            const QString message = QStringLiteral("GitHub вернул некорректный список релизов.");
-            sendNotification(message);
-            updateMessage(message);
+            updateFailure(QStringLiteral("GitHub вернул некорректный список релизов: %1").arg(parseError.errorString()));
             return;
         }
-        int latest = -1;
+
+        constexpr int invalidVersion = -1;
+        int latest = invalidVersion;
         QString tag;
         QString url;
+        const QString expectedAsset = QStringLiteral("Twitch-Farming-WebView2-Windows.zip");
         const QRegularExpression versionPattern(QStringLiteral("^v?0\\.1\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+
         for (const QJsonValue &value : document.array()) {
             const QJsonObject release = value.toObject();
             if (release.value(QStringLiteral("draft")).toBool())
                 continue;
+
             const QString candidateTag = release.value(QStringLiteral("tag_name")).toString();
             const auto match = versionPattern.match(candidateTag);
             if (!match.hasMatch())
                 continue;
+
             const int candidate = match.captured(1).toInt();
             if (candidate <= latest)
                 continue;
+
             for (const QJsonValue &assetValue : release.value(QStringLiteral("assets")).toArray()) {
                 const QJsonObject asset = assetValue.toObject();
-                if (asset.value(QStringLiteral("name")).toString() == QStringLiteral("Twitch-Farming-WebView2-Windows.zip")) {
-                    latest = candidate;
-                    tag = candidateTag;
-                    url = asset.value(QStringLiteral("browser_download_url")).toString();
+                const QString assetName = asset.value(QStringLiteral("name")).toString();
+                if (assetName.compare(expectedAsset, Qt::CaseInsensitive) == 0) {
+                    const QString assetUrl = asset.value(QStringLiteral("browser_download_url")).toString();
+                    if (!assetUrl.isEmpty()) {
+                        latest = candidate;
+                        tag = candidateTag;
+                        url = assetUrl;
+                    }
                     break;
                 }
             }
         }
+
         const QString current = QStringLiteral(APP_VERSION);
         const auto currentMatch = versionPattern.match(current);
         const int currentNumber = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
-        if (latest <= currentNumber || url.isEmpty()) {
+
+        if (url.isEmpty()) {
+            updateFailure(QStringLiteral("В GitHub Releases не найден архив %1.").arg(expectedAsset));
+            return;
+        }
+
+        if (latest <= currentNumber) {
             pendingUpdateUrl.clear();
             pendingUpdateTag.clear();
             const QString message = QStringLiteral("Установлена актуальная версия · v%1").arg(current);
+            AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: current version %1, latest compatible release %2.").arg(current, tag));
             sendNotification(message);
             updateMessage(message);
             return;
         }
+
         pendingUpdateUrl = url;
         pendingUpdateTag = tag;
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: compatible release %1 found at %2.").arg(tag, url));
         sendNotification(QStringLiteral("Доступно обновление %1").arg(tag));
         updateMessage(QStringLiteral("Доступно обновление %1").arg(tag), true);
     });
@@ -671,57 +717,95 @@ void checkUpdates()
 void downloadUpdate()
 {
     if (!updateNetwork || pendingUpdateUrl.isEmpty()) {
-        const QString message = QStringLiteral("Сначала проверь наличие обновлений.");
-        sendNotification(message);
-        updateMessage(message);
+        updateFailure(QStringLiteral("Сначала проверь наличие обновлений."));
         return;
     }
+
     const QString tag = pendingUpdateTag;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: downloading %1 from %2.").arg(tag, pendingUpdateUrl));
     sendNotification(QStringLiteral("Загрузка обновления запущена. Фарм продолжает работать до применения обновления."));
     updateMessage(QStringLiteral("Загрузка обновления %1…").arg(tag), false, 0);
+
     QNetworkRequest request{QUrl(pendingUpdateUrl)};
     request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setMaximumRedirectsAllowed(10);
+    request.setTransferTimeout(180000);
+
     QNetworkReply *reply = updateNetwork->get(request);
     QObject::connect(reply, &QNetworkReply::downloadProgress, [reply](qint64 received, qint64 total) {
-        if (total > 0)
-            updateMessage(QStringLiteral("Загрузка обновления · %1%").arg(received * 100 / total), false, static_cast<int>(received * 100 / total));
+        if (total > 0) {
+            const int progress = static_cast<int>(qBound<qint64>(0, received * 100 / total, 100));
+            updateMessage(QStringLiteral("Загрузка обновления · %1%").arg(progress), false, progress);
+        }
     });
+
     QObject::connect(reply, &QNetworkReply::finished, [reply, tag] {
         const QByteArray bytes = reply->readAll();
-        const bool ok = reply->error() == QNetworkReply::NoError && bytes.size() > 1000000;
-        const QString error = reply->errorString();
+        const QNetworkReply::NetworkError networkError = reply->error();
+        const QString networkErrorText = reply->errorString();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString finalUrl = reply->url().toString();
         reply->deleteLater();
-        if (!ok) {
-            const QString message = QStringLiteral("Не удалось скачать обновление: %1").arg(error);
-            sendNotification(message);
-            updateMessage(message);
+
+        const bool validZipHeader = bytes.startsWith(QByteArray::fromHex("504b0304"))
+            || bytes.startsWith(QByteArray::fromHex("504b0506"))
+            || bytes.startsWith(QByteArray::fromHex("504b0708"));
+
+        if (networkError != QNetworkReply::NoError || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))) {
+            QString message = QStringLiteral("Не удалось скачать обновление: %1").arg(networkErrorText);
+            if (httpStatus > 0)
+                message += QStringLiteral(" · HTTP %1").arg(httpStatus);
+            updateFailure(message);
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: download failed at final URL %1.").arg(finalUrl));
             return;
         }
+
+        if (bytes.size() < 1000000 || !validZipHeader) {
+            const QString message = !validZipHeader
+                ? QStringLiteral("GitHub вернул не ZIP-архив. Проверь доступ к файлу обновления.")
+                : QStringLiteral("Архив обновления загружен не полностью: размер меньше ожидаемого.");
+            updateFailure(message);
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: invalid archive from %1, received %2 bytes.").arg(finalUrl).arg(bytes.size()));
+            return;
+        }
+
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: downloaded %1 bytes from final URL %2.").arg(bytes.size()).arg(finalUrl));
+
         const QString tempRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("TwitchFarmingWebView2Update-%1").arg(QCoreApplication::applicationPid()));
         QDir(tempRoot).removeRecursively();
         if (!QDir().mkpath(tempRoot)) {
-            const QString message = QStringLiteral("Не удалось создать временную папку обновления.");
-            sendNotification(message);
-            updateMessage(message);
+            updateFailure(QStringLiteral("Не удалось создать временную папку обновления: %1").arg(tempRoot));
             return;
         }
+
         const QString zipPath = QDir(tempRoot).filePath(QStringLiteral("update.zip"));
         QFile archive(zipPath);
-        if (!archive.open(QIODevice::WriteOnly) || archive.write(bytes) != bytes.size()) {
-            const QString message = QStringLiteral("Не удалось сохранить архив обновления.");
-            sendNotification(message);
-            updateMessage(message);
+        if (!archive.open(QIODevice::WriteOnly)) {
+            updateFailure(QStringLiteral("Не удалось сохранить архив обновления: %1").arg(archive.errorString()));
+            return;
+        }
+
+        const qint64 written = archive.write(bytes);
+        if (written != bytes.size()) {
+            const QString writeError = archive.errorString();
+            archive.close();
+            updateFailure(QStringLiteral("Ошибка записи архива обновления: %1").arg(writeError));
             return;
         }
         archive.close();
+
         auto quote = [](QString value) {
             value.replace(QStringLiteral("'"), QStringLiteral("''"));
             return QStringLiteral("'%1'").arg(value);
         };
+
         const QString appDir = QCoreApplication::applicationDirPath();
         const QString exe = QCoreApplication::applicationFilePath();
         const QString stage = QDir(tempRoot).filePath(QStringLiteral("stage"));
+        const QString logPath = AppLogger::logFilePath();
+        const QString statusPath = QDir(QFileInfo(logPath).absolutePath()).filePath(QStringLiteral("update-install.status"));
+
         QString script;
         script += QStringLiteral("$ErrorActionPreference='Stop'\n");
         script += QStringLiteral("$pidToWait=%1\n").arg(QCoreApplication::applicationPid());
@@ -729,28 +813,71 @@ void downloadUpdate()
         script += QStringLiteral("$zip=%1\n").arg(quote(QDir::toNativeSeparators(zipPath)));
         script += QStringLiteral("$stage=%1\n").arg(quote(QDir::toNativeSeparators(stage)));
         script += QStringLiteral("$exe=%1\n").arg(quote(QDir::toNativeSeparators(exe)));
-        script += QStringLiteral("Wait-Process -Id $pidToWait\n");
-        script += QStringLiteral("Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n");
-        script += QStringLiteral("Get-ChildItem -LiteralPath $stage -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $appDir -Recurse -Force }\n");
-        script += QStringLiteral("Start-Process -FilePath $exe -ArgumentList '--post-update'\n");
-        script += QStringLiteral("Start-Sleep -Seconds 2\n");
-        script += QStringLiteral("Remove-Item -LiteralPath %1 -Recurse -Force -ErrorAction SilentlyContinue\n").arg(quote(QDir::toNativeSeparators(tempRoot)));
+        script += QStringLiteral("$logPath=%1\n").arg(quote(QDir::toNativeSeparators(logPath)));
+        script += QStringLiteral("$statusPath=%1\n").arg(quote(QDir::toNativeSeparators(statusPath)));
+        script += QStringLiteral("$tag=%1\n").arg(quote(tag));
+        script += QStringLiteral("function Write-UpdateLog([string]$line) { $entry = '[{0}] [UPDATE-INSTALL] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $line; Add-Content -LiteralPath $logPath -Value $entry -Encoding UTF8 }\n");
+        script += QStringLiteral("try {\n");
+        script += QStringLiteral("  Write-UpdateLog 'Waiting for the application to exit.'\n");
+        script += QStringLiteral("  Wait-Process -Id $pidToWait -ErrorAction Stop\n");
+        script += QStringLiteral("  Write-UpdateLog 'Extracting the release archive.'\n");
+        script += QStringLiteral("  Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n");
+        script += QStringLiteral("  $sourceExe = Join-Path $stage 'TwitchFarmingCpp.exe'\n");
+        script += QStringLiteral("  if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) { throw 'The archive does not contain TwitchFarmingCpp.exe.' }\n");
+        script += QStringLiteral("  $items = @(Get-ChildItem -LiteralPath $stage -Force)\n");
+        script += QStringLiteral("  if ($items.Count -eq 0) { throw 'The extracted update archive is empty.' }\n");
+        script += QStringLiteral("  Write-UpdateLog ('Replacing application files in ' + $appDir)\n");
+        script += QStringLiteral("  foreach ($item in $items) { Copy-Item -LiteralPath $item.FullName -Destination $appDir -Recurse -Force }\n");
+        script += QStringLiteral("  if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'The application executable is missing after copying the update.' }\n");
+        script += QStringLiteral("  Set-Content -LiteralPath $statusPath -Value ('OK|' + $tag) -Encoding UTF8\n");
+        script += QStringLiteral("  Write-UpdateLog ('Update ' + $tag + ' installed successfully. Restarting application.')\n");
+        script += QStringLiteral("  Start-Process -FilePath $exe -ArgumentList '--post-update'\n");
+        script += QStringLiteral("} catch {\n");
+        script += QStringLiteral("  $detail = $_.Exception.Message\n");
+        script += QStringLiteral("  try { Write-UpdateLog ('ERROR: ' + $detail) } catch {}\n");
+        script += QStringLiteral("  try { Set-Content -LiteralPath $statusPath -Value ('ERROR|' + $detail) -Encoding UTF8 } catch {}\n");
+        script += QStringLiteral("  if (Test-Path -LiteralPath $exe -PathType Leaf) { try { Start-Process -FilePath $exe -ArgumentList '--post-update' } catch { try { Write-UpdateLog ('Could not restart application: ' + $_.Exception.Message) } catch {} } }\n");
+        script += QStringLiteral("  exit 1\n");
+        script += QStringLiteral("}\n");
+
         const QString scriptPath = QDir(tempRoot).filePath(QStringLiteral("install-update.ps1"));
         QFile installer(scriptPath);
         if (!installer.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            const QString message = QStringLiteral("Не удалось подготовить установщик обновления.");
-            sendNotification(message);
-            updateMessage(message);
+            updateFailure(QStringLiteral("Не удалось подготовить установщик обновления: %1").arg(installer.errorString()));
             return;
         }
-        installer.write(script.toUtf8());
+        const QByteArray scriptBytes = script.toUtf8();
+        if (installer.write(scriptBytes) != scriptBytes.size()) {
+            const QString writeError = installer.errorString();
+            installer.close();
+            updateFailure(QStringLiteral("Не удалось записать установщик обновления: %1").arg(writeError));
+            return;
+        }
         installer.close();
-        if (!QProcess::startDetached(QStringLiteral("powershell.exe"), {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"), QStringLiteral("-File"), scriptPath})) {
-            const QString message = QStringLiteral("Не удалось запустить установщик обновления.");
-            sendNotification(message);
-            updateMessage(message);
+
+        const QString batchPath = QDir(tempRoot).filePath(QStringLiteral("install-update.bat"));
+        QFile batch(batchPath);
+        if (!batch.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            updateFailure(QStringLiteral("Не удалось подготовить BAT-установщик: %1").arg(batch.errorString()));
             return;
         }
+        const QByteArray batchBytes = QByteArray("@echo off\r\nsetlocal\r\npowershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0install-update.ps1\"\r\nexit /b %ERRORLEVEL%\r\n");
+        if (batch.write(batchBytes) != batchBytes.size()) {
+            const QString writeError = batch.errorString();
+            batch.close();
+            updateFailure(QStringLiteral("Не удалось записать BAT-установщик: %1").arg(writeError));
+            return;
+        }
+        batch.close();
+
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: installer scripts created in %1.").arg(tempRoot));
+        const QString quotedBatchPath = QStringLiteral("\"%1\"").arg(QDir::toNativeSeparators(batchPath));
+        if (!QProcess::startDetached(QStringLiteral("cmd.exe"), {QStringLiteral("/D"), QStringLiteral("/C"), quotedBatchPath}, tempRoot)) {
+            updateFailure(QStringLiteral("Не удалось запустить BAT-установщик обновления."));
+            return;
+        }
+
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: BAT installer launched for %1.").arg(tag));
         sendNotification(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag));
         updateMessage(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag), false, 100);
         QTimer::singleShot(500, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
@@ -783,6 +910,18 @@ void removeTrayIcon()
     }
 }
 
+void refreshWebViewBounds(HWND hwnd)
+{
+    if (!controller || !hwnd)
+        return;
+    RECT rect{};
+    if (GetClientRect(hwnd, &rect)) {
+        controller->put_Bounds(rect);
+        if (IsWindowVisible(hwnd))
+            controller->put_IsVisible(TRUE);
+    }
+}
+
 void restoreWindow()
 {
     if (!hostWindow)
@@ -791,6 +930,8 @@ void restoreWindow()
     ShowWindow(hostWindow, SW_RESTORE);
     SetForegroundWindow(hostWindow);
     SetWindowPos(hostWindow, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    refreshWebViewBounds(hostWindow);
+    InvalidateRect(hostWindow, nullptr, FALSE);
 }
 
 void sendState()
@@ -803,6 +944,8 @@ void sendState()
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (message == WM_ERASEBKGND)
+        return 1;
     if (message == WM_GETMINMAXINFO) {
         MINMAXINFO *limits = reinterpret_cast<MINMAXINFO *>(lParam);
         MONITORINFO monitorInfo{};
@@ -835,11 +978,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                 return 0;
             }
         }
-        if (controller) {
-            RECT rect{};
-            GetClientRect(hwnd, &rect);
-            controller->put_Bounds(rect);
-        }
+        if (wParam != SIZE_MINIMIZED)
+            refreshWebViewBounds(hwnd);
         return 0;
     }
     if (message == WM_CLOSE) {
@@ -964,6 +1104,11 @@ void startWebView()
                                             ShowWindow(hostWindow, SW_SHOW);
                                             InvalidateRect(hostWindow, nullptr, TRUE);
                                             UpdateWindow(hostWindow);
+                                            if (!pendingStartupUpdateMessage.isEmpty()) {
+                                                sendNotification(pendingStartupUpdateMessage);
+                                                updateMessage(pendingStartupUpdateMessage);
+                                                pendingStartupUpdateMessage.clear();
+                                            }
                                             if (!succeeded)
                                                 MessageBoxW(hostWindow, L"Не удалось полностью загрузить интерфейс WebView2.", L"Twitch Farming", MB_OK | MB_ICONERROR);
                                         }
@@ -987,6 +1132,22 @@ int main(int argc, char **argv)
     if (app.arguments().contains(QStringLiteral("--smoke-test"))) {
         QString error;
         return PredictionBet::selfTest(&error) ? 0 : 10;
+    }
+
+    const QString updateStatusPath = QDir(QFileInfo(AppLogger::logFilePath()).absolutePath()).filePath(QStringLiteral("update-install.status"));
+    QFile updateStatusFile(updateStatusPath);
+    if (updateStatusFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QString updateStatus = QString::fromUtf8(updateStatusFile.readAll()).trimmed();
+        updateStatus.remove(QChar(0xFEFF));
+        updateStatusFile.close();
+        QFile::remove(updateStatusPath);
+        if (updateStatus.startsWith(QStringLiteral("OK|"))) {
+            pendingStartupUpdateMessage = QStringLiteral("Обновление %1 успешно установлено.").arg(updateStatus.mid(3));
+            AppLogger::write(QStringLiteral("INFO"), pendingStartupUpdateMessage);
+        } else if (updateStatus.startsWith(QStringLiteral("ERROR|"))) {
+            pendingStartupUpdateMessage = QStringLiteral("Ошибка установки обновления: %1").arg(updateStatus.mid(6));
+            AppLogger::write(QStringLiteral("ERROR"), pendingStartupUpdateMessage);
+        }
     }
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(com) && com != RPC_E_CHANGED_MODE)
@@ -1014,9 +1175,9 @@ int main(int argc, char **argv)
 
     const MARGINS frameMargins{-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hostWindow, &frameMargins);
-    const COLORREF darkFrameColor = RGB(13, 13, 17);
-    DwmSetWindowAttribute(hostWindow, static_cast<DWMWINDOWATTRIBUTE>(34), &darkFrameColor, sizeof(darkFrameColor));
-    DwmSetWindowAttribute(hostWindow, static_cast<DWMWINDOWATTRIBUTE>(35), &darkFrameColor, sizeof(darkFrameColor));
+    const DWORD darkFrameColor = 0x00110D0D;
+    DwmSetWindowAttribute(hostWindow, DWMWA_BORDER_COLOR, &darkFrameColor, sizeof(darkFrameColor));
+    DwmSetWindowAttribute(hostWindow, DWMWA_CAPTION_COLOR, &darkFrameColor, sizeof(darkFrameColor));
 
     backend = new TwitchApplicationController(&app);
     updateNetwork = new QNetworkAccessManager(&app);
