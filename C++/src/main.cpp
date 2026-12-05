@@ -60,8 +60,8 @@ input:focus,select:focus{border-color:#8c55d3}
 .brand{font-weight:900;font-size:16px;letter-spacing:1px;margin:0 9px 24px}.brand span{color:#a56aff}
 .nav{display:grid;gap:5px}.nav button{text-align:left;border:0;background:transparent;color:#aaa4b7;padding:11px 12px}.nav button.active{background:#282035;color:#e3d0ff}
 .account{margin-top:auto;border-top:1px solid #292532;padding:14px 5px 0;display:flex;align-items:center;gap:10px;min-width:0}
-.account-avatar{width:38px;height:38px;border-radius:50%;background:#302342;border:1px solid #594176;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 38px;color:#e7d7ff;font-weight:800}
-.account-avatar img{width:100%;height:100%;object-fit:cover;display:none}.account-details{min-width:0;display:flex;flex-direction:column;gap:4px}
+.account-avatar{position:relative;width:38px;height:38px;border-radius:50%;background:#302342;border:1px solid #594176;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:0 0 38px;color:#e7d7ff;font-weight:800}
+.account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}.account-details{min-width:0;display:flex;flex-direction:column;gap:4px}
 .account-details b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .muted{color:var(--muted)}.main{min-width:0;min-height:0;display:flex;flex-direction:column}
 .top{height:58px;min-height:58px;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:0 25px;border-bottom:1px solid #24222d;color:#c0b8cb}
@@ -73,8 +73,8 @@ input:focus,select:focus{border-color:#8c55d3}
 .list{display:grid;gap:8px;margin-top:13px}.item{display:flex;justify-content:space-between;align-items:center;background:#121219;border:1px solid var(--line);border-radius:9px;padding:10px 12px;gap:12px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .follower-card{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:12px;min-width:0;min-height:94px}
-.follower-card.added{border-color:#365544}.follower-avatar{width:48px;height:48px;flex:0 0 48px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#302342;border:1px solid #594176;color:#e7d7ff;font-weight:800;font-size:17px;overflow:hidden}
-.follower-avatar img{width:100%;height:100%;object-fit:cover}
+.follower-card.added{border-color:#365544}.follower-avatar{position:relative;width:48px;height:48px;flex:0 0 48px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#302342;border:1px solid #594176;color:#e7d7ff;font-weight:800;font-size:17px;overflow:hidden}
+.follower-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .follower-details{min-width:0;display:flex;flex-direction:column;gap:4px;flex:1}.follower-name{font-weight:800;color:#f5f0ff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .follower-login{font-size:12px;color:#a69bb9}.follower-meta{font-size:11px;color:#bdb4cb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .live-badge{align-self:flex-start;background:#49232b;color:#ff9aa5;border-radius:5px;padding:3px 6px;font-size:9px;font-weight:900;letter-spacing:.4px}
@@ -87,8 +87,8 @@ input:focus,select:focus{border-color:#8c55d3}
 .card-title{font-size:11px;font-weight:900;letter-spacing:1.1px;color:#cdb6ed;margin:0 0 6px}
 .card-description{font-size:11px;color:var(--muted);margin:0 0 12px;line-height:1.45}
 .account-card-row{display:flex;align-items:center;gap:12px;margin:4px 0 12px}
-.profile-avatar{width:58px;height:58px;border-radius:50%;border:1px solid #594176;background:#302342;display:flex;align-items:center;justify-content:center;color:#e7d7ff;font-size:20px;font-weight:900;overflow:hidden;flex:0 0 58px}
-.profile-avatar img{width:100%;height:100%;object-fit:cover;display:none}
+.profile-avatar{position:relative;width:58px;height:58px;border-radius:50%;border:1px solid #594176;background:#302342;display:flex;align-items:center;justify-content:center;color:#e7d7ff;font-size:20px;font-weight:900;overflow:hidden;flex:0 0 58px}
+.profile-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
 .profile-info{min-width:0;display:flex;flex-direction:column;gap:5px}.profile-info strong{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .connection-status{font-size:10px;color:#77d49d;font-weight:800;letter-spacing:.6px}.connection-status.offline{color:#a69bb9}
 .account-login-panel{display:flex;gap:8px;margin-bottom:10px}.account-login-panel input{flex:1;min-width:0}.account-actions{display:flex;gap:8px;flex-wrap:wrap}
