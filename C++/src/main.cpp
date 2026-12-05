@@ -313,13 +313,17 @@ void startWebView()
     CreateCoreWebView2EnvironmentWithOptions(nullptr, nullptr, nullptr,
         Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
             [](HRESULT result, ICoreWebView2Environment *environment) -> HRESULT {
-                if (FAILED(result) || !environment)
+                if (FAILED(result) || !environment) {
+                    MessageBoxW(hostWindow, L"Не удалось запустить Microsoft Edge WebView2. Установи WebView2 Runtime и перезапусти приложение.", L"Twitch Farming", MB_OK | MB_ICONERROR);
                     return result;
+                }
                 return environment->CreateCoreWebView2Controller(hostWindow,
                     Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                         [](HRESULT resultController, ICoreWebView2Controller *created) -> HRESULT {
-                            if (FAILED(resultController) || !created)
+                            if (FAILED(resultController) || !created) {
+                                MessageBoxW(hostWindow, L"Не удалось создать окно WebView2.", L"Twitch Farming", MB_OK | MB_ICONERROR);
                                 return resultController;
+                            }
                             controller = created;
                             controller->get_CoreWebView2(&view);
                             RECT rect{};
@@ -412,6 +416,7 @@ int main(int argc, char **argv)
     UpdateWindow(hostWindow);
     QTimer::singleShot(1000, &app, [] { if (hostWindow) SetWindowPos(hostWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); });
     startWebView();
+    QTimer::singleShot(2500, &app, [] { checkUpdates(); });
 
     QTimer pump;
     pump.setInterval(5);
