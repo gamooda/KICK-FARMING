@@ -1,0 +1,90 @@
+name: WebView2 Twitch Preview
+
+"on":
+  push:
+    branches:
+      - feature/webview2-twitch-port
+
+run-name: WebView2 Preview ${{ github.run_number }}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: webview2-twitch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.0"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Install Microsoft WebView2 SDK
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Microsoft.Web.WebView2.nupkg"
+          Invoke-WebRequest "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40" -OutFile $package
+          New-Item -ItemType Directory -Force "webview2-sdk" | Out-Null
+          Expand-Archive -Path $package -DestinationPath "webview2-sdk" -Force
+          if (-not (Test-Path "webview2-sdk/build/native/include/WebView2.h")) { throw "WebView2 headers are missing." }
+          if (-not (Test-Path "webview2-sdk/build/native/x64/WebView2LoaderStatic.lib")) { throw "WebView2 static loader library is missing." }
+
+      - name: Determine build identity
+        shell: pwsh
+        run: |
+          $count = (git rev-list --count HEAD).Trim()
+          "APP_VERSION=0.1.$count" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_RELEASE_TAG=webview2-preview-${{ github.run_number }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "APP_COMMIT_SHA=${{ github.sha }}" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configure CMake
+        shell: pwsh
+        run: |
+          cmake -S "C++" -B build-cpp -G "Visual Studio 17 2022" -A x64 -DAPP_VERSION="${{ env.APP_VERSION }}" -DAPP_RELEASE_TAG="${{ env.APP_RELEASE_TAG }}" -DAPP_COMMIT_SHA="${{ env.APP_COMMIT_SHA }}" -DWEBVIEW2_SDK_DIR="$PWD/webview2-sdk"
+
+      - name: Build Release
+        run: cmake --build build-cpp --config Release --parallel
+
+      - name: Deploy Qt runtime
+        shell: pwsh
+        run: |
+          windeployqt --release --no-translations --dir build-cpp/Release build-cpp/Release/TwitchFarmingCpp.exe
+          if ($LASTEXITCODE -ne 0) { throw "Qt runtime deployment failed." }
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "build-cpp/Release/TwitchFarmingCpp.exe" -ArgumentList "--smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Smoke test failed with exit code $($process.ExitCode)." }
+
+      - name: Package portable application
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "build-cpp/Release/*" -DestinationPath "Twitch-Farming-WebView2-Windows.zip" -CompressionLevel Optimal -Force
+          if (-not (Test-Path "Twitch-Farming-WebView2-Windows.zip")) { throw "Portable archive was not created." }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Twitch-Farming-WebView2-Windows
+          path: Twitch-Farming-WebView2-Windows.zip
+          if-no-files-found: error
+
+      - name: Publish preview release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: webview2-preview-${{ github.run_number }}
+          name: Twitch Farming WebView2 Preview ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          files: Twitch-Farming-WebView2-Windows.zip
