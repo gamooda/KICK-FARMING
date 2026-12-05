@@ -143,6 +143,7 @@ QJsonObject TwitchApplicationController::state() const
         {QStringLiteral("points"), points_},
         {QStringLiteral("sessionSeconds"), auth_->isAuthenticated() && sessionClock_.isValid() ? sessionClock_.elapsed() / 1000 : 0},
         {QStringLiteral("version"), QStringLiteral(APP_VERSION)},
+        {QStringLiteral("dataDirectory"), config_.directory()},
         {QStringLiteral("slots"), slots_},
         {QStringLiteral("error"), lastError_},
         {QStringLiteral("deviceCode"), deviceCode_},
@@ -249,6 +250,10 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         publish();
     } else if (action == QStringLiteral("setBetSettings")) {
         config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
+        publish();
+    } else if (action == QStringLiteral("clearLogs")) {
+        QFile file(AppLogger::logFilePath());
+        if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) file.close();
         publish();
     } else if (action == QStringLiteral("getLogs")) {
         QFile file(AppLogger::logFilePath());
