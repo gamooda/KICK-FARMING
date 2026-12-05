@@ -48,7 +48,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     connect(auth_, &TwitchAuthManager::failed, this, [this](const QString &message) {
         lastError_ = message;
         status_ = message;
-        notify(message);
+        notify(QStringLiteral("Ошибка: ") + message);
         publish();
     });
     connect(api_, &TwitchApiClient::accountProfileReady, this, [this](const QJsonObject &profile) {
@@ -100,7 +100,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
         lastError_ = message;
-        notify(message);
+        notify(QStringLiteral("Ошибка: ") + message);
         publish();
     });
     connect(farm_, &TwitchFarmEngine::channelPointsChanged, this, [this](const QString &login, int balance) {
@@ -185,7 +185,7 @@ void TwitchApplicationController::toggleFarm()
 {
     if (!auth_->isAuthenticated()) {
         lastError_ = QStringLiteral("Сначала подключи Twitch.");
-        notify(lastError_);
+        notify(QStringLiteral("Ошибка: ") + lastError_);
         publish();
         return;
     }
