@@ -223,6 +223,15 @@ bool AppConfig::setAppSettings(const QJsonObject &settings)
     return save();
 }
 
+bool AppConfig::setBetSettings(const QJsonObject &settings)
+{
+    QJsonObject merged = betSettings();
+    for (auto it = settings.begin(); it != settings.end(); ++it)
+        merged.insert(it.key(), it.value());
+    data_.insert(QStringLiteral("bet_settings"), merged);
+    return save();
+}
+
 QString AppConfig::normalizeChannel(const QString &rawValue)
 {
     QString value = rawValue.trimmed();
