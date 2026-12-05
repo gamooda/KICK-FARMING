@@ -40,5 +40,5 @@ private:
     QString status_ = QStringLiteral("Инициализация");
     QString farmStatus_ = QStringLiteral("Фарм не запущен");
     QJsonArray slots_;
-    QString lastError_;
+    QString lastError_;\n    QString deviceCode_;\n    QString verificationUrl_;
 };
