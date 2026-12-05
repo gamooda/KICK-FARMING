@@ -23,10 +23,12 @@ public:
 
 signals:
     void stateChanged(const QJsonObject &state);
+    void notificationRaised(const QString &message);
     void openExternalUrl(const QString &url);
 
 private:
     void publish();
+    void notify(const QString &message);
     void startLogin();
     void toggleFarm();
     void addChannel(const QString &channel);
