@@ -24,9 +24,13 @@ public:
     QJsonObject options() const;
     QJsonObject betSettings() const;
     QJsonObject appSettings() const;
+    QJsonObject customPresets() const;
+    QString selectedPreset() const;
     bool setOptions(const QJsonObject &options);
     bool setAppSettings(const QJsonObject &settings);
     bool setBetSettings(const QJsonObject &settings);
+    bool setCustomPresets(const QJsonObject &presets);
+    bool setSelectedPreset(const QString &name);
 
     static QString normalizeChannel(const QString &value);
 
