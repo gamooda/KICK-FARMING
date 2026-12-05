@@ -21,7 +21,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         publish();
     });
     connect(auth_, &TwitchAuthManager::deviceCodeReady, this, [this](const QString &code, const QString &url) {
-        status_ = QStringLiteral("Подтверди вход в Twitch");
+        status_ = QStringLiteral("Подтверди вход в Twitch");\n        deviceCode_ = code;\n        verificationUrl_ = url;
         QJsonObject data = state();
         data.insert(QStringLiteral("deviceCode"), code);
         data.insert(QStringLiteral("verificationUrl"), url);
