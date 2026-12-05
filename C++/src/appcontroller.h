@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QSet>
 #include "appconfig.h"
 
 class TwitchAuthManager;
@@ -49,4 +50,5 @@ private:
     QJsonObject points_;
     QElapsedTimer sessionClock_;
     QTimer *sessionTimer_ = nullptr;
+    QSet<QString> dropClaimsInFlight_;
 };
