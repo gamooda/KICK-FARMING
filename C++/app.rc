@@ -1,0 +1,2 @@
+#define IDI_TWITCH_FARMING 101
+IDI_TWITCH_FARMING ICON "assets/app.ico"
