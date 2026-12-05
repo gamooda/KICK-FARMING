@@ -819,7 +819,7 @@ void downloadUpdate()
         script += QStringLiteral("function Write-UpdateLog([string]$line) { $entry = '[{0}] [UPDATE-INSTALL] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $line; Add-Content -LiteralPath $logPath -Value $entry -Encoding UTF8 }\n");
         script += QStringLiteral("try {\n");
         script += QStringLiteral("  Write-UpdateLog 'Waiting for the application to exit.'\n");
-        script += QStringLiteral("  Wait-Process -Id $pidToWait -ErrorAction Stop\n");
+        script += QStringLiteral("  while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }\n");
         script += QStringLiteral("  Write-UpdateLog 'Extracting the release archive.'\n");
         script += QStringLiteral("  Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n");
         script += QStringLiteral("  $sourceExe = Join-Path $stage 'TwitchFarmingCpp.exe'\n");
