@@ -2,6 +2,8 @@
 
 #include <QHash>
 #include <QJsonDocument>
+#include <QSet>
+#include <functional>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -77,6 +79,92 @@ void TwitchApiClient::requestGraphql(const QJsonObject &payload, JsonCallback ca
         const QJsonObject object = document.object();
         reply->deleteLater();
         callback(object, error);
+    });
+}
+
+
+void TwitchApiClient::fetchDropsInventory()
+{
+    if (accessToken_.isEmpty())
+        return;
+    const auto parseCampaigns = [this](const QJsonObject &response, const QString &) {
+        QJsonArray result;
+        QSet<QString> seen;
+        std::function<void(const QJsonValue &, int)> walk;
+        walk = [&](const QJsonValue &value, int depth) {
+            if (depth > 14)
+                return;
+            if (value.isArray()) {
+                for (const QJsonValue &item : value.toArray())
+                    walk(item, depth + 1);
+                return;
+            }
+            if (!value.isObject())
+                return;
+            QJsonObject object = value.toObject();
+            if (object.contains(QStringLiteral("node")) && object.value(QStringLiteral("node")).isObject())
+                object = object.value(QStringLiteral("node")).toObject();
+            if (object.contains(QStringLiteral("campaign")) && object.value(QStringLiteral("campaign")).isObject() && !object.contains(QStringLiteral("timeBasedDrops")))
+                object = object.value(QStringLiteral("campaign")).toObject();
+            const QJsonArray timeDrops = object.value(QStringLiteral("timeBasedDrops")).toArray();
+            const QString id = object.value(QStringLiteral("id")).toString(object.value(QStringLiteral("campaignID")).toString());
+            if (!timeDrops.isEmpty() && !id.isEmpty() && !seen.contains(id)) {
+                seen.insert(id);
+                const QJsonObject game = object.value(QStringLiteral("game")).toObject();
+                QJsonArray rewards;
+                for (const QJsonValue &dropValue : timeDrops) {
+                    QJsonObject drop = dropValue.toObject();
+                    const QJsonObject benefit = drop.value(QStringLiteral("benefit")).toObject();
+                    const int required = drop.value(QStringLiteral("requiredMinutesWatched")).toInt(drop.value(QStringLiteral("requiredMinutes")).toInt());
+                    const int current = drop.value(QStringLiteral("currentMinutesWatched")).toInt(drop.value(QStringLiteral("currentMinutes")).toInt());
+                    const bool claimed = !drop.value(QStringLiteral("claimedAt")).toString().isEmpty() || drop.value(QStringLiteral("isClaimed")).toBool();
+                    rewards.append(QJsonObject{
+                        {QStringLiteral("id"), drop.value(QStringLiteral("id")).toString()},
+                        {QStringLiteral("name"), benefit.value(QStringLiteral("name")).toString(drop.value(QStringLiteral("name")).toString())},
+                        {QStringLiteral("requiredMinutes"), required},
+                        {QStringLiteral("currentMinutes"), current},
+                        {QStringLiteral("claimed"), claimed},
+                        {QStringLiteral("claimable"), !claimed && required > 0 && current >= required},
+                        {QStringLiteral("image"), benefit.value(QStringLiteral("image")).toObject().value(QStringLiteral("url")).toString()}
+                    });
+                }
+                result.append(QJsonObject{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("name"), object.value(QStringLiteral("name")).toString(object.value(QStringLiteral("displayName")).toString(QStringLiteral("Twitch Drops")))},
+                    {QStringLiteral("game"), game.value(QStringLiteral("name")).toString(object.value(QStringLiteral("gameName")).toString(QStringLiteral("Общая кампания")))},
+                    {QStringLiteral("status"), object.value(QStringLiteral("status")).toString(object.value(QStringLiteral("campaignStatus")).toString())},
+                    {QStringLiteral("rewards"), rewards}
+                });
+            }
+            const QJsonObject nested = value.toObject();
+            for (auto it = nested.begin(); it != nested.end(); ++it)
+                if (it.value().isObject() || it.value().isArray())
+                    walk(it.value(), depth + 1);
+        };
+        walk(response, 0);
+        emit dropsInventoryReady(result);
+    };
+    const QJsonObject inventory{
+        {QStringLiteral("operationName"), QStringLiteral("Inventory")},
+        {QStringLiteral("variables"), QJsonObject{{QStringLiteral("fetchRewardCampaigns"), true}}},
+        {QStringLiteral("extensions"), QJsonObject{{QStringLiteral("persistedQuery"), QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("sha256Hash"), QStringLiteral("d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b")}}}}}
+    };
+    const QJsonObject dashboard{
+        {QStringLiteral("operationName"), QStringLiteral("ViewerDropsDashboard")},
+        {QStringLiteral("variables"), QJsonObject{{QStringLiteral("fetchRewardCampaigns"), true}}},
+        {QStringLiteral("extensions"), QJsonObject{{QStringLiteral("persistedQuery"), QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("sha256Hash"), QStringLiteral("5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619")}}}}}
+    };
+    requestGraphql(inventory, [this, dashboard, parseCampaigns](const QJsonObject &response, const QString &error) {
+        if (!error.isEmpty()) {
+            emit errorOccurred(QStringLiteral("Twitch Drops Inventory: %1").arg(error));
+            return;
+        }
+        parseCampaigns(response, QString());
+        requestGraphql(dashboard, [parseCampaigns](const QJsonObject &dashboardResponse, const QString &dashboardError) {
+            if (!dashboardError.isEmpty())
+                return;
+            parseCampaigns(dashboardResponse, QString());
+        });
     });
 }
 
