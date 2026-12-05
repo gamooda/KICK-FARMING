@@ -205,6 +205,16 @@ QJsonObject AppConfig::appSettings() const
     return data_.value(QStringLiteral("app_settings")).toObject();
 }
 
+QJsonObject AppConfig::customPresets() const
+{
+    return data_.value(QStringLiteral("custom_presets")).toObject();
+}
+
+QString AppConfig::selectedPreset() const
+{
+    return data_.value(QStringLiteral("selected_preset")).toString(QStringLiteral("Оптимальный"));
+}
+
 bool AppConfig::setOptions(const QJsonObject &options)
 {
     QJsonObject merged = this->options();
@@ -229,6 +239,18 @@ bool AppConfig::setBetSettings(const QJsonObject &settings)
     for (auto it = settings.begin(); it != settings.end(); ++it)
         merged.insert(it.key(), it.value());
     data_.insert(QStringLiteral("bet_settings"), merged);
+    return save();
+}
+
+bool AppConfig::setCustomPresets(const QJsonObject &presets)
+{
+    data_.insert(QStringLiteral("custom_presets"), presets);
+    return save();
+}
+
+bool AppConfig::setSelectedPreset(const QString &name)
+{
+    data_.insert(QStringLiteral("selected_preset"), name.trimmed());
     return save();
 }
 
