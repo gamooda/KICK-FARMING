@@ -218,10 +218,14 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
 {
     const QString action = message.value(QStringLiteral("action")).toString();
     if (action == QStringLiteral("login")) {
+        const QString preferredUsername = message.value(QStringLiteral("preferredUsername")).toString().trimmed();
+        if (!preferredUsername.isEmpty())
+            config_.setUsername(preferredUsername);
         startLogin();
     } else if (action == QStringLiteral("logout")) {
         farm_->stop();
         auth_->logout();
+        config_.setUsername(QString());
         status_ = QStringLiteral("Требуется подключение Twitch");
         profile_ = {};
         followers_ = {};
