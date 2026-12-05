@@ -119,7 +119,7 @@ void TwitchApiClient::fetchDropsInventory()
                     const QString instanceId = progress.value(QStringLiteral("dropInstanceID")).toString(drop.value(QStringLiteral("dropInstanceID")).toString());
                     const int required = drop.value(QStringLiteral("requiredMinutesWatched")).toInt(progress.value(QStringLiteral("requiredMinutesWatched")).toInt(drop.value(QStringLiteral("requiredMinutes")).toInt()));
                     const int current = drop.value(QStringLiteral("currentMinutesWatched")).toInt(progress.value(QStringLiteral("currentMinutesWatched")).toInt(drop.value(QStringLiteral("currentMinutes")).toInt()));
-                    const bool claimed = !drop.value(QStringLiteral("claimedAt")).toString().isEmpty() || drop.value(QStringLiteral("isClaimed")).toBool();
+                    const bool claimed = !drop.value(QStringLiteral("claimedAt")).toString().isEmpty() || !progress.value(QStringLiteral("claimedAt")).toString().isEmpty() || drop.value(QStringLiteral("isClaimed")).toBool() || progress.value(QStringLiteral("isClaimed")).toBool();
                     rewards.append(QJsonObject{
                         {QStringLiteral("id"), drop.value(QStringLiteral("id")).toString()},
                         {QStringLiteral("name"), benefit.value(QStringLiteral("name")).toString(drop.value(QStringLiteral("name")).toString())},
