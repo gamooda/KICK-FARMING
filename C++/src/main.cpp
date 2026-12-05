@@ -532,6 +532,16 @@ void sendUiEvent(const QJsonObject &event)
     view->PostWebMessageAsJson(reinterpret_cast<LPCWSTR>(json.utf16()));
 }
 
+void sendNotification(const QString &message)
+{
+    if (message.trimmed().isEmpty())
+        return;
+    sendUiEvent(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("notification")},
+        {QStringLiteral("message"), message}
+    });
+}
+
 void updateMessage(const QString &status, bool ready = false, int progress = -1)
 {
     QJsonObject event{
@@ -559,12 +569,16 @@ void checkUpdates()
         const QString error = reply->errorString();
         reply->deleteLater();
         if (!ok) {
-            updateMessage(QStringLiteral("Ошибка проверки обновлений: %1").arg(error));
+            const QString message = QStringLiteral("Ошибка проверки обновлений: %1").arg(error);
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         const QJsonDocument document = QJsonDocument::fromJson(body);
         if (!document.isArray()) {
-            updateMessage(QStringLiteral("GitHub вернул некорректный список релизов."));
+            const QString message = QStringLiteral("GitHub вернул некорректный список релизов.");
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         int latest = -1;
@@ -598,11 +612,14 @@ void checkUpdates()
         if (latest <= currentNumber || url.isEmpty()) {
             pendingUpdateUrl.clear();
             pendingUpdateTag.clear();
-            updateMessage(QStringLiteral("Установлена актуальная версия · v%1").arg(current));
+            const QString message = QStringLiteral("Установлена актуальная версия · v%1").arg(current);
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         pendingUpdateUrl = url;
         pendingUpdateTag = tag;
+        sendNotification(QStringLiteral("Доступно обновление %1").arg(tag));
         updateMessage(QStringLiteral("Доступно обновление %1").arg(tag), true);
     });
 }
@@ -610,10 +627,13 @@ void checkUpdates()
 void downloadUpdate()
 {
     if (!updateNetwork || pendingUpdateUrl.isEmpty()) {
-        updateMessage(QStringLiteral("Сначала проверь наличие обновлений."));
+        const QString message = QStringLiteral("Сначала проверь наличие обновлений.");
+        sendNotification(message);
+        updateMessage(message);
         return;
     }
     const QString tag = pendingUpdateTag;
+    sendNotification(QStringLiteral("Загрузка обновления запущена. Фарм продолжает работать до применения обновления."));
     updateMessage(QStringLiteral("Загрузка обновления %1…").arg(tag), false, 0);
     QNetworkRequest request{QUrl(pendingUpdateUrl)};
     request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
@@ -629,19 +649,25 @@ void downloadUpdate()
         const QString error = reply->errorString();
         reply->deleteLater();
         if (!ok) {
-            updateMessage(QStringLiteral("Не удалось скачать обновление: %1").arg(error));
+            const QString message = QStringLiteral("Не удалось скачать обновление: %1").arg(error);
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         const QString tempRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("TwitchFarmingWebView2Update-%1").arg(QCoreApplication::applicationPid()));
         QDir(tempRoot).removeRecursively();
         if (!QDir().mkpath(tempRoot)) {
-            updateMessage(QStringLiteral("Не удалось создать временную папку обновления."));
+            const QString message = QStringLiteral("Не удалось создать временную папку обновления.");
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         const QString zipPath = QDir(tempRoot).filePath(QStringLiteral("update.zip"));
         QFile archive(zipPath);
         if (!archive.open(QIODevice::WriteOnly) || archive.write(bytes) != bytes.size()) {
-            updateMessage(QStringLiteral("Не удалось сохранить архив обновления."));
+            const QString message = QStringLiteral("Не удалось сохранить архив обновления.");
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         archive.close();
@@ -668,15 +694,20 @@ void downloadUpdate()
         const QString scriptPath = QDir(tempRoot).filePath(QStringLiteral("install-update.ps1"));
         QFile installer(scriptPath);
         if (!installer.open(QIODevice::WriteOnly | QIODevice::Text)) {
-            updateMessage(QStringLiteral("Не удалось подготовить установщик обновления."));
+            const QString message = QStringLiteral("Не удалось подготовить установщик обновления.");
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
         installer.write(script.toUtf8());
         installer.close();
         if (!QProcess::startDetached(QStringLiteral("powershell.exe"), {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"), QStringLiteral("-File"), scriptPath})) {
-            updateMessage(QStringLiteral("Не удалось запустить установщик обновления."));
+            const QString message = QStringLiteral("Не удалось запустить установщик обновления.");
+            sendNotification(message);
+            updateMessage(message);
             return;
         }
+        sendNotification(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag));
         updateMessage(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag), false, 100);
         QTimer::singleShot(500, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
     });
@@ -862,7 +893,8 @@ void startWebView()
                                                  const QString directory = backend ? backend->state().value(QStringLiteral("dataDirectory")).toString() : QString();
                                                  if (!directory.isEmpty()) {
                                                      const std::wstring path = directory.toStdWString();
-                                                     ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                                     const HINSTANCE result = ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                                     sendNotification(reinterpret_cast<INT_PTR>(result) > 32 ? QStringLiteral("Папка данных открыта.") : QStringLiteral("Не удалось открыть папку данных."));
                                                  }
                                              } else if (action == QStringLiteral("drag")) {
                                                 ReleaseCapture();
