@@ -1,36 +1,167 @@
-#include "mainwindow.h"
+#include "appcontroller.h"
 
-#include <QApplication>
-#include <QFont>
-#include <QStyleFactory>
+#include <QCoreApplication>
+#include <QJsonDocument>
+#include <QTimer>
 
-int main(int argc, char *argv[])
+#include <windows.h>
+#include <shellapi.h>
+#include <wrl.h>
+#include <WebView2.h>
+
+using Microsoft::WRL::Callback;
+using Microsoft::WRL::ComPtr;
+
+namespace {
+HWND hostWindow = nullptr;
+ComPtr<ICoreWebView2Controller> controller;
+ComPtr<ICoreWebView2> view;
+TwitchApplicationController *backend = nullptr;
+const wchar_t *className = L"TwitchFarmingWebView2";
+
+const char *html = R"HTML(<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twitch Farming</title><style>
+:root{color-scheme:dark;--bg:#0d0d11;--side:#121217;--card:#16161e;--line:#22222e;--text:#f2eff8;--muted:#928da0;--purple:#9657ed}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px "Segoe UI",sans-serif;height:100vh;overflow:hidden}button,input{font:inherit}button{cursor:pointer;color:var(--text);background:#1b1923;border:1px solid var(--line);border-radius:8px;padding:9px 13px}button:hover{border-color:#7650a8;background:#251d31}.shell{height:100%;display:grid;grid-template:38px 1fr/225px 1fr}.bar{grid-column:1/3;background:#101015;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding-left:14px;user-select:none}.drag{flex:1;height:100%;display:flex;align-items:center;color:#a99bbd;font-size:11px;font-weight:800;letter-spacing:1.5px}.window button{width:44px;height:38px;border:0;border-radius:0;background:transparent}.window .close:hover{background:#bd3045}.side{background:var(--side);border-right:1px solid var(--line);padding:20px 13px;display:flex;flex-direction:column}.brand{font-weight:900;font-size:16px;letter-spacing:1px;margin:0 9px 24px}.brand span{color:#a56aff}.nav{display:grid;gap:5px}.nav button{text-align:left;border:0;background:transparent;color:#aaa4b7}.nav button.active{background:#282035;color:#e3d0ff}.account{margin-top:auto;border-top:1px solid var(--line);padding:15px 7px 0}.muted{color:var(--muted)}.main{min-width:0;display:flex;flex-direction:column}.top{height:58px;display:flex;align-items:center;justify-content:flex-end;gap:20px;padding:0 25px;border-bottom:1px solid var(--line);color:#c0b8cb}.pill{background:#1b1823;border:1px solid #33283f;border-radius:20px;padding:7px 12px;font-size:12px}.content{padding:27px 30px;overflow:auto;flex:1}.page{display:none}.page.active{display:block}.title{font-size:24px;font-weight:800;margin:0 0 7px}.hint{color:var(--muted);margin-bottom:22px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:17px;margin-bottom:13px}.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.primary{background:#7540c6;border-color:#7540c6}.primary:hover{background:#9657ed}input{background:#101016;color:var(--text);border:1px solid #302b3a;border-radius:8px;padding:10px}.list{display:grid;gap:8px;margin-top:13px}.item{display:flex;justify-content:space-between;align-items:center;background:#121219;border:1px solid var(--line);border-radius:9px;padding:10px 12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.follower{display:flex;align-items:center;gap:12px}.follower img{width:44px;height:44px;border-radius:50%;object-fit:cover;background:#302342}.setting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}.switch{appearance:none;width:40px;height:22px;border-radius:20px;background:#393342;position:relative;cursor:pointer}.switch:checked{background:var(--purple)}.switch:before{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;border-radius:50%;background:white;transition:.2s}.switch:checked:before{transform:translateX(18px)}.error{color:#ff8797;margin-top:12px}@media(max-width:900px){.shell{grid-template-columns:190px 1fr}.content{padding:20px}.grid{grid-template-columns:1fr}}@media(min-width:1350px){.grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style></head><body><div class="shell"><div class="bar"><div class="drag" onmousedown="send('drag')">TWITCH FARMING</div><div class="window"><button onclick="send('minimize')">—</button><button onclick="send('maximize')">□</button><button class="close" onclick="send('close')">×</button></div></div><aside class="side"><div class="brand"><span>TWITCH</span> FARMING</div><nav class="nav"><button class="active" data-page="channels">◈　Каналы</button><button data-page="drops">◇　Инвентарь Drops</button><button data-page="followers">◎　Фолловеры</button><button data-page="settings">⚙　Настройки</button><button data-page="predictions">◉　Настройки прогнозов</button><button data-page="events">≡　События и журнал</button><button data-page="about">ⓘ　О проекте</button></nav><div class="account"><b id="username">Не подключён</b><div class="muted" id="version">v0.1.0</div></div></aside><main class="main"><header class="top"><span class="pill" id="farmStatus">Фарм не запущен</span><span>◉　— очков</span><span>Сессия　—</span></header><div class="content">
+<section class="page active" id="channels"><h1 class="title">Каналы</h1><div class="hint">Управление каналами для автоматического фарма Twitch.</div><div class="card row between"><div><b>Управление фармом</b><div id="status" class="muted" style="margin-top:6px"></div></div><button class="primary" id="farmButton" onclick="send('toggleFarm')">Запустить фарм</button></div><div class="card"><b>Список каналов</b><div class="row" style="margin-top:13px"><input id="channelInput" placeholder="Логин Twitch-канала" style="flex:1"><button class="primary" onclick="addChannel()">Добавить</button></div><div class="list" id="channelsList"></div></div></section>
+<section class="page" id="drops"><h1 class="title">Инвентарь Drops</h1><div class="hint">Инвентарь наград Twitch.</div><div class="card muted">Подключение данных Drops будет следующим этапом переноса контроллера.</div></section>
+<section class="page" id="followers"><div class="row between"><div><h1 class="title">Фолловеры</h1><div class="hint">Каналы, на которые подписан аккаунт Twitch.</div></div><button onclick="send('refreshFollowers')">Обновить</button></div><div class="grid" id="followersList"></div></section>
+<section class="page" id="settings"><h1 class="title">Настройки</h1><div class="hint">Аккаунт Twitch и параметры приложения.</div><div class="card"><div class="row between"><b>Аккаунт Twitch</b><button class="primary" id="loginButton" onclick="send('login')">Подключить Twitch</button></div><div class="muted" id="authStatus" style="margin-top:12px"></div><b id="deviceCode"></b><button id="logoutButton" style="display:none;margin-top:12px" onclick="send('logout')">Выйти</button></div><div class="card"><b>Параметры фарма</b><div id="options"></div></div><div class="card"><b>Приложение</b><div id="appOptions"></div></div></section>
+<section class="page" id="predictions"><h1 class="title">Настройки прогнозов</h1><div class="hint">Параметры автоматических прогнозов.</div><div class="card" id="betSettings"></div></section>
+<section class="page" id="events"><h1 class="title">События и журнал</h1><div class="card" id="eventsText">Ожидание событий.</div></section>
+<section class="page" id="about"><h1 class="title">О проекте</h1><div class="card"><b>Twitch Farming</b><p class="muted">Нативное приложение C++ и Microsoft Edge WebView2.</p><p class="muted">Текущий этап: Twitch.</p></div></section><div class="error" id="error"></div></div></main></div>
+<script>
+const send=(action,data={})=>chrome.webview.postMessage({action,...data});document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-page]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===b.dataset.page));});function addChannel(){let e=document.getElementById('channelInput');if(e.value.trim())send('addChannel',{channel:e.value.trim()});e.value='';}
+function switches(id,data,action){let root=document.getElementById(id);root.innerHTML='';Object.entries(data||{}).forEach(([key,val])=>{let row=document.createElement('label');row.className='setting';let name=document.createElement('span');name.textContent=key.replaceAll('_',' ');let input=document.createElement('input');input.type='checkbox';input.className='switch';input.checked=!!val;input.dataset.key=key;input.onchange=()=>{let next={};root.querySelectorAll('input').forEach(x=>next[x.dataset.key]=x.checked);send(action,{value:next});};row.append(name,input);root.append(row);});}
+function render(s){document.getElementById('username').textContent=s.username||'Не подключён';document.getElementById('status').textContent=s.status||'';document.getElementById('authStatus').textContent=s.status||'';document.getElementById('farmStatus').textContent=s.farmStatus||'';document.getElementById('farmButton').textContent=s.farmRunning?'Остановить фарм':'Запустить фарм';document.getElementById('loginButton').style.display=s.authenticated?'none':'inline-block';document.getElementById('logoutButton').style.display=s.authenticated?'inline-block':'none';document.getElementById('deviceCode').textContent=s.deviceCode||'';document.getElementById('error').textContent=s.error||'';document.getElementById('eventsText').textContent=s.status||'';let list=document.getElementById('channelsList');list.innerHTML='';(s.channels||[]).forEach(c=>{let row=document.createElement('div');row.className='item';let n=document.createElement('span');n.textContent=c;let b=document.createElement('button');b.textContent='Удалить';b.onclick=()=>send('removeChannel',{channel:c});row.append(n,b);list.append(row);});let f=document.getElementById('followersList');f.innerHTML='';(s.followers||[]).forEach(x=>{let card=document.createElement('div');card.className='card follower';let img=document.createElement('img');img.src=x.profile_image_url||'';let label=document.createElement('div');let name=document.createElement('b');name.textContent=x.display_name||x.login||'';let login=document.createElement('div');login.className='muted';login.textContent='@'+(x.login||'');label.append(name,login);card.append(img,label);f.append(card);});switches('options',s.options,'setOptions');switches('appOptions',s.appSettings,'setAppSettings');document.getElementById('betSettings').textContent=JSON.stringify(s.betSettings||{},null,2);}
+chrome.webview.addEventListener('message',e=>{if(e.data.type==='state')render(e.data);});send('getState');
+</script></body></html>)HTML";
+
+void sendState()
 {
-    QApplication application(argc, argv);
-    QCoreApplication::setApplicationName("Twitch Farming");
-    QCoreApplication::setOrganizationName("Gamooda");
-#ifndef APP_VERSION
-#define APP_VERSION "0.1.0"
-#endif
-#ifndef APP_RELEASE_TAG
-#define APP_RELEASE_TAG "unknown"
-#endif
-#ifndef APP_COMMIT_SHA
-#define APP_COMMIT_SHA "unknown"
-#endif
-    QCoreApplication::setApplicationVersion(APP_VERSION);
+    if (!view || !backend)
+        return;
+    const QString json = QString::fromUtf8(QJsonDocument(backend->state()).toJson(QJsonDocument::Compact));
+    view->PostWebMessageAsJson(reinterpret_cast<LPCWSTR>(json.utf16()));
+}
 
-    QFont font("Segoe UI", 9);
-    application.setFont(font);
-    application.setStyle(QStyleFactory::create("Fusion"));
-
-    MainWindow window;
-    window.show();
-
-    if (application.arguments().contains(QStringLiteral("--smoke-test"))) {
-        application.processEvents();
+LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if (message == WM_SIZE && controller) {
+        RECT rect{};
+        GetClientRect(hwnd, &rect);
+        controller->put_Bounds(rect);
         return 0;
     }
+    if (message == WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
 
-    return application.exec();
+void startWebView()
+{
+    CreateCoreWebView2EnvironmentWithOptions(nullptr, nullptr, nullptr,
+        Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+            [](HRESULT result, ICoreWebView2Environment *environment) -> HRESULT {
+                if (FAILED(result) || !environment)
+                    return result;
+                return environment->CreateCoreWebView2Controller(hostWindow,
+                    Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
+                        [](HRESULT resultController, ICoreWebView2Controller *created) -> HRESULT {
+                            if (FAILED(resultController) || !created)
+                                return resultController;
+                            controller = created;
+                            controller->get_CoreWebView2(&view);
+                            RECT rect{};
+                            GetClientRect(hostWindow, &rect);
+                            controller->put_Bounds(rect);
+                            EventRegistrationToken token{};
+                            view->add_WebMessageReceived(
+                                Callback<ICoreWebView2WebMessageReceivedEventHandler>(
+                                    [](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) -> HRESULT {
+                                        LPWSTR raw = nullptr;
+                                        if (SUCCEEDED(args->get_WebMessageAsJson(&raw)) && raw) {
+                                            QJsonObject message = QJsonDocument::fromJson(QString::fromWCharArray(raw).toUtf8()).object();
+                                            CoTaskMemFree(raw);
+                                            const QString action = message.value(QStringLiteral("action")).toString();
+                                            if (action == QStringLiteral("minimize"))
+                                                ShowWindow(hostWindow, SW_MINIMIZE);
+                                            else if (action == QStringLiteral("maximize"))
+                                                ShowWindow(hostWindow, IsZoomed(hostWindow) ? SW_RESTORE : SW_MAXIMIZE);
+                                            else if (action == QStringLiteral("close"))
+                                                PostMessageW(hostWindow, WM_CLOSE, 0, 0);
+                                            else if (action == QStringLiteral("drag")) {
+                                                ReleaseCapture();
+                                                SendMessageW(hostWindow, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+                                            } else if (backend)
+                                                backend->handleMessage(message);
+                                        }
+                                        return S_OK;
+                                    }).Get(), &token);
+                            view->NavigateToString(std::wstring(html, html + strlen(html)).c_str());
+                            return S_OK;
+                        }).Get());
+            }).Get());
+}
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("Twitch Farming"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Gamooda"));
+    HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE)
+        return 1;
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.lpszClassName = className;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = CreateSolidBrush(RGB(13, 13, 17));
+    RegisterClassExW(&wc);
+
+    hostWindow = CreateWindowExW(0, className, L"Twitch Farming",
+        WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1180, 760, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!hostWindow)
+        return 2;
+
+    backend = new TwitchApplicationController(&app);
+    QObject::connect(backend, &TwitchApplicationController::stateChanged, &app, [](const QJsonObject &) { sendState(); });
+    QObject::connect(backend, &TwitchApplicationController::openExternalUrl, &app, [](const QString &url) {
+        const std::wstring target = url.toStdWString();
+        ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    });
+
+    ShowWindow(hostWindow, SW_SHOW);
+    UpdateWindow(hostWindow);
+    startWebView();
+
+    QTimer pump;
+    pump.setInterval(5);
+    QObject::connect(&pump, &QTimer::timeout, &app, [&app] {
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+            if (message.message == WM_QUIT) {
+                app.quit();
+                return;
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        app.processEvents();
+    });
+    pump.start();
+    const int result = app.exec();
+
+    if (controller)
+        controller->Close();
+    view.Reset();
+    controller.Reset();
+    CoUninitialize();
+    return result;
 }
