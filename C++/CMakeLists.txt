@@ -29,8 +29,10 @@ if(NOT EXISTS "${WEBVIEW2_LIBRARY}")
     message(FATAL_ERROR "WebView2LoaderStatic.lib was not found in the WebView2 SDK.")
 endif()
 
+configure_file(app.rc app_generated.rc @ONLY)
+
 add_executable(TwitchFarmingCpp WIN32
-    app.rc
+    "${CMAKE_CURRENT_BINARY_DIR}/app_generated.rc"
     src/main.cpp
     src/appcontroller.cpp
     src/appcontroller.h
