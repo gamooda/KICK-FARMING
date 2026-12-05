@@ -4,6 +4,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QStringList>
+#include <QElapsedTimer>
+#include <QTimer>
 #include "appconfig.h"
 
 class TwitchAuthManager;
@@ -43,4 +45,7 @@ private:
     QString lastError_;
     QString deviceCode_;
     QString verificationUrl_;
+    QJsonObject points_;
+    QElapsedTimer sessionClock_;
+    QTimer *sessionTimer_ = nullptr;
 };
