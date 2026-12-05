@@ -209,7 +209,7 @@ void downloadUpdate()
             return;
         }
         updateMessage(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag), false, 100);
-        QTimer::singleShot(500, QCoreApplication::instance(), &QCoreApplication::quit);
+        QTimer::singleShot(500, QCoreApplication::instance(), [] { QCoreApplication::quit(); });
     });
 }
 
