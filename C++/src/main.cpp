@@ -186,7 +186,7 @@ button [data-svg-icon]{display:inline-flex;align-items:center;justify-content:ce
 </style></head>
 <body>
 <div class="shell">
-<div class="bar"><div class="drag" onmousedown="if(event.button===0)send('drag')" aria-hidden="true"></div><div class="header-status no-drag"><span class="pill" id="farmStatus">Фарм не запущен</span><span class="pill" id="pointsTotal">0 очков</span><span class="pill" id="sessionTimer">Сессия　00:00:00</span></div><div class="window no-drag"><button data-sound-object="windowControl" onclick="send('minimize')"><span data-svg-icon="minimize"></span></button><button data-sound-object="windowControl" onclick="send('maximize')"><span data-svg-icon="maximize"></span></button><button data-sound-object="windowControl" class="close" onclick="send('close')"><span data-svg-icon="close"></span></button></div></div>
+<div class="bar"><div class="drag" onmousedown="if(event.button===0)send('drag')" aria-hidden="true"></div><div class="header-status"><span class="pill" id="farmStatus">Фарм не запущен</span><span class="pill" id="pointsTotal">0 очков</span><span class="pill" id="sessionTimer">Сессия　00:00:00</span></div><div class="window no-drag"><button data-sound-object="windowControl" onclick="send('minimize')"><span data-svg-icon="minimize"></span></button><button data-sound-object="windowControl" onclick="send('maximize')"><span data-svg-icon="maximize"></span></button><button data-sound-object="windowControl" class="close" onclick="send('close')"><span data-svg-icon="close"></span></button></div></div>
 <aside class="side"><div class="brand"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="96" height="96" role="img" aria-labelledby="title">
   <title id="title">Twitch Farming</title>
   <defs>
