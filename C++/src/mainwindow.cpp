@@ -31,6 +31,8 @@
 #include <QWidget>
 #include <QProgressBar>
 #include <QResizeEvent>
+#include <QShowEvent>
+#include <QScreen>
 #include <QGridLayout>
 #include <QScrollArea>
 #include <QCheckBox>
@@ -657,6 +659,7 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         updateProgress_ = new QProgressBar;
         updateProgress_->setRange(0, 100);
         updateProgress_->setValue(0);
+        updateProgress_->setTextVisible(false);
         updateProgress_->hide();
         updateButton_ = new QPushButton(QStringLiteral("Проверить"));
         updateButton_->setObjectName(QStringLiteral("secondaryButton"));
@@ -771,6 +774,9 @@ QWidget *MainWindow::createPage(const QString &title, const QString &description
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         followersWrap_ = new QWidget;
+        followersWrap_->setObjectName(QStringLiteral("followersWrap"));
+        followersWrap_->setAttribute(Qt::WA_StyledBackground, true);
+        followersWrap_->setAutoFillBackground(false);
         followersGrid_ = new QGridLayout(followersWrap_);
         followersGrid_->setContentsMargins(0, 0, 4, 8);
         followersGrid_->setHorizontalSpacing(10);
@@ -1056,6 +1062,30 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);
 }
 
+void MainWindow::scheduleFollowersLayout()
+{
+    QTimer::singleShot(0, this, [this] {
+        QTimer::singleShot(160, this, [this] {
+            if (!followersGrid_ || !followersWrap_ || !followersScroll_)
+                return;
+            QVector<QWidget *> cards;
+            while (QLayoutItem *item = followersGrid_->takeAt(0)) {
+                if (item->widget())
+                    cards.append(item->widget());
+                delete item;
+            }
+            const int columns = followersScroll_->viewport()->width() < 1200 ? 2 : 3;
+            for (int column = 0; column < 3; ++column)
+                followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
+            for (int i = 0; i < cards.size(); ++i)
+                followersGrid_->addWidget(cards.at(i), i / columns, i % columns);
+            followersGrid_->invalidate();
+            followersGrid_->activate();
+            followersWrap_->adjustSize();
+        });
+    });
+}
+
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
@@ -1065,19 +1095,41 @@ void MainWindow::resizeEvent(QResizeEvent *event)
         if (welcomeOverlay_)
             welcomeOverlay_->setGeometry(centralWidget()->rect());
     }
+    scheduleFollowersLayout();
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange)
+        scheduleFollowersLayout();
+}
+
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (startupActivationDone_)
+        return;
+    startupActivationDone_ = true;
     QTimer::singleShot(0, this, [this] {
-        if (!followersGrid_ || !followersWrap_ || !followersScroll_) return;
-        QVector<QWidget *> cards;
-        while (QLayoutItem *item = followersGrid_->takeAt(0)) {
-            if (item->widget())
-                cards.append(item->widget());
-            delete item;
+        QScreen *targetScreen = screen();
+        if (!targetScreen)
+            targetScreen = QGuiApplication::primaryScreen();
+        if (targetScreen) {
+            const QRect area = targetScreen->availableGeometry();
+            move(area.center() - rect().center());
         }
-        const int columns = followersScroll_->viewport()->width() < 1200 ? 2 : 3;
-        for (int column = 0; column < 3; ++column)
-            followersGrid_->setColumnStretch(column, column < columns ? 1 : 0);
-        for (int i = 0; i < cards.size(); ++i)
-            followersGrid_->addWidget(cards.at(i), i / columns, i % columns);
+        setWindowFlag(Qt::WindowStaysOnTopHint, true);
+        show();
+        raise();
+        activateWindow();
+        QTimer::singleShot(900, this, [this] {
+            setWindowFlag(Qt::WindowStaysOnTopHint, false);
+            show();
+            raise();
+            activateWindow();
+            scheduleFollowersLayout();
+        });
     });
 }
 
@@ -1498,7 +1550,7 @@ void MainWindow::applyTheme()
 {
     setStyleSheet(QStringLiteral(R"(
         QWidget { color:#F0EDF7; font-family:"Segoe UI"; font-size:9pt; }
-        QMainWindow, #appRoot, #pages, #settingsContent { background:#0D0D11; }
+        QMainWindow, #appRoot, #pages, #settingsContent, #followersWrap { background:#0D0D11; }
         QScrollArea, QScrollArea::viewport { background:transparent; border:0; }
         QWidget#followersWrap, QWidget#settingsContent { background:#0D0D11; }
         QLabel { background:transparent; border:0; }
