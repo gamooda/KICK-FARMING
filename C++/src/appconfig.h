@@ -26,6 +26,7 @@ public:
     QJsonObject appSettings() const;
     bool setOptions(const QJsonObject &options);
     bool setAppSettings(const QJsonObject &settings);
+    bool setBetSettings(const QJsonObject &settings);
 
     static QString normalizeChannel(const QString &value);
 
