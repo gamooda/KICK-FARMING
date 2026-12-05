@@ -31,7 +31,9 @@ QJsonObject AppConfig::defaults() const
 
     QJsonObject appSettings{
         {QStringLiteral("minimize_to_tray"), false},
-        {QStringLiteral("auto_start_farm"), false}
+        {QStringLiteral("auto_start_farm"), false},
+        {QStringLiteral("ui_sounds"), true},
+        {QStringLiteral("ui_sound_volume"), 15}
     };
 
     QJsonObject betSettings{
