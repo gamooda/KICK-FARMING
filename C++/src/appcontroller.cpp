@@ -60,7 +60,21 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         publish();
     });
     connect(api_, &TwitchApiClient::dropsInventoryReady, this, [this](const QJsonArray &drops) {
-        drops_ = drops;
+        QJsonObject merged;
+        for (const QJsonValue &value : drops_) {
+            const QJsonObject item = value.toObject();
+            merged.insert(item.value(QStringLiteral("id")).toString(), item);
+        }
+        for (const QJsonValue &value : drops) {
+            const QJsonObject item = value.toObject();
+            merged.insert(item.value(QStringLiteral("id")).toString(), item);
+        }
+        drops_ = QJsonArray::fromVariantList([&] {
+            QVariantList values;
+            for (const QJsonValue &value : merged)
+                values.append(value.toObject().toVariantMap());
+            return values;
+        }());
         publish();
     });
     connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &, bool success) {
@@ -206,7 +220,11 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
     } else if (action == QStringLiteral("refreshFollowers")) {
         refreshFollowers();
     } else if (action == QStringLiteral("refreshDrops")) {
-        if (auth_->isAuthenticated()) api_->fetchDropsInventory();
+        if (auth_->isAuthenticated()) {
+            drops_ = {};
+            api_->fetchDropsInventory();
+            publish();
+        }
     } else if (action == QStringLiteral("claimDrop")) {
         if (auth_->isAuthenticated()) api_->claimDrop(message.value(QStringLiteral("dropInstanceID")).toString());
     } else if (action == QStringLiteral("openUrl")) {
