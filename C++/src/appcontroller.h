@@ -39,6 +39,7 @@ private:
     TwitchFarmEngine *farm_ = nullptr;
     QJsonObject profile_;
     QJsonArray followers_;
+    QJsonArray drops_;
     QString status_ = QStringLiteral("Инициализация");
     QString farmStatus_ = QStringLiteral("Фарм не запущен");
     QJsonArray slots_;
