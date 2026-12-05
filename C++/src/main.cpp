@@ -3,6 +3,16 @@
 #include <QCoreApplication>
 #include <QJsonDocument>
 #include <QTimer>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QFile>
+#include <QDir>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QRegularExpression>
+#include <QJsonArray>
+#include <QJsonObject>
 
 #include <windows.h>
 #include <cstring>
@@ -16,6 +26,11 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 HWND hostWindow = nullptr;
+NOTIFYICONDATAW trayIcon{};
+bool trayAdded = false;
+QNetworkAccessManager *updateNetwork = nullptr;
+QString pendingUpdateUrl;
+QString pendingUpdateTag;
 ComPtr<ICoreWebView2Controller> controller;
 ComPtr<ICoreWebView2> view;
 TwitchApplicationController *backend = nullptr;
@@ -38,6 +53,199 @@ function switches(id,data,action){let root=document.getElementById(id);root.inne
 function render(s){document.getElementById('username').textContent=s.username||'Не подключён';document.getElementById('status').textContent=s.status||'';document.getElementById('authStatus').textContent=s.status||'';document.getElementById('farmStatus').textContent=s.farmStatus||'';document.getElementById('farmButton').textContent=s.farmRunning?'Остановить фарм':'Запустить фарм';document.getElementById('version').textContent='v'+(s.version||'0.1.0');document.getElementById('aboutVersion').textContent='Версия v'+(s.version||'0.1.0');let total=Object.values(s.points||{}).reduce((n,p)=>n+(Number(p.balance)||0),0);document.getElementById('pointsTotal').textContent='◉　'+total.toLocaleString('ru-RU')+' очков';let sec=Number(s.sessionSeconds)||0;let hh=String(Math.floor(sec/3600)).padStart(2,'0'),mm=String(Math.floor(sec%3600/60)).padStart(2,'0'),ss=String(sec%60).padStart(2,'0');document.getElementById('sessionTimer').textContent='Сессия　'+hh+':'+mm+':'+ss;document.getElementById('loginButton').style.display=s.authenticated?'none':'inline-block';document.getElementById('logoutButton').style.display=s.authenticated?'inline-block':'none';document.getElementById('deviceCode').textContent=s.deviceCode||'';document.getElementById('error').textContent=s.error||'';document.getElementById('eventsText').textContent=s.status||'';let list=document.getElementById('channelsList');list.innerHTML='';(s.channels||[]).forEach(c=>{let row=document.createElement('div');row.className='item';let n=document.createElement('span');let p=(s.points||{})[c];n.textContent=c+(p?'　·　'+p.balance.toLocaleString('ru-RU')+' '+(p.name||'очков'):'');let b=document.createElement('button');b.textContent='Удалить';b.onclick=()=>send('removeChannel',{channel:c});row.append(n,b);list.append(row);});let f=document.getElementById('followersList');f.innerHTML='';(s.followers||[]).forEach(x=>{let card=document.createElement('div');card.className='card follower';let img=document.createElement('img');img.src=x.profile_image_url||'';let label=document.createElement('div');let name=document.createElement('b');name.textContent=x.display_name||x.login||'';let login=document.createElement('div');login.className='muted';login.textContent='@'+(x.login||'');label.append(name,login);card.append(img,label);f.append(card);});switches('options',s.options,'setOptions');switches('appOptions',s.appSettings,'setAppSettings');betControls(s.betSettings);let logs=document.getElementById('eventsText');logs.innerHTML='';(s.logs||[]).forEach(line=>{let row=document.createElement('div');row.className='item';row.textContent=line;logs.append(row);});if(!(s.logs||[]).length)logs.textContent='Журнал пуст.';document.getElementById('updateStatus').textContent=s.updateStatus||document.getElementById('updateStatus').textContent;document.getElementById('updateButton').style.display=s.updateReady?'inline-block':'none';if(s.updateProgress!==undefined){let p=document.getElementById('updateProgress');p.style.display='block';p.value=s.updateProgress;}}
 chrome.webview.addEventListener('message',e=>{if(e.data.type==='state')render(e.data);});send('getState');
 </script></body></html>)HTML";
+
+void sendUiEvent(const QJsonObject &event)
+{
+    if (!view)
+        return;
+    const QString json = QString::fromUtf8(QJsonDocument(event).toJson(QJsonDocument::Compact));
+    view->PostWebMessageAsJson(reinterpret_cast<LPCWSTR>(json.utf16()));
+}
+
+void updateMessage(const QString &status, bool ready = false, int progress = -1)
+{
+    QJsonObject event{
+        {QStringLiteral("type"), QStringLiteral("update")},
+        {QStringLiteral("updateStatus"), status},
+        {QStringLiteral("updateReady"), ready}
+    };
+    if (progress >= 0)
+        event.insert(QStringLiteral("updateProgress"), progress);
+    sendUiEvent(event);
+}
+
+void checkUpdates()
+{
+    if (!updateNetwork)
+        return;
+    updateMessage(QStringLiteral("Проверка GitHub Releases…"));
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")));
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    QNetworkReply *reply = updateNetwork->get(request);
+    QObject::connect(reply, &QNetworkReply::finished, [reply] {
+        const QByteArray body = reply->readAll();
+        const bool ok = reply->error() == QNetworkReply::NoError;
+        const QString error = reply->errorString();
+        reply->deleteLater();
+        if (!ok) {
+            updateMessage(QStringLiteral("Ошибка проверки обновлений: %1").arg(error));
+            return;
+        }
+        const QJsonDocument document = QJsonDocument::fromJson(body);
+        if (!document.isArray()) {
+            updateMessage(QStringLiteral("GitHub вернул некорректный список релизов."));
+            return;
+        }
+        int latest = -1;
+        QString tag;
+        QString url;
+        const QRegularExpression versionPattern(QStringLiteral("^v?0\\.1\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        for (const QJsonValue &value : document.array()) {
+            const QJsonObject release = value.toObject();
+            if (release.value(QStringLiteral("draft")).toBool())
+                continue;
+            const QString candidateTag = release.value(QStringLiteral("tag_name")).toString();
+            const auto match = versionPattern.match(candidateTag);
+            if (!match.hasMatch())
+                continue;
+            const int candidate = match.captured(1).toInt();
+            if (candidate <= latest)
+                continue;
+            for (const QJsonValue &assetValue : release.value(QStringLiteral("assets")).toArray()) {
+                const QJsonObject asset = assetValue.toObject();
+                if (asset.value(QStringLiteral("name")).toString() == QStringLiteral("Twitch-Farming-WebView2-Windows.zip")) {
+                    latest = candidate;
+                    tag = candidateTag;
+                    url = asset.value(QStringLiteral("browser_download_url")).toString();
+                    break;
+                }
+            }
+        }
+        const QString current = QStringLiteral(APP_VERSION);
+        const auto currentMatch = versionPattern.match(current);
+        const int currentNumber = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
+        if (latest <= currentNumber || url.isEmpty()) {
+            pendingUpdateUrl.clear();
+            pendingUpdateTag.clear();
+            updateMessage(QStringLiteral("Установлена актуальная версия · v%1").arg(current));
+            return;
+        }
+        pendingUpdateUrl = url;
+        pendingUpdateTag = tag;
+        updateMessage(QStringLiteral("Доступно обновление %1").arg(tag), true);
+    });
+}
+
+void downloadUpdate()
+{
+    if (!updateNetwork || pendingUpdateUrl.isEmpty()) {
+        updateMessage(QStringLiteral("Сначала проверь наличие обновлений."));
+        return;
+    }
+    const QString tag = pendingUpdateTag;
+    updateMessage(QStringLiteral("Загрузка обновления %1…").arg(tag), false, 0);
+    QNetworkRequest request{QUrl(pendingUpdateUrl)};
+    request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = updateNetwork->get(request);
+    QObject::connect(reply, &QNetworkReply::downloadProgress, [reply](qint64 received, qint64 total) {
+        if (total > 0)
+            updateMessage(QStringLiteral("Загрузка обновления · %1%").arg(received * 100 / total), false, static_cast<int>(received * 100 / total));
+    });
+    QObject::connect(reply, &QNetworkReply::finished, [reply, tag] {
+        const QByteArray bytes = reply->readAll();
+        const bool ok = reply->error() == QNetworkReply::NoError && bytes.size() > 1000000;
+        const QString error = reply->errorString();
+        reply->deleteLater();
+        if (!ok) {
+            updateMessage(QStringLiteral("Не удалось скачать обновление: %1").arg(error));
+            return;
+        }
+        const QString tempRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)).filePath(QStringLiteral("TwitchFarmingWebView2Update-%1").arg(QCoreApplication::applicationPid()));
+        QDir(tempRoot).removeRecursively();
+        if (!QDir().mkpath(tempRoot)) {
+            updateMessage(QStringLiteral("Не удалось создать временную папку обновления."));
+            return;
+        }
+        const QString zipPath = QDir(tempRoot).filePath(QStringLiteral("update.zip"));
+        QFile archive(zipPath);
+        if (!archive.open(QIODevice::WriteOnly) || archive.write(bytes) != bytes.size()) {
+            updateMessage(QStringLiteral("Не удалось сохранить архив обновления."));
+            return;
+        }
+        archive.close();
+        auto quote = [](QString value) {
+            value.replace(QStringLiteral("'"), QStringLiteral("''"));
+            return QStringLiteral("'%1'").arg(value);
+        };
+        const QString appDir = QCoreApplication::applicationDirPath();
+        const QString exe = QCoreApplication::applicationFilePath();
+        const QString stage = QDir(tempRoot).filePath(QStringLiteral("stage"));
+        QString script;
+        script += QStringLiteral("$ErrorActionPreference='Stop'\n");
+        script += QStringLiteral("$pidToWait=%1\n").arg(QCoreApplication::applicationPid());
+        script += QStringLiteral("$appDir=%1\n").arg(quote(QDir::toNativeSeparators(appDir)));
+        script += QStringLiteral("$zip=%1\n").arg(quote(QDir::toNativeSeparators(zipPath)));
+        script += QStringLiteral("$stage=%1\n").arg(quote(QDir::toNativeSeparators(stage)));
+        script += QStringLiteral("$exe=%1\n").arg(quote(QDir::toNativeSeparators(exe)));
+        script += QStringLiteral("Wait-Process -Id $pidToWait\n");
+        script += QStringLiteral("Expand-Archive -LiteralPath $zip -DestinationPath $stage -Force\n");
+        script += QStringLiteral("Get-ChildItem -LiteralPath $stage -Force | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $appDir -Recurse -Force }\n");
+        script += QStringLiteral("Start-Process -FilePath $exe -ArgumentList '--post-update'\n");
+        script += QStringLiteral("Start-Sleep -Seconds 2\n");
+        script += QStringLiteral("Remove-Item -LiteralPath %1 -Recurse -Force -ErrorAction SilentlyContinue\n").arg(quote(QDir::toNativeSeparators(tempRoot)));
+        const QString scriptPath = QDir(tempRoot).filePath(QStringLiteral("install-update.ps1"));
+        QFile installer(scriptPath);
+        if (!installer.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            updateMessage(QStringLiteral("Не удалось подготовить установщик обновления."));
+            return;
+        }
+        installer.write(script.toUtf8());
+        installer.close();
+        if (!QProcess::startDetached(QStringLiteral("powershell.exe"), {QStringLiteral("-NoProfile"), QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"), QStringLiteral("-File"), scriptPath})) {
+            updateMessage(QStringLiteral("Не удалось запустить установщик обновления."));
+            return;
+        }
+        updateMessage(QStringLiteral("Обновление %1 подготовлено. Приложение перезапустится…").arg(tag), false, 100);
+        QTimer::singleShot(500, QCoreApplication::instance(), &QCoreApplication::quit);
+    });
+}
+
+void addTrayIcon()
+{
+    if (trayAdded || !hostWindow)
+        return;
+    trayIcon = {};
+    trayIcon.cbSize = sizeof(trayIcon);
+    trayIcon.hWnd = hostWindow;
+    trayIcon.uID = 1;
+    trayIcon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+    trayIcon.uCallbackMessage = WM_APP + 1;
+    trayIcon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wcscpy_s(trayIcon.szTip, L"Twitch Farming");
+    trayAdded = Shell_NotifyIconW(NIM_ADD, &trayIcon) == TRUE;
+    trayIcon.uVersion = NOTIFYICON_VERSION_4;
+    if (trayAdded)
+        Shell_NotifyIconW(NIM_SETVERSION, &trayIcon);
+}
+
+void removeTrayIcon()
+{
+    if (trayAdded) {
+        Shell_NotifyIconW(NIM_DELETE, &trayIcon);
+        trayAdded = false;
+    }
+}
+
+void restoreWindow()
+{
+    if (!hostWindow)
+        return;
+    ShowWindow(hostWindow, SW_RESTORE);
+    SetForegroundWindow(hostWindow);
+    SetWindowPos(hostWindow, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+}
 
 void sendState()
 {
