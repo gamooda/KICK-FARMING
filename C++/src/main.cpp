@@ -34,6 +34,12 @@ HWND hostWindow = nullptr;
 HICON appIcon = nullptr;
 NOTIFYICONDATAW trayIcon{};
 bool trayAdded = false;
+HBRUSH hostBackgroundBrush = nullptr;
+bool windowWasMinimized = false;
+bool restoreMaskActive = false;
+bool restoreMaskAddedLayeredStyle = false;
+constexpr UINT_PTR restoreRevealTimerId = 0x5742;
+constexpr UINT restoreRevealFallbackMs = 200;
 QNetworkAccessManager *updateNetwork = nullptr;
 QString pendingUpdateUrl;
 QString pendingUpdateTag;
@@ -619,7 +625,7 @@ document.addEventListener("click",event=>{const button=event.target.closest("but
 document.addEventListener("change",event=>{if(event.target.matches("input.switch")&&event.target.id!=="soundsEnabled")playUiSound(event.target.checked?"toggle_on":"toggle_off");if(event.target.matches("select"))playUiSound("select");});
 installSvgIcons(document);updateVolumeFill(document.getElementById("volume").value);document.getElementById("eventSearch").addEventListener("input",renderLogs);document.getElementById("eventLevel").addEventListener("change",renderLogs);
 )HTML"
-    R"HTML(chrome.webview.addEventListener("message",event=>{const data=event.data||{};if(data.type==="state")render(data);if(data.type==="notification")notifyUi(data.message);if(data.type==="update"){document.getElementById("updateStatus").textContent=data.updateStatus||"";updateAvailable=data.updateReady===true;setIconButton(document.getElementById("updateButton"),updateAvailable?"download":"refresh",updateAvailable?"Установить обновление":"Проверить");if(data.updateProgress!==undefined){const progress=document.getElementById("updateProgress");progress.style.display="block";progress.value=data.updateProgress;}else if(!updateAvailable)document.getElementById("updateProgress").style.display="none";}if(data.type==="drops")document.getElementById("dropsStatus").textContent=data.message;});
+    R"HTML(chrome.webview.addEventListener("message",event=>{const data=event.data||{};if(data.type==="restoreFrameRequested")requestAnimationFrame(()=>requestAnimationFrame(()=>send("restoreFrameReady")));if(data.type==="state")render(data);if(data.type==="notification")notifyUi(data.message);if(data.type==="update"){document.getElementById("updateStatus").textContent=data.updateStatus||"";updateAvailable=data.updateReady===true;setIconButton(document.getElementById("updateButton"),updateAvailable?"download":"refresh",updateAvailable?"Установить обновление":"Проверить");if(data.updateProgress!==undefined){const progress=document.getElementById("updateProgress");progress.style.display="block";progress.value=data.updateProgress;}else if(!updateAvailable)document.getElementById("updateProgress").style.display="none";}if(data.type==="drops")document.getElementById("dropsStatus").textContent=data.message;});
 send("getState");send("getLogs");
 </script></body></html>;;;)HTML";
 
@@ -973,15 +979,84 @@ void refreshWebViewBounds(HWND hwnd)
     }
 }
 
+void finishRestoreMask(HWND hwnd)
+{
+    if (!hwnd || !restoreMaskActive)
+        return;
+    KillTimer(hwnd, restoreRevealTimerId);
+    DwmFlush();
+    SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+    if (restoreMaskAddedLayeredStyle) {
+        const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    restoreMaskActive = false;
+    restoreMaskAddedLayeredStyle = false;
+    InvalidateRect(hwnd, nullptr, TRUE);
+    UpdateWindow(hwnd);
+}
+
+void beginRestoreMask(HWND hwnd)
+{
+    if (!hwnd)
+        return;
+    if (!restoreMaskActive) {
+        const LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        restoreMaskAddedLayeredStyle = (exStyle & WS_EX_LAYERED) == 0;
+        if (restoreMaskAddedLayeredStyle) {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        }
+        if (!SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA)) {
+            if (restoreMaskAddedLayeredStyle) {
+                const LONG_PTR currentStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, currentStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+                SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+            restoreMaskAddedLayeredStyle = false;
+            return;
+        }
+        restoreMaskActive = true;
+    }
+    KillTimer(hwnd, restoreRevealTimerId);
+    if (!SetTimer(hwnd, restoreRevealTimerId, restoreRevealFallbackMs, nullptr))
+        finishRestoreMask(hwnd);
+}
+
+void resumeWebViewAfterRestore(HWND hwnd)
+{
+    if (!hwnd)
+        return;
+    beginRestoreMask(hwnd);
+    RECT rect{};
+    if (controller && GetClientRect(hwnd, &rect)) {
+        controller->put_Bounds(rect);
+        controller->put_IsVisible(TRUE);
+        controller->NotifyParentWindowPositionChanged();
+    }
+    if (view)
+        view->PostWebMessageAsJson(L"{\"type\":\"restoreFrameRequested\"}");
+    windowWasMinimized = false;
+    InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 void restoreWindow()
 {
     if (!hostWindow)
         return;
+    if (windowWasMinimized || IsIconic(hostWindow)) {
+        windowWasMinimized = true;
+        beginRestoreMask(hostWindow);
+    }
     removeTrayIcon();
     ShowWindow(hostWindow, SW_RESTORE);
     SetForegroundWindow(hostWindow);
     SetWindowPos(hostWindow, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
-    refreshWebViewBounds(hostWindow);
+    if (windowWasMinimized)
+        resumeWebViewAfterRestore(hostWindow);
+    else
+        refreshWebViewBounds(hostWindow);
     InvalidateRect(hostWindow, nullptr, FALSE);
 }
 
@@ -995,8 +1070,22 @@ void sendState()
 
 LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (message == WM_ERASEBKGND)
+    if (message == WM_ERASEBKGND) {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        RECT rect{};
+        GetClientRect(hwnd, &rect);
+        if (dc && hostBackgroundBrush)
+            FillRect(dc, &rect, hostBackgroundBrush);
         return 1;
+    }
+    if (message == WM_PAINT) {
+        PAINTSTRUCT paint{};
+        HDC dc = BeginPaint(hwnd, &paint);
+        if (dc && hostBackgroundBrush)
+            FillRect(dc, &paint.rcPaint, hostBackgroundBrush);
+        EndPaint(hwnd, &paint);
+        return 0;
+    }
     if (message == WM_GETMINMAXINFO) {
         MINMAXINFO *limits = reinterpret_cast<MINMAXINFO *>(lParam);
         MONITORINFO monitorInfo{};
@@ -1021,16 +1110,38 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         return 0;
     }
-    if (message == WM_SIZE) {
-        if (wParam == SIZE_MINIMIZED && backend && backend->state().value(QStringLiteral("appSettings")).toObject().value(QStringLiteral("minimize_to_tray")).toBool(false)) {
-            addTrayIcon();
-            if (trayAdded) {
-                ShowWindow(hwnd, SW_HIDE);
-                return 0;
-            }
+    if (message == WM_SYSCOMMAND) {
+        const UINT command = static_cast<UINT>(wParam) & 0xFFF0;
+        if ((command == SC_RESTORE || command == SC_MAXIMIZE) && (windowWasMinimized || IsIconic(hwnd))) {
+            windowWasMinimized = true;
+            beginRestoreMask(hwnd);
         }
-        if (wParam != SIZE_MINIMIZED)
-            refreshWebViewBounds(hwnd);
+        return DefWindowProcW(hwnd, message, wParam, lParam);
+    }
+    if (message == WM_SIZE) {
+        if (wParam == SIZE_MINIMIZED) {
+            windowWasMinimized = true;
+            if (controller)
+                controller->put_IsVisible(FALSE);
+            if (backend && backend->state().value(QStringLiteral("appSettings")).toObject().value(QStringLiteral("minimize_to_tray")).toBool(false)) {
+                addTrayIcon();
+                if (trayAdded) {
+                    ShowWindow(hwnd, SW_HIDE);
+                    return 0;
+                }
+            }
+            return 0;
+        }
+        if (wParam == SIZE_RESTORED || wParam == SIZE_MAXIMIZED) {
+            if (windowWasMinimized)
+                resumeWebViewAfterRestore(hwnd);
+            else
+                refreshWebViewBounds(hwnd);
+        }
+        return 0;
+    }
+    if (message == WM_TIMER && wParam == restoreRevealTimerId) {
+        finishRestoreMask(hwnd);
         return 0;
     }
     if (message == WM_CLOSE) {
@@ -1067,6 +1178,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
     }
     if (message == WM_DESTROY) {
+        KillTimer(hwnd, restoreRevealTimerId);
+        restoreMaskActive = false;
+        restoreMaskAddedLayeredStyle = false;
+        windowWasMinimized = false;
         removeTrayIcon();
         PostQuitMessage(0);
         return 0;
@@ -1110,7 +1225,9 @@ void startWebView()
                                             QJsonObject message = QJsonDocument::fromJson(QString::fromWCharArray(raw).toUtf8()).object();
                                             CoTaskMemFree(raw);
                                             const QString action = message.value(QStringLiteral("action")).toString();
-                                            if (action == QStringLiteral("minimize"))
+                                            if (action == QStringLiteral("restoreFrameReady"))
+                                                finishRestoreMask(hostWindow);
+                                            else if (action == QStringLiteral("minimize"))
                                                 ShowWindow(hostWindow, SW_MINIMIZE);
                                             else if (action == QStringLiteral("maximize"))
                                                 ShowWindow(hostWindow, IsZoomed(hostWindow) ? SW_RESTORE : SW_MAXIMIZE);
@@ -1215,7 +1332,8 @@ int main(int argc, char **argv)
         appIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIcon = appIcon;
     wc.hIconSm = appIcon;
-    wc.hbrBackground = CreateSolidBrush(RGB(13, 13, 17));
+    hostBackgroundBrush = CreateSolidBrush(RGB(13, 13, 17));
+    wc.hbrBackground = hostBackgroundBrush;
     RegisterClassExW(&wc);
 
     hostWindow = CreateWindowExW(0, className, L"Twitch Farming",
