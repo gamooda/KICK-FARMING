@@ -73,9 +73,23 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         for (auto it = merged.begin(); it != merged.end(); ++it)
             combined.append(it.value());
         drops_ = combined;
+        if (config_.options().value(QStringLiteral("claim_drops")).toBool(true)) {
+            for (const QJsonValue &campaignValue : drops_) {
+                const QJsonArray rewards = campaignValue.toObject().value(QStringLiteral("rewards")).toArray();
+                for (const QJsonValue &rewardValue : rewards) {
+                    const QJsonObject reward = rewardValue.toObject();
+                    const QString instanceId = reward.value(QStringLiteral("dropInstanceID")).toString();
+                    if (reward.value(QStringLiteral("claimable")).toBool() && !instanceId.isEmpty() && !dropClaimsInFlight_.contains(instanceId)) {
+                        dropClaimsInFlight_.insert(instanceId);
+                        api_->claimDrop(instanceId);
+                    }
+                }
+            }
+        }
         publish();
     });
-    connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &, bool success) {
+    connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &instanceId, bool success) {
+        dropClaimsInFlight_.remove(instanceId);
         if (success) api_->fetchDropsInventory();
         publish();
     });
