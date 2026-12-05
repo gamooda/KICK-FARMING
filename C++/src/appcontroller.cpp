@@ -6,6 +6,8 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <QFile>
+#include <QRegularExpression>
 
 TwitchApplicationController::TwitchApplicationController(QObject *parent)
     : QObject(parent)
@@ -14,6 +16,9 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     auth_ = new TwitchAuthManager(this);
     api_ = new TwitchApiClient(this);
     farm_ = new TwitchFarmEngine(this);
+    sessionTimer_ = new QTimer(this);
+    sessionTimer_->setInterval(1000);
+    connect(sessionTimer_, &QTimer::timeout, this, [this] { if (auth_->isAuthenticated()) publish(); });
 
     connect(auth_, &TwitchAuthManager::statusChanged, this, [this](const QString &value) {
         status_ = value;
@@ -33,6 +38,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         farm_->setChannels(config_.channels());
         api_->fetchAccountProfile();
         api_->fetchFollowedChannels();
+        for (const QString &channel : config_.channels())
+            if (!channel.startsWith(QStringLiteral("kick:"))) api_->fetchChannelPoints(channel);
+        sessionClock_.start();
+        sessionTimer_->start();
         status_ = QStringLiteral("Подключён Twitch · %1").arg(username);
         publish();
     });
@@ -49,7 +58,8 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         followers_ = channels;
         publish();
     });
-    connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &, int, const QString &, const QString &) {
+    connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &iconUrl) {
+        points_.insert(login, QJsonObject{{QStringLiteral("balance"), balance}, {QStringLiteral("name"), pointsName}, {QStringLiteral("icon"), iconUrl}});
         publish();
     });
     connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
@@ -94,6 +104,9 @@ QJsonObject TwitchApplicationController::state() const
         {QStringLiteral("options"), config_.options()},
         {QStringLiteral("appSettings"), config_.appSettings()},
         {QStringLiteral("betSettings"), config_.betSettings()},
+        {QStringLiteral("points"), points_},
+        {QStringLiteral("sessionSeconds"), auth_->isAuthenticated() && sessionClock_.isValid() ? sessionClock_.elapsed() / 1000 : 0},
+        {QStringLiteral("version"), QStringLiteral(APP_VERSION)},
         {QStringLiteral("slots"), slots_},
         {QStringLiteral("error"), lastError_},
         {QStringLiteral("deviceCode"), deviceCode_},
@@ -138,7 +151,7 @@ void TwitchApplicationController::addChannel(const QString &channel)
         return;
     }
     farm_->setChannels(config_.channels());
-    if (auth_->isAuthenticated())
+    if (auth_->isAuthenticated() && !normalized.startsWith(QStringLiteral("kick:")))
         api_->fetchChannelPoints(normalized);
     lastError_.clear();
     publish();
@@ -168,6 +181,8 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         status_ = QStringLiteral("Требуется подключение Twitch");
         profile_ = {};
         followers_ = {};
+        points_ = {};
+        sessionTimer_->stop();
         deviceCode_.clear();
         verificationUrl_.clear();
         publish();
@@ -187,6 +202,20 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
     } else if (action == QStringLiteral("setAppSettings")) {
         config_.setAppSettings(message.value(QStringLiteral("value")).toObject());
         publish();
+    } else if (action == QStringLiteral("setBetSettings")) {
+        config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
+        publish();
+    } else if (action == QStringLiteral("getLogs")) {
+        QFile file(AppLogger::logFilePath());
+        QJsonArray logs;
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QStringList lines = QString::fromUtf8(file.readAll()).split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
+            const int first = qMax(0, lines.size() - 500);
+            for (int i = first; i < lines.size(); ++i) logs.append(lines.at(i));
+        }
+        QJsonObject result = state();
+        result.insert(QStringLiteral("logs"), logs);
+        emit stateChanged(result);
     } else if (action == QStringLiteral("getState")) {
         publish();
     }
