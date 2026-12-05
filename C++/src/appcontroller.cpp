@@ -146,6 +146,8 @@ QJsonObject TwitchApplicationController::state() const
         {QStringLiteral("options"), config_.options()},
         {QStringLiteral("appSettings"), config_.appSettings()},
         {QStringLiteral("betSettings"), config_.betSettings()},
+        {QStringLiteral("customPresets"), config_.customPresets()},
+        {QStringLiteral("selectedPreset"), config_.selectedPreset()},
         {QStringLiteral("points"), points_},
         {QStringLiteral("sessionSeconds"), auth_->isAuthenticated() && sessionClock_.isValid() ? sessionClock_.elapsed() / 1000 : 0},
         {QStringLiteral("version"), QStringLiteral(APP_VERSION)},
@@ -262,6 +264,12 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
     } else if (action == QStringLiteral("setBetSettings")) {
         config_.setBetSettings(message.value(QStringLiteral("value")).toObject());
         farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
+        publish();
+    } else if (action == QStringLiteral("setCustomPresets")) {
+        config_.setCustomPresets(message.value(QStringLiteral("value")).toObject());
+        publish();
+    } else if (action == QStringLiteral("setSelectedPreset")) {
+        config_.setSelectedPreset(message.value(QStringLiteral("value")).toString());
         publish();
     } else if (action == QStringLiteral("clearLogs")) {
         QFile file(AppLogger::logFilePath());
