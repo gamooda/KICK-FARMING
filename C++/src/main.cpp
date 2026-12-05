@@ -61,7 +61,8 @@ input:focus,select:focus{border-color:#8c55d3}
 .bar{grid-column:1/3;background:#0d0d11;border-bottom:1px solid #24222d;display:flex;align-items:center;padding-left:14px;user-select:none;-webkit-app-region:drag}
 .drag{flex:1;min-width:0;height:100%;display:flex;align-items:center;cursor:move;-webkit-app-region:drag}
 .header-status{display:flex;align-items:center;gap:6px;flex:0 0 auto;height:100%;padding-left:6px;-webkit-app-region:no-drag}
-.header-status .pill{padding:4px 9px;font-size:10px;line-height:1;max-width:250px;overflow:hidden;text-overflow:ellipsis;-webkit-app-region:no-drag}
+.header-status .pill,.header-status .pill *{ -webkit-app-region:no-drag }
+.header-status .pill{padding:4px 9px;font-size:10px;line-height:1;max-width:250px;overflow:hidden;text-overflow:ellipsis}
 .no-drag,.window,.window button,.window button *{-webkit-app-region:no-drag}
 .window{display:flex;align-items:center;flex:0 0 auto;margin-left:6px}
 .window button{width:44px;height:38px;border:0;border-radius:0;background:transparent;padding:0}.window .close:hover{background:#bd3045}
@@ -404,12 +405,23 @@ function playButtonSound(button){
  if(!objectName&&button.closest(".item"))objectName="cardAction";
  playUiSound(UI_BUTTON_SOUND_MAP[objectName]||"tap");
 }
-function notifyUi(message){
- const value=String(message||"").trim().toLowerCase();
- if(!value)return;
+let uiToastQueue=[],uiToastCurrent="",uiToastTimer=null;
+function showNextUiToastSound(){
+ uiToastTimer=null;
+ if(!uiToastQueue.length){uiToastCurrent="";return;}
+ uiToastCurrent=uiToastQueue.shift();
+ const value=uiToastCurrent.toLowerCase();
  if(["ошиб","не удалось","не получилось","сбой","error"].some(part=>value.includes(part)))playUiSound("error");
  else if(["получен","сохран","добавлен","запущен","завершен","успеш","подключен","обновлен","установлен","награда","готово"].some(part=>value.includes(part)))playUiSound("success");
  else playUiSound("notification");
+ const duration=Math.min(10000,Math.max(4000,3000+uiToastCurrent.length*18));
+ uiToastTimer=window.setTimeout(showNextUiToastSound,duration);
+}
+function notifyUi(message){
+ const textValue=String(message||"").trim();
+ if(!textValue||textValue===uiToastCurrent||uiToastQueue.includes(textValue))return;
+ uiToastQueue.push(textValue);
+ if(uiToastTimer===null)showNextUiToastSound();
 }
 let settingsDirty=false,updateAvailable=false,betDirty=false,betPresets={},selectedBetPreset="Оптимальный",logEntries=[];
 const optionLabels={claim_drops:"Twitch Drops",watch_streak:"Серии просмотров",claim_moments:"Моменты",follow_raid:"Рейды",make_predictions:"Прогнозы",chat:"IRC-чат"};
@@ -421,11 +433,11 @@ function connectTwitch(){send("login",{preferredUsername:document.getElementById
 function updateAction(){send(updateAvailable?"downloadUpdate":"checkUpdates");}
 const optimalBetSettings={strategy:"SMART",percentage:5,percentage_gap:20,max_points:50000,minimum_points:0,stealth_mode:false,delay:6,delay_mode:"FROM_END",filter_enabled:false,filter_by:"TOTAL_USERS",filter_condition:"GT",filter_value:200};
 const betSpecs=[
-{key:"strategy",label:"Стратегия",kind:"select",options:[["SMART","Оптимальная"],["MOST_VOTED","Большинство участников"],["HIGH_ODDS","Высокие коэффициенты"],["PERCENTAGE","Процент коэффициента"],["SMART_MONEY","Крупнейшая ставка"],["NUMBER_1","Вариант №1"],["NUMBER_2","Вариант №2"],["NUMBER_3","Вариант №3"],["NUMBER_4","Вариант №4"],["NUMBER_5","Вариант №5"],["NUMBER_6","Вариант №6"],["NUMBER_7","Вариант №7"],["NUMBER_8","Вариант №8"]]},
+)HTML"
+    R"HTML({key:"strategy",label:"Стратегия",kind:"select",options:[["SMART","Оптимальная"],["MOST_VOTED","Большинство участников"],["HIGH_ODDS","Высокие коэффициенты"],["PERCENTAGE","Процент коэффициента"],["SMART_MONEY","Крупнейшая ставка"],["NUMBER_1","Вариант №1"],["NUMBER_2","Вариант №2"],["NUMBER_3","Вариант №3"],["NUMBER_4","Вариант №4"],["NUMBER_5","Вариант №5"],["NUMBER_6","Вариант №6"],["NUMBER_7","Вариант №7"],["NUMBER_8","Вариант №8"]]},
 {key:"percentage",label:"Процент баланса",kind:"number",min:0,max:100,step:0.1},
 {key:"percentage_gap",label:"Разница процентов",kind:"number",min:0,max:100,step:0.1},
-)HTML"
-    R"HTML({key:"max_points",label:"Максимум баллов",kind:"number",min:10,max:250000,step:1},
+{key:"max_points",label:"Максимум баллов",kind:"number",min:10,max:250000,step:1},
 {key:"minimum_points",label:"Минимум баллов",kind:"number",min:0,max:250000,step:1},
 {key:"delay",label:"Задержка",kind:"number",min:0,max:3600,step:1},
 {key:"delay_mode",label:"Отсчёт задержки",kind:"select",options:[["FROM_START","От начала прогноза"],["FROM_END","До завершения прогноза"]]},
@@ -510,14 +522,14 @@ if(!filtered.length){const empty=document.createElement("div");empty.className="
 filtered.forEach(line=>{
 const text=String(line),row=document.createElement("div");row.className="event-line";
 const match=text.match(/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{3})?)\s+\[([A-Z]+)\]\s*(.*)$/);
-if(match){const time=document.createElement("span");time.className="log-time";time.textContent=match[1];const badge=document.createElement("span");badge.className="log-level log-"+match[2].toLowerCase();badge.textContent="["+match[2]+"]";const message=document.createElement("span");message.className="log-message";message.textContent=match[3];row.append(time,badge,message);}
+)HTML"
+    R"HTML(if(match){const time=document.createElement("span");time.className="log-time";time.textContent=match[1];const badge=document.createElement("span");badge.className="log-level log-"+match[2].toLowerCase();badge.textContent="["+match[2]+"]";const message=document.createElement("span");message.className="log-message";message.textContent=match[3];row.append(time,badge,message);}
 else{const message=document.createElement("span");message.className="log-message log-unparsed";message.textContent=text;row.append(message);}
 root.append(row);
 });
 }
 function clearLogView(){logEntries=[];renderLogs();send("clearLogs");}
-)HTML"
-    R"HTML(function toggle(label,key,value){const row=document.createElement("label");row.className="setting-toggle";const name=document.createElement("span");name.textContent=label;const input=document.createElement("input");input.type="checkbox";input.className="switch";input.dataset.option=key;input.checked=!!value;input.addEventListener("change",()=>{settingsDirty=true;});row.append(name,input);return row;}
+function toggle(label,key,value){const row=document.createElement("label");row.className="setting-toggle";const name=document.createElement("span");name.textContent=label;const input=document.createElement("input");input.type="checkbox";input.className="switch";input.dataset.option=key;input.checked=!!value;input.addEventListener("change",()=>{settingsDirty=true;});row.append(name,input);return row;}
 function setAvatar(imageId,fallbackId,url,label){
 const image=document.getElementById(imageId),fallback=document.getElementById(fallbackId);
 const source=String(url||""),displayName=String(label||"T");
@@ -554,7 +566,7 @@ installSvgIcons(document);updateVolumeFill(document.getElementById("volume").val
 )HTML"
     R"HTML(chrome.webview.addEventListener("message",event=>{const data=event.data||{};if(data.type==="state")render(data);if(data.type==="notification")notifyUi(data.message);if(data.type==="update"){document.getElementById("updateStatus").textContent=data.updateStatus||"";updateAvailable=data.updateReady===true;setIconButton(document.getElementById("updateButton"),updateAvailable?"download":"refresh",updateAvailable?"Установить обновление":"Проверить");if(data.updateProgress!==undefined){const progress=document.getElementById("updateProgress");progress.style.display="block";progress.value=data.updateProgress;}else if(!updateAvailable)document.getElementById("updateProgress").style.display="none";}if(data.type==="drops")document.getElementById("dropsStatus").textContent=data.message;});
 send("getState");send("getLogs");
-</script></body></html>)HTML";
+</script></body></html>;)HTML";
 
 void sendUiEvent(const QJsonObject &event)
 {
