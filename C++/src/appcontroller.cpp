@@ -69,12 +69,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
             const QJsonObject item = value.toObject();
             merged.insert(item.value(QStringLiteral("id")).toString(), item);
         }
-        drops_ = QJsonArray::fromVariantList([&] {
-            QVariantList values;
-            for (const QJsonValue &value : merged)
-                values.append(value.toObject().toVariantMap());
-            return values;
-        }());
+        QJsonArray combined;
+        for (auto it = merged.begin(); it != merged.end(); ++it)
+            combined.append(it.value());
+        drops_ = combined;
         publish();
     });
     connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &, bool success) {
