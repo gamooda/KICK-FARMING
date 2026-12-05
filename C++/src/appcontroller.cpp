@@ -4,7 +4,6 @@
 #include "twitchfarmengine.h"
 #include "applogger.h"
 
-#include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonValue>
 
@@ -21,11 +20,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         publish();
     });
     connect(auth_, &TwitchAuthManager::deviceCodeReady, this, [this](const QString &code, const QString &url) {
-        status_ = QStringLiteral("Подтверди вход в Twitch");\n        deviceCode_ = code;\n        verificationUrl_ = url;
-        QJsonObject data = state();
-        data.insert(QStringLiteral("deviceCode"), code);
-        data.insert(QStringLiteral("verificationUrl"), url);
-        emit stateChanged(data);
+        status_ = QStringLiteral("Подтверди вход в Twitch");
+        deviceCode_ = code;
+        verificationUrl_ = url;
+        publish();
         emit openExternalUrl(url);
     });
     connect(auth_, &TwitchAuthManager::authenticated, this, [this](const QString &username, const QString &userId) {
@@ -70,11 +68,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         AppLogger::write(QStringLiteral("INFO"), message);
     });
 
-    if (auth_->restoreSession()) {
+    if (auth_->restoreSession())
         status_ = QStringLiteral("Восстанавливаю сессию Twitch");
-    } else {
+    else
         status_ = QStringLiteral("Требуется подключение Twitch");
-    }
     publish();
 }
 
@@ -98,7 +95,9 @@ QJsonObject TwitchApplicationController::state() const
         {QStringLiteral("appSettings"), config_.appSettings()},
         {QStringLiteral("betSettings"), config_.betSettings()},
         {QStringLiteral("slots"), slots_},
-        {QStringLiteral("error"), lastError_}
+        {QStringLiteral("error"), lastError_},
+        {QStringLiteral("deviceCode"), deviceCode_},
+        {QStringLiteral("verificationUrl"), verificationUrl_}
     };
 }
 
@@ -110,6 +109,8 @@ void TwitchApplicationController::publish()
 void TwitchApplicationController::startLogin()
 {
     lastError_.clear();
+    deviceCode_.clear();
+    verificationUrl_.clear();
     auth_->startLogin();
 }
 
@@ -120,9 +121,9 @@ void TwitchApplicationController::toggleFarm()
         publish();
         return;
     }
-    if (farm_->isRunning()) {
+    if (farm_->isRunning())
         farm_->stop();
-    } else {
+    else {
         farm_->setChannels(config_.channels());
         farm_->start();
     }
@@ -167,6 +168,8 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         status_ = QStringLiteral("Требуется подключение Twitch");
         profile_ = {};
         followers_ = {};
+        deviceCode_.clear();
+        verificationUrl_.clear();
         publish();
     } else if (action == QStringLiteral("toggleFarm")) {
         toggleFarm();
