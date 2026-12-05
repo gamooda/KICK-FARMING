@@ -43,7 +43,7 @@ jobs:
       - name: Generate branded application icon
         shell: pwsh
         run: |
-          & "C++/generate_app_icon.ps1"
+          python "C++/generate_app_icon.py"
           if (-not (Test-Path "C++/assets/app.ico")) { throw "Application icon was not generated." }
 
       - name: Determine build identity
