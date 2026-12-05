@@ -115,8 +115,10 @@ void TwitchApiClient::fetchDropsInventory()
                 for (const QJsonValue &dropValue : timeDrops) {
                     QJsonObject drop = dropValue.toObject();
                     const QJsonObject benefit = drop.value(QStringLiteral("benefit")).toObject();
-                    const int required = drop.value(QStringLiteral("requiredMinutesWatched")).toInt(drop.value(QStringLiteral("requiredMinutes")).toInt());
-                    const int current = drop.value(QStringLiteral("currentMinutesWatched")).toInt(drop.value(QStringLiteral("currentMinutes")).toInt());
+                    const QJsonObject progress = drop.value(QStringLiteral("self")).toObject();
+                    const QString instanceId = progress.value(QStringLiteral("dropInstanceID")).toString(drop.value(QStringLiteral("dropInstanceID")).toString());
+                    const int required = drop.value(QStringLiteral("requiredMinutesWatched")).toInt(progress.value(QStringLiteral("requiredMinutesWatched")).toInt(drop.value(QStringLiteral("requiredMinutes")).toInt()));
+                    const int current = drop.value(QStringLiteral("currentMinutesWatched")).toInt(progress.value(QStringLiteral("currentMinutesWatched")).toInt(drop.value(QStringLiteral("currentMinutes")).toInt()));
                     const bool claimed = !drop.value(QStringLiteral("claimedAt")).toString().isEmpty() || drop.value(QStringLiteral("isClaimed")).toBool();
                     rewards.append(QJsonObject{
                         {QStringLiteral("id"), drop.value(QStringLiteral("id")).toString()},
@@ -124,7 +126,8 @@ void TwitchApiClient::fetchDropsInventory()
                         {QStringLiteral("requiredMinutes"), required},
                         {QStringLiteral("currentMinutes"), current},
                         {QStringLiteral("claimed"), claimed},
-                        {QStringLiteral("claimable"), !claimed && required > 0 && current >= required},
+                        {QStringLiteral("claimable"), !claimed && !instanceId.isEmpty() && required > 0 && current >= required},
+                        {QStringLiteral("dropInstanceID"), instanceId},
                         {QStringLiteral("image"), benefit.value(QStringLiteral("image")).toObject().value(QStringLiteral("url")).toString()}
                     });
                 }
@@ -165,6 +168,27 @@ void TwitchApiClient::fetchDropsInventory()
                 return;
             parseCampaigns(dashboardResponse, QString());
         });
+    });
+}
+
+
+void TwitchApiClient::claimDrop(const QString &dropInstanceId)
+{
+    if (dropInstanceId.isEmpty() || accessToken_.isEmpty())
+        return;
+    const QJsonObject payload{
+        {QStringLiteral("operationName"), QStringLiteral("DropsPage_ClaimDropRewards")},
+        {QStringLiteral("variables"), QJsonObject{{QStringLiteral("input"), QJsonObject{{QStringLiteral("dropInstanceID"), dropInstanceId}}}}},
+        {QStringLiteral("extensions"), QJsonObject{{QStringLiteral("persistedQuery"), QJsonObject{{QStringLiteral("version"), 1}, {QStringLiteral("sha256Hash"), QStringLiteral("a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930")}}}}}
+    };
+    requestGraphql(payload, [this, dropInstanceId](const QJsonObject &response, const QString &error) {
+        const QJsonObject data = response.value(QStringLiteral("data")).toObject();
+        const QJsonObject claim = data.value(QStringLiteral("claimDropRewards")).toObject();
+        const QString status = claim.value(QStringLiteral("status")).toString();
+        const bool success = error.isEmpty() && (status == QStringLiteral("ELIGIBLE_FOR_ALL") || status == QStringLiteral("DROP_INSTANCE_ALREADY_CLAIMED"));
+        emit dropClaimResult(dropInstanceId, success);
+        if (!success)
+            emit errorOccurred(QStringLiteral("Не удалось получить Twitch Drop: %1").arg(error.isEmpty() ? status : error));
     });
 }
 
