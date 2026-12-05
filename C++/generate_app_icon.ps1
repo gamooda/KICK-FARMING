@@ -2,7 +2,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $assets = Join-Path $root "assets"
 New-Item -ItemType Directory -Force $assets | Out-Null
-Add-Type -AssemblyName System.Drawing
+$drawingAssembly = Join-Path $PSHOME "System.Drawing.Common.dll"
+if (-not (Test-Path $drawingAssembly)) { throw "System.Drawing.Common.dll was not found." }
+Add-Type -Path $drawingAssembly
 $source = @"
 using System;
 using System.Drawing;
@@ -62,5 +64,5 @@ public static class TwitchFarmingIconBuilder
     }
 }
 "@
-Add-Type -TypeDefinition $source -ReferencedAssemblies System.Drawing
+Add-Type -TypeDefinition $source -ReferencedAssemblies @($drawingAssembly)
 [TwitchFarmingIconBuilder]::Create((Join-Path $assets "app.ico"))
