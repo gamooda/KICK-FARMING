@@ -77,7 +77,16 @@ def downsample(source, size):
                     totals[2] += source[i + 2]
                     totals[3] += source[i + 3]
             index = (y * size + x) * 4
-            output[index:index + 4] = bytes((v + divisor // 2) // divisor for v in totals)
+            alpha = totals[3]
+            if alpha:
+                red = (totals[0] * 255 + alpha // 2) // alpha
+                green = (totals[1] * 255 + alpha // 2) // alpha
+                blue = (totals[2] * 255 + alpha // 2) // alpha
+            else:
+                red = green = blue = 0
+            output[index:index + 4] = bytes((
+                red, green, blue, (alpha + divisor // 2) // divisor
+            ))
     return output
 
 
