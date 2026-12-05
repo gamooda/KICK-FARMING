@@ -21,10 +21,12 @@ public:
     void fetchFollowedChannels();
     void fetchChannelPoints(const QString &channelLogin);
     void fetchDropsInventory();
+    void claimDrop(const QString &dropInstanceId);
 
 signals:
     void accountProfileReady(const QJsonObject &profile);
     void dropsInventoryReady(const QJsonArray &drops);
+    void dropClaimResult(const QString &dropInstanceId, bool success);
     void followedChannelsReady(const QJsonArray &channels);
     void channelPointsReady(const QString &login, int balance, const QString &pointsName, const QString &iconUrl);
     void errorOccurred(const QString &message);
