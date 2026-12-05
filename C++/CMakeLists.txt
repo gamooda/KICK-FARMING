@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 project(TwitchFarmingCpp LANGUAGES CXX)
 
+enable_language(RC)
+
 set(APP_VERSION "0.1.0" CACHE STRING "Application version")
 set(APP_RELEASE_TAG "unknown" CACHE STRING "Application release tag")
 set(APP_COMMIT_SHA "unknown" CACHE STRING "Application commit SHA")
@@ -28,6 +30,7 @@ if(NOT EXISTS "${WEBVIEW2_LIBRARY}")
 endif()
 
 add_executable(TwitchFarmingCpp WIN32
+    app.rc
     src/main.cpp
     src/appcontroller.cpp
     src/appcontroller.h
