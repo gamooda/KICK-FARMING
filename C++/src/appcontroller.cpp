@@ -63,6 +63,10 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         drops_ = drops;
         publish();
     });
+    connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &, bool success) {
+        if (success) api_->fetchDropsInventory();
+        publish();
+    });
     connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &iconUrl) {
         points_.insert(login, QJsonObject{{QStringLiteral("balance"), balance}, {QStringLiteral("name"), pointsName}, {QStringLiteral("icon"), iconUrl}});
         publish();
@@ -203,6 +207,8 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         refreshFollowers();
     } else if (action == QStringLiteral("refreshDrops")) {
         if (auth_->isAuthenticated()) api_->fetchDropsInventory();
+    } else if (action == QStringLiteral("claimDrop")) {
+        if (auth_->isAuthenticated()) api_->claimDrop(message.value(QStringLiteral("dropInstanceID")).toString());
     } else if (action == QStringLiteral("openUrl")) {
         emit openExternalUrl(message.value(QStringLiteral("url")).toString());
     } else if (action == QStringLiteral("setOptions")) {
