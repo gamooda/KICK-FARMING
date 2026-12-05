@@ -280,7 +280,6 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         publish();
     } else if (action == QStringLiteral("setAppSettings")) {
         config_.setAppSettings(message.value(QStringLiteral("value")).toObject());
-        publish();
     } else if (action == QStringLiteral("saveSettings")) {
         const bool optionsSaved = config_.setOptions(message.value(QStringLiteral("options")).toObject());
         const bool appSettingsSaved = config_.setAppSettings(message.value(QStringLiteral("appSettings")).toObject());
