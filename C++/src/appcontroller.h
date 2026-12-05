@@ -5,7 +5,6 @@
 #include <QJsonArray>
 #include <QStringList>
 #include <QElapsedTimer>
-#include <QTimer>
 #include <QSet>
 #include "appconfig.h"
 
@@ -49,6 +48,5 @@ private:
     QString verificationUrl_;
     QJsonObject points_;
     QElapsedTimer sessionClock_;
-    QTimer *sessionTimer_ = nullptr;
     QSet<QString> dropClaimsInFlight_;
 };
