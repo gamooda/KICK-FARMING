@@ -13,6 +13,8 @@
 class QLabel;
 class QFrame;
 class QResizeEvent;
+class QShowEvent;
+class QEvent;
 class QListWidget;
 class QStackedWidget;
 class QTimer;
@@ -41,6 +43,9 @@ private:
     void buildInterface();
     void buildAuthOverlays();
     void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
+    void scheduleFollowersLayout();
     bool eventFilter(QObject *watched, QEvent *event) override;
     void showWelcomeOverlay(const QString &message = QString());
     void applyTheme();
@@ -65,6 +70,7 @@ private:
     QLabel *status_ = nullptr;
     QTimer *animationTimer_ = nullptr;
     int animationFrame_ = 0;
+    bool startupActivationDone_ = false;
     TwitchAuthManager *twitchAuth_ = nullptr;
     QLabel *authStatus_ = nullptr;
     QLabel *authCode_ = nullptr;
