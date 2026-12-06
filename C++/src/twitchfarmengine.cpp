@@ -1,6 +1,7 @@
 #include "twitchfarmengine.h"
 
 #include <QDateTime>
+#include <QSslError>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
