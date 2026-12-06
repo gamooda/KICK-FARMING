@@ -82,6 +82,18 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         publish();
     });
     connect(api_, &TwitchApiClient::dropsInventoryReady, this, [this](const QJsonArray &drops) {
+        const QJsonArray previousDrops = drops_;
+        QJsonHash<QString, QJsonObject> previousRewards;
+        for (const QJsonValue &campaignValue : previousDrops) {
+            const QJsonObject campaign = campaignValue.toObject();
+            for (const QJsonValue &rewardValue : campaign.value(QStringLiteral("rewards")).toArray()) {
+                const QJsonObject reward = rewardValue.toObject();
+                QString identity = reward.value(QStringLiteral("dropInstanceID")).toString();
+                if (identity.isEmpty()) identity = reward.value(QStringLiteral("id")).toString();
+                if (!identity.isEmpty())
+                    previousRewards.insert(campaign.value(QStringLiteral("id")).toString() + QLatin1Char('|') + identity, reward);
+            }
+        }
         QJsonObject merged;
         for (const QJsonValue &value : drops_) {
             const QJsonObject item = value.toObject();
@@ -95,6 +107,22 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         for (auto it = merged.begin(); it != merged.end(); ++it)
             combined.append(it.value());
         drops_ = combined;
+        if (!previousDrops.isEmpty()) {
+            for (const QJsonValue &campaignValue : drops_) {
+                const QJsonObject campaign = campaignValue.toObject();
+                for (const QJsonValue &rewardValue : campaign.value(QStringLiteral("rewards")).toArray()) {
+                    const QJsonObject reward = rewardValue.toObject();
+                    QString identity = reward.value(QStringLiteral("dropInstanceID")).toString();
+                    if (identity.isEmpty()) identity = reward.value(QStringLiteral("id")).toString();
+                    const QJsonObject previous = previousRewards.value(campaign.value(QStringLiteral("id")).toString() + QLatin1Char('|') + identity);
+                    if (reward.value(QStringLiteral("claimed")).toBool() && !previous.value(QStringLiteral("claimed")).toBool()) {
+                        appendExternalLog(QStringLiteral("SUCCESS"), QStringLiteral("Twitch Drop получен: %1 · %2").arg(reward.value(QStringLiteral("name")).toString(QStringLiteral("Награда")), campaign.value(QStringLiteral("name")).toString()));
+                    } else if (reward.value(QStringLiteral("claimable")).toBool() && !previous.value(QStringLiteral("claimable")).toBool()) {
+                        appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Twitch Drop готов к получению: %1 · %2").arg(reward.value(QStringLiteral("name")).toString(QStringLiteral("Награда")), campaign.value(QStringLiteral("name")).toString()));
+                    }
+                }
+            }
+        }
         if (config_.options().value(QStringLiteral("claim_drops")).toBool(true)) {
             for (const QJsonValue &campaignValue : drops_) {
                 const QJsonArray rewards = campaignValue.toObject().value(QStringLiteral("rewards")).toArray();
@@ -112,15 +140,19 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &instanceId, bool success) {
         dropClaimsInFlight_.remove(instanceId);
+        appendExternalLog(success ? QStringLiteral("SUCCESS") : QStringLiteral("ERROR"),
+            QStringLiteral("%1 · Twitch Drop instance %2").arg(success ? QStringLiteral("Награда подтверждена Twitch") : QStringLiteral("Twitch не подтвердил награду"), instanceId));
         if (success) api_->fetchDropsInventory();
         publish();
     });
     connect(api_, &TwitchApiClient::channelPointsReady, this, [this](const QString &login, int balance, const QString &pointsName, const QString &iconUrl) {
         const QJsonObject previous = points_.value(login).toObject();
         const int previousBalance = previous.value(QStringLiteral("balance")).toInt(-1);
-        if (previousBalance >= 0 && balance > previousBalance) {
-            QJsonArray next;
-            next.append(QJsonObject{
+        if (previousBalance >= 0 && balance != previousBalance) {
+            const int delta = balance - previousBalance;
+            if (delta > 0) {
+                QJsonArray next;
+                next.append(QJsonObject{
                 {QStringLiteral("login"), login},
                 {QStringLiteral("amount"), balance - previousBalance},
                 {QStringLiteral("balance"), balance},
@@ -132,10 +164,13 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
                     break;
                 next.append(value);
             }
-            recentRewards_ = next;
-            appendRecentLog(QStringLiteral("Начислено %1 %2 для @%3.")
-                .arg(balance - previousBalance)
-                .arg(pointsName.isEmpty() ? QStringLiteral("баллов") : pointsName, login));
+                recentRewards_ = next;
+            }
+            appendExternalLog(delta > 0 ? QStringLiteral("SUCCESS") : QStringLiteral("INFO"),
+                QStringLiteral("%1 %2 %3 для @%4.")
+                    .arg(delta > 0 ? QStringLiteral("Начислено") : QStringLiteral("Потрачено"))
+                    .arg(qAbs(delta))
+                    .arg(pointsName.isEmpty() ? QStringLiteral("баллов") : pointsName, login));
         }
         points_.insert(login, QJsonObject{{QStringLiteral("balance"), balance}, {QStringLiteral("name"), pointsName}, {QStringLiteral("icon"), iconUrl}});
         farm_->setChannelPoints(login, balance);
@@ -259,9 +294,12 @@ void TwitchApplicationController::toggleFarm()
     }
     if (farm_->isRunning()) {
         pointsRefreshTimer_.stop();
+        appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Пользователь запросил остановку фарма."));
         farm_->stop();
         notify(QStringLiteral("Остановка фарма запрошена."));
     } else {
+        appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Запуск сессии фарма. Каналы в порядке приоритета: %1.")
+            .arg(config_.channels().join(QStringLiteral(" → "))));
         farm_->setChannels(config_.channels());
         farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
         farm_->start();
@@ -346,6 +384,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
                 ordered.append(login);
         if (config_.setChannels(ordered)) {
             farm_->setChannels(ordered);
+            appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Изменён приоритет каналов: %1").arg(ordered.join(QStringLiteral(" → "))));
             notify(QStringLiteral("Приоритет каналов обновлён."));
         } else {
             notify(QStringLiteral("Не удалось сохранить порядок каналов."));
@@ -355,13 +394,17 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         refreshFollowers();
     } else if (action == QStringLiteral("refreshDrops")) {
         if (auth_->isAuthenticated()) {
+            appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Запрошено обновление инвентаря Twitch Drops."));
             drops_ = {};
             api_->fetchDropsInventory();
             notify(QStringLiteral("Обновление кампаний Twitch и Kick запущено."));
             publish();
         }
     } else if (action == QStringLiteral("claimDrop")) {
-        if (auth_->isAuthenticated()) api_->claimDrop(message.value(QStringLiteral("dropInstanceID")).toString());
+        if (auth_->isAuthenticated()) {
+            appendExternalLog(QStringLiteral("INFO"), QStringLiteral("Пользователь запросил получение Twitch Drop."));
+            api_->claimDrop(message.value(QStringLiteral("dropInstanceID")).toString());
+        }
     } else if (action == QStringLiteral("openUrl")) {
         emit openExternalUrl(message.value(QStringLiteral("url")).toString());
     } else if (action == QStringLiteral("setOptions")) {
