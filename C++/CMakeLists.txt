@@ -71,6 +71,7 @@ target_link_libraries(TwitchFarmingCpp PRIVATE
     Shell32
     Ole32
     User32
+    Winhttp
 )
 
 if(MSVC)
