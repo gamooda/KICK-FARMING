@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QDateTime>
+#include <QHash>
 
 TwitchApplicationController::TwitchApplicationController(QObject *parent)
     : QObject(parent)
@@ -19,7 +20,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     farm_ = new TwitchFarmEngine(this);
     farm_->setPredictionSettings(config_.betSettings(), config_.options().value(QStringLiteral("make_predictions")).toBool(true));
 
-    pointsRefreshTimer_.setInterval(300000);
+    pointsRefreshTimer_.setInterval(30000);
     connect(&pointsRefreshTimer_, &QTimer::timeout, this, [this] {
         if (!farm_->isRunning())
             return;
