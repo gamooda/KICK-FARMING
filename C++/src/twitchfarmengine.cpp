@@ -49,6 +49,15 @@ TwitchFarmEngine::TwitchFarmEngine(QObject *parent)
     connect(&eventSubSocket_, &QWebSocket::connected, this, [this] {
         emit logMessage(QStringLiteral("Twitch EventSub WebSocket подключён."));
     });
+    connect(&eventSubSocket_, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError error) {
+        emit logMessage(QStringLiteral("Ошибка EventSub WebSocket · код %1 · %2")
+            .arg(static_cast<int>(error)).arg(eventSubSocket_.errorString()));
+    });
+    connect(&eventSubSocket_, &QWebSocket::sslErrors, this, [this](const QList<QSslError> &errors) {
+        for (const QSslError &error : errors)
+            emit logMessage(QStringLiteral("EventSub SSL error %1 · %2")
+                .arg(static_cast<int>(error.error())).arg(error.errorString()));
+    });
     connect(&eventSubSocket_, &QWebSocket::textMessageReceived, this, &TwitchFarmEngine::handleEventSubMessage);
     connect(&eventSubSocket_, &QWebSocket::disconnected, this, [this] {
         if (!running_)
@@ -468,9 +477,6 @@ void TwitchFarmEngine::handleEventSubMessage(const QString &message)
         eventSubSocket_.close();
         return;
     }
-
-    if (messageType == QStringLiteral("session_reconnect"))
-        return;
 
     if (messageType == QStringLiteral("revocation")) {
         const QJsonObject subscription = payload.value(QStringLiteral("subscription")).toObject();
