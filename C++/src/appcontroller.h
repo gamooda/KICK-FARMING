@@ -21,6 +21,7 @@ public:
     explicit TwitchApplicationController(QObject *parent = nullptr);
     QJsonObject state() const;
     void handleMessage(const QJsonObject &message);
+    void appendExternalLog(const QString &level, const QString &message);
 
 signals:
     void stateChanged(const QJsonObject &state);
