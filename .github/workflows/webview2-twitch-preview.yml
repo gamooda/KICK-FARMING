@@ -29,6 +29,7 @@ jobs:
           target: desktop
           arch: win64_msvc2022_64
           cache: true
+          modules: qtwebsockets
 
       - name: Install Microsoft WebView2 SDK
         shell: pwsh
