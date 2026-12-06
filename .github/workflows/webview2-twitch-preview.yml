@@ -63,14 +63,15 @@ jobs:
       - name: Build Release
         run: cmake --build build-cpp --config Release --parallel
 
-      - name: Deploy minimal Qt Core and Network runtime
+      - name: Deploy minimal Qt Core, Network and WebSockets runtime
         shell: pwsh
         run: |
           windeployqt --release --no-translations --dir build-cpp/Release build-cpp/Release/TwitchFarmingCpp.exe
-          if ($LASTEXITCODE -ne 0) { throw "Qt Core/Network runtime deployment failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Qt Core/Network/WebSockets runtime deployment failed." }
           if (Test-Path "build-cpp/Release/Qt6Widgets.dll") { throw "Qt Widgets must not be linked or deployed by the WebView2 host." }
           if (-not (Test-Path "build-cpp/Release/Qt6Core.dll")) { throw "Qt Core runtime is missing." }
           if (-not (Test-Path "build-cpp/Release/Qt6Network.dll")) { throw "Qt Network runtime is missing." }
+          if (-not (Test-Path "build-cpp/Release/Qt6WebSockets.dll")) { throw "Qt WebSockets runtime is missing." }
 
       - name: Smoke test
         shell: pwsh
