@@ -30,6 +30,7 @@ signals:
     void followedChannelsReady(const QJsonArray &channels);
     void channelPointsReady(const QString &login, int balance, const QString &pointsName, const QString &iconUrl);
     void errorOccurred(const QString &message);
+    void activityLog(const QString &level, const QString &message);
 
 private:
     using JsonCallback = std::function<void(const QJsonObject &, const QString &)>;
@@ -37,7 +38,7 @@ private:
     void requestJson(const QUrl &url, JsonCallback callback);
     void fetchFollowedPage(const QString &cursor, const QJsonArray &collected);
     void requestGraphql(const QJsonObject &payload, JsonCallback callback);
-    void claimChannelBonus(const QString &channelId, const QString &claimId);
+    void claimChannelBonus(const QString &login, const QString &channelId, const QString &claimId);
     void fetchChannelPointsBranding(const QString &login, int balance);
     void fetchChannelDetails(const QJsonArray &followed);
     void fetchProfileBatch(const QJsonArray &followed, int offset, const QJsonArray &profiles);
