@@ -415,14 +415,15 @@ void TwitchFarmEngine::subscribeRaidEvent(const QString &login, const QString &b
     connect(reply, &QNetworkReply::finished, this, [this, reply, login] {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString body = QString::fromUtf8(reply->readAll());
+        const QNetworkReply::NetworkError networkError = reply->error();
         const QString error = reply->errorString();
         reply->deleteLater();
-        if (status == 202 && error.isEmpty()) {
+        if (status == 202 && networkError == QNetworkReply::NoError) {
             emit logMessage(QStringLiteral("EventSub: подписка на входящие рейды для @%1 активна.").arg(login));
             return;
         }
-        emit logMessage(QStringLiteral("EventSub: не удалось подписаться на рейды для @%1 · HTTP %2 · %3 · %4")
-            .arg(login).arg(status).arg(error, body.left(500)));
+        emit logMessage(QStringLiteral("EventSub: не удалось подписаться на рейды для @%1 · HTTP %2 · сетевой код %3 · %4 · %5")
+            .arg(login).arg(status).arg(static_cast<int>(networkError)).arg(error, body.left(500)));
     });
 }
 
