@@ -199,8 +199,7 @@ void TwitchApiClient::claimDrop(const QString &dropInstanceId)
             emit activityLog(QStringLiteral("SUCCESS"), QStringLiteral("Twitch Drop получен · %1").arg(dropInstanceId));
         } else {
             const QString reason = error.isEmpty() ? status : error;
-            emit activityLog(QStringLiteral("ERROR"), QStringLiteral("Не удалось получить Twitch Drop · %1 · %2").arg(dropInstanceId, reason));
-            emit errorOccurred(QStringLiteral("Не удалось получить Twitch Drop: %1").arg(reason));
+            emit errorOccurred(QStringLiteral("Не удалось получить Twitch Drop · %1 · %2").arg(dropInstanceId, reason));
         }
     });
 }
@@ -272,8 +271,7 @@ void TwitchApiClient::claimChannelBonus(const QString &login, const QString &cha
         if (error.isEmpty()) {
             emit activityLog(QStringLiteral("SUCCESS"), QStringLiteral("Запрос на получение бонуса Channel Points принят · @%1").arg(login));
         } else {
-            emit activityLog(QStringLiteral("ERROR"), QStringLiteral("Ошибка получения бонуса Channel Points · @%1 · %2").arg(login, error));
-            emit errorOccurred(QStringLiteral("Не удалось забрать бонус Channel Points: %1").arg(error));
+            emit errorOccurred(QStringLiteral("Ошибка получения бонуса Channel Points · @%1 · %2").arg(login, error));
         }
     });
 }
