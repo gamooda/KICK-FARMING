@@ -206,7 +206,11 @@ void TwitchFarmEngine::refreshStreams()
             online.append(login);
         }
 
-        onlineChannels_ = online;
+        QStringList prioritizedOnline;
+        for (const QString &configured : configuredChannels_)
+            if (online.contains(configured))
+                prioritizedOnline.append(configured);
+        onlineChannels_ = prioritizedOnline;
         chooseSlots(false);
         reply->deleteLater();
     });
