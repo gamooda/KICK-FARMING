@@ -183,6 +183,7 @@ void TwitchApiClient::claimDrop(const QString &dropInstanceId)
 {
     if (dropInstanceId.isEmpty() || accessToken_.isEmpty())
         return;
+    emit activityLog(QStringLiteral("INFO"), QStringLiteral("Запрошено получение Twitch Drop · %1").arg(dropInstanceId));
     const QJsonObject payload{
         {QStringLiteral("operationName"), QStringLiteral("DropsPage_ClaimDropRewards")},
         {QStringLiteral("variables"), QJsonObject{{QStringLiteral("input"), QJsonObject{{QStringLiteral("dropInstanceID"), dropInstanceId}}}}},
@@ -194,8 +195,13 @@ void TwitchApiClient::claimDrop(const QString &dropInstanceId)
         const QString status = claim.value(QStringLiteral("status")).toString();
         const bool success = error.isEmpty() && (status == QStringLiteral("ELIGIBLE_FOR_ALL") || status == QStringLiteral("DROP_INSTANCE_ALREADY_CLAIMED"));
         emit dropClaimResult(dropInstanceId, success);
-        if (!success)
-            emit errorOccurred(QStringLiteral("Не удалось получить Twitch Drop: %1").arg(error.isEmpty() ? status : error));
+        if (success) {
+            emit activityLog(QStringLiteral("SUCCESS"), QStringLiteral("Twitch Drop получен · %1").arg(dropInstanceId));
+        } else {
+            const QString reason = error.isEmpty() ? status : error;
+            emit activityLog(QStringLiteral("ERROR"), QStringLiteral("Не удалось получить Twitch Drop · %1 · %2").arg(dropInstanceId, reason));
+            emit errorOccurred(QStringLiteral("Не удалось получить Twitch Drop: %1").arg(reason));
+        }
     });
 }
 
@@ -237,14 +243,15 @@ void TwitchApiClient::fetchChannelPoints(const QString &channelLogin)
         const QJsonObject availableClaim = points.value(QStringLiteral("availableClaim")).toObject();
         const QString claimId = availableClaim.value(QStringLiteral("id")).toString();
         if (!claimId.isEmpty() && !channelId.isEmpty())
-            claimChannelBonus(channelId, claimId);
+            claimChannelBonus(login, channelId, claimId);
 
         fetchChannelPointsBranding(login, balance);
     });
 }
 
-void TwitchApiClient::claimChannelBonus(const QString &channelId, const QString &claimId)
+void TwitchApiClient::claimChannelBonus(const QString &login, const QString &channelId, const QString &claimId)
 {
+    emit activityLog(QStringLiteral("INFO"), QStringLiteral("Обнаружен доступный бонус Channel Points · @%1").arg(login));
     const QJsonObject payload{
         {QStringLiteral("operationName"), QStringLiteral("ClaimCommunityPoints")},
         {QStringLiteral("variables"), QJsonObject{
@@ -261,9 +268,13 @@ void TwitchApiClient::claimChannelBonus(const QString &channelId, const QString 
         }}
     };
 
-    requestGraphql(payload, [this](const QJsonObject &, const QString &error) {
-        if (!error.isEmpty())
+    requestGraphql(payload, [this, login](const QJsonObject &, const QString &error) {
+        if (error.isEmpty()) {
+            emit activityLog(QStringLiteral("SUCCESS"), QStringLiteral("Запрос на получение бонуса Channel Points принят · @%1").arg(login));
+        } else {
+            emit activityLog(QStringLiteral("ERROR"), QStringLiteral("Ошибка получения бонуса Channel Points · @%1 · %2").arg(login, error));
             emit errorOccurred(QStringLiteral("Не удалось забрать бонус Channel Points: %1").arg(error));
+        }
     });
 }
 
