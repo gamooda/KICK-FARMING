@@ -12,7 +12,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network WebSockets)
 
 if(NOT WIN32)
     message(FATAL_ERROR "The WebView2 application is supported on Windows only.")
@@ -65,6 +65,7 @@ target_compile_definitions(TwitchFarmingCpp PRIVATE
 target_link_libraries(TwitchFarmingCpp PRIVATE
     Qt6::Core
     Qt6::Network
+    Qt6::WebSockets
     "${WEBVIEW2_LIBRARY}"
     Crypt32
     Dwmapi
