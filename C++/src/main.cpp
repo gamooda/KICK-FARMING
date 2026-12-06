@@ -792,7 +792,7 @@ void downloadUpdate()
     QNetworkReply *reply = updateNetwork->get(request);
     QObject::connect(reply, &QNetworkReply::downloadProgress, [reply](qint64 received, qint64 total) {
         if (total > 0) {
-            const int progress = static_cast<int>(qBound<qint64>(0, received * 100 / total, 100));
+            const int progress = qBound<int>(0, static_cast<int>(received * 100 / total), 100);
             updateMessage(QStringLiteral("Загрузка обновления · %1%").arg(progress), false, progress);
         }
     });
