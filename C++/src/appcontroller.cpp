@@ -33,7 +33,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     QFile recentLogFile(AppLogger::logFilePath());
     if (recentLogFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
         const QStringList lines = QString::fromUtf8(recentLogFile.readAll()).split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
-        const int first = qMax(0, lines.size() - 100);
+        const int first = qMax(0, lines.size() - 500);
         for (int i = first; i < lines.size(); ++i)
             logs_.append(lines.at(i));
     }
@@ -226,7 +226,7 @@ void TwitchApplicationController::appendRecentLog(const QString &message)
         return;
     AppLogger::write(QStringLiteral("INFO"), value);
     logs_.append(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz [INFO] ")) + value);
-    while (logs_.size() > 100)
+    while (logs_.size() > 500)
         logs_.removeFirst();
     publish();
 }
@@ -399,7 +399,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         QJsonArray logs;
         if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             const QStringList lines = QString::fromUtf8(file.readAll()).split(QRegularExpression(QStringLiteral("[\\r\\n]+")), Qt::SkipEmptyParts);
-            const int first = qMax(0, lines.size() - 100);
+            const int first = qMax(0, lines.size() - 500);
             for (int i = first; i < lines.size(); ++i) logs.append(lines.at(i));
         }
         logs_ = logs;
