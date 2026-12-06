@@ -47,6 +47,7 @@ public:
     void start();
     void stop();
     bool isRunning() const;
+    QStringList onlineChannels() const;
 
 signals:
     void statusChanged(const QString &status);
