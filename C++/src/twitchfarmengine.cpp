@@ -105,7 +105,8 @@ void TwitchFarmEngine::start()
     running_ = true;
     rotationCursor_ = 0;
     emit statusChanged(QStringLiteral("Запуск Twitch-фарма…"));
-    emit logMessage(QStringLiteral("Twitch farming started."));
+    emit logMessage(QStringLiteral("Сессия фарма запущена. Каналы в порядке приоритета: %1.")
+        .arg(configuredChannels_.join(QStringLiteral(" → "))));
     pollTimer_.start();
     minuteTimer_.start();
     rotationTimer_.start();
@@ -130,7 +131,7 @@ void TwitchFarmEngine::stop()
     onlineChannels_.clear();
     publishSlots();
     emit statusChanged(QStringLiteral("Twitch-фарм остановлен."));
-    emit logMessage(QStringLiteral("Twitch farming stopped."));
+    emit logMessage(QStringLiteral("Сессия фарма остановлена."));
 }
 
 bool TwitchFarmEngine::isRunning() const
@@ -176,6 +177,7 @@ void TwitchFarmEngine::refreshStreams()
             return;
         }
 
+        const QStringList previousOnline = onlineChannels_;
         QStringList online;
         const QJsonArray data = document.object().value(QStringLiteral("data")).toArray();
         for (const QJsonValue &value : data) {
@@ -211,6 +213,18 @@ void TwitchFarmEngine::refreshStreams()
             if (online.contains(configured))
                 prioritizedOnline.append(configured);
         onlineChannels_ = prioritizedOnline;
+        for (const QString &login : onlineChannels_) {
+            if (!previousOnline.contains(login)) {
+                const TwitchFarmStream stream = streams_.value(login);
+                emit logMessage(QStringLiteral("Канал @%1 вышел в эфир · %2 · %3 зрителей.")
+                    .arg(login, stream.gameName.isEmpty() ? QStringLiteral("Категория не указана") : stream.gameName)
+                    .arg(stream.viewerCount));
+            }
+        }
+        for (const QString &login : previousOnline) {
+            if (!onlineChannels_.contains(login))
+                emit logMessage(QStringLiteral("Канал @%1 больше не в эфире.").arg(login));
+        }
         chooseSlots(false);
         reply->deleteLater();
     });
@@ -221,6 +235,7 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
     if (!running_)
         return;
 
+    const QStringList previousSlots = activeSlots_;
     QStringList available;
     for (const QString &login : onlineChannels_) {
         if (streams_.contains(login))
@@ -228,7 +243,10 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
     }
 
     if (available.isEmpty()) {
+        const bool hadSlots = !activeSlots_.isEmpty();
         activeSlots_.clear();
+        if (hadSlots)
+            emit logMessage(QStringLiteral("Все каналы офлайн. Ожидаю следующий эфир."));
         publishSlots();
         emit statusChanged(QStringLiteral("Ожидаю онлайн-каналы Twitch…"));
         return;
@@ -257,6 +275,14 @@ void TwitchFarmEngine::chooseSlots(bool rotate)
             rotationCursor_ = activeSlots_.size() % available.size();
     }
 
+    if (previousSlots != activeSlots_) {
+        const QString slotOne = activeSlots_.value(0);
+        const QString slotTwo = activeSlots_.value(1);
+        emit logMessage(QStringLiteral("%1. Слот 1: %2 · Слот 2: %3.")
+            .arg(rotate ? QStringLiteral("Ротация активных каналов") : QStringLiteral("Выбор каналов по приоритету"))
+            .arg(slotOne.isEmpty() ? QStringLiteral("ожидание") : QStringLiteral("@") + slotOne,
+                 slotTwo.isEmpty() ? QStringLiteral("ожидание") : QStringLiteral("@") + slotTwo));
+    }
     publishSlots();
     watchActiveSlots();
     if (predictionsEnabled_)
@@ -822,6 +848,8 @@ void TwitchFarmEngine::sendMinuteWatched()
         ensureSpadeUrl(login);
         if (!streams_[login].spadeUrl.isEmpty())
             sendSpadeEvent(login);
+        else
+            emit logMessage(QStringLiteral("Ожидание Spade endpoint для @%1; minute-watched пока не отправлен.").arg(login));
     }
 }
 
