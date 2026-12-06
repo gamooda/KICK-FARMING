@@ -141,8 +141,12 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         farm_->setChannelPoints(login, balance);
         publish();
     });
+    connect(api_, &TwitchApiClient::activityLog, this, [this](const QString &level, const QString &message) {
+        appendExternalLog(level, message);
+    });
     connect(api_, &TwitchApiClient::errorOccurred, this, [this](const QString &message) {
         lastError_ = message;
+        appendExternalLog(QStringLiteral("ERROR"), message);
         notify(QStringLiteral("Ошибка: ") + message);
         publish();
     });
@@ -221,11 +225,17 @@ void TwitchApplicationController::notify(const QString &message)
 
 void TwitchApplicationController::appendRecentLog(const QString &message)
 {
+    appendExternalLog(QStringLiteral("INFO"), message);
+}
+
+void TwitchApplicationController::appendExternalLog(const QString &level, const QString &message)
+{
     const QString value = message.trimmed();
     if (value.isEmpty())
         return;
-    AppLogger::write(QStringLiteral("INFO"), value);
-    logs_.append(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz [INFO] ")) + value);
+    const QString normalizedLevel = level.trimmed().isEmpty() ? QStringLiteral("INFO") : level.trimmed().toUpper();
+    AppLogger::write(normalizedLevel, value);
+    logs_.append(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz [")) + normalizedLevel + QStringLiteral("] ") + value);
     while (logs_.size() > 500)
         logs_.removeFirst();
     publish();
