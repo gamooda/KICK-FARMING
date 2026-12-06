@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <functional>
 #include <QTimer>
+#include <QWebSocket>
 
 struct TwitchFarmStream
 {
@@ -72,6 +73,10 @@ private:
     void ensureSpadeUrl(const QString &login);
     void sendMinuteWatched();
     void sendSpadeEvent(const QString &login);
+    void connectEventSub();
+    void subscribeRaidEvents();
+    void subscribeRaidEvent(const QString &login, const QString &broadcasterId);
+    void handleEventSubMessage(const QString &message);
     void requestGraphql(const QJsonObject &payload, std::function<void(const QJsonObject &, const QString &)> callback);
     void publishSlots();
     QStringList parseMasterPlaylist(const QString &text, const QUrl &baseUrl) const;
@@ -83,6 +88,12 @@ private:
     QTimer minuteTimer_;
     QTimer rotationTimer_;
     QTimer predictionTimer_;
+    QTimer eventSubReconnectTimer_;
+    QWebSocket eventSubSocket_;
+    QString eventSubReconnectUrl_;
+    QString eventSubSessionId_;
+    QSet<QString> eventSubSubscribedChannels_;
+    QSet<QString> handledRaidIds_;
     QString accessToken_;
     QString userId_;
     QString deviceId_;
