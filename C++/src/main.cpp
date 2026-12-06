@@ -825,7 +825,7 @@ document.addEventListener("change",event=>{if(event.target.matches("input.switch
 installSvgIcons(document);updateVolumeFill(document.getElementById("volume").value);document.getElementById("eventSearch").addEventListener("input",renderLogs);document.getElementById("eventLevel").addEventListener("change",renderLogs);
 chrome.webview.addEventListener("message",event=>{const data=event.data||{};if(data.type==="restoreFrameRequested")requestAnimationFrame(()=>requestAnimationFrame(()=>send("restoreFrameReady")));if(data.type==="state")render(data);if(data.type==="notification")notifyUi(data.message);if(data.type==="update"){document.getElementById("updateStatus").textContent=data.updateStatus||"";updateAvailable=data.updateReady===true;setIconButton(document.getElementById("updateButton"),updateAvailable?"download":"refresh",updateAvailable?"Установить обновление":"Проверить");if(data.updateProgress!==undefined){const progress=document.getElementById("updateProgress");progress.style.display="block";progress.value=data.updateProgress;}else if(!updateAvailable)document.getElementById("updateProgress").style.display="none";}if(data.type==="drops")document.getElementById("dropsStatus").textContent=data.message;});
 send("getState");send("getLogs");
-</script></body></html>;;;)HTML"
+</script></body></html>;;;)HTML";
 
 void sendUiEvent(const QJsonObject &event)
 {
