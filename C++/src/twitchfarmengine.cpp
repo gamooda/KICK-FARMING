@@ -79,6 +79,14 @@ void TwitchFarmEngine::setChannels(const QStringList &channels)
         if (!login.isEmpty() && !login.startsWith(QStringLiteral("kick:")) && !configuredChannels_.contains(login))
             configuredChannels_.append(login);
     }
+    if (running_) {
+        QStringList prioritized;
+        for (const QString &login : configuredChannels_)
+            if (onlineChannels_.contains(login))
+                prioritized.append(login);
+        onlineChannels_ = prioritized;
+        chooseSlots(false);
+    }
 }
 
 void TwitchFarmEngine::start()
@@ -119,6 +127,7 @@ void TwitchFarmEngine::stop()
     predictionTimer_.stop();
     cancelPendingPredictions();
     activeSlots_.clear();
+    onlineChannels_.clear();
     publishSlots();
     emit statusChanged(QStringLiteral("Twitch-фарм остановлен."));
     emit logMessage(QStringLiteral("Twitch farming stopped."));
@@ -127,6 +136,11 @@ void TwitchFarmEngine::stop()
 bool TwitchFarmEngine::isRunning() const
 {
     return running_;
+}
+
+QStringList TwitchFarmEngine::onlineChannels() const
+{
+    return running_ ? onlineChannels_ : QStringList();
 }
 
 QNetworkRequest TwitchFarmEngine::makeHelixRequest(const QUrl &url) const
