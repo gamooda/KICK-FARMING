@@ -42,6 +42,35 @@ TwitchFarmEngine::TwitchFarmEngine(QObject *parent)
         chooseSlots(true);
         watchActiveSlots();
     });
+
+    eventSubReconnectTimer_.setSingleShot(true);
+    eventSubReconnectTimer_.setInterval(5000);
+    connect(&eventSubReconnectTimer_, &QTimer::timeout, this, &TwitchFarmEngine::connectEventSub);
+    connect(&eventSubSocket_, &QWebSocket::connected, this, [this] {
+        emit logMessage(QStringLiteral("Twitch EventSub WebSocket подключён."));
+    });
+    connect(&eventSubSocket_, &QWebSocket::textMessageReceived, this, &TwitchFarmEngine::handleEventSubMessage);
+    connect(&eventSubSocket_, &QWebSocket::disconnected, this, [this] {
+        if (!running_)
+            return;
+        if (!eventSubReconnectUrl_.isEmpty()) {
+            const QUrl reconnectUrl(eventSubReconnectUrl_);
+            eventSubReconnectUrl_.clear();
+            emit logMessage(QStringLiteral("EventSub: выполняю передачу сессии на reconnect URL."));
+            QTimer::singleShot(200, this, [this, reconnectUrl] {
+                if (running_)
+                    eventSubSocket_.open(reconnectUrl);
+            });
+            return;
+        }
+        eventSubSessionId_.clear();
+        eventSubSubscribedChannels_.clear();
+        eventSubSessionTransferPending_ = false;
+        emit logMessage(QStringLiteral("EventSub WebSocket отключён · %1 · повторное подключение через 5 секунд.")
+            .arg(eventSubSocket_.errorString().isEmpty() ? QStringLiteral("соединение закрыто") : eventSubSocket_.errorString()));
+        if (!eventSubReconnectTimer_.isActive())
+            eventSubReconnectTimer_.start();
+    });
 }
 
 void TwitchFarmEngine::setCredentials(const QString &accessToken, const QString &userId)
@@ -114,6 +143,7 @@ void TwitchFarmEngine::start()
         predictionTimer_.start();
         pollPredictions();
     }
+    connectEventSub();
     refreshStreams();
 }
 
@@ -126,6 +156,13 @@ void TwitchFarmEngine::stop()
     minuteTimer_.stop();
     rotationTimer_.stop();
     predictionTimer_.stop();
+    eventSubReconnectTimer_.stop();
+    eventSubReconnectUrl_.clear();
+    eventSubSessionId_.clear();
+    eventSubSubscribedChannels_.clear();
+    handledRaidIds_.clear();
+    eventSubSessionTransferPending_ = false;
+    eventSubSocket_.close();
     cancelPendingPredictions();
     activeSlots_.clear();
     onlineChannels_.clear();
@@ -213,6 +250,7 @@ void TwitchFarmEngine::refreshStreams()
             if (online.contains(configured))
                 prioritizedOnline.append(configured);
         onlineChannels_ = prioritizedOnline;
+        subscribeRaidEvents();
         for (const QString &login : onlineChannels_) {
             if (!previousOnline.contains(login)) {
                 const TwitchFarmStream stream = streams_.value(login);
@@ -307,6 +345,170 @@ void TwitchFarmEngine::publishSlots()
         emit statusChanged(activeSlots_.isEmpty()
             ? QStringLiteral("Ожидаю онлайн-каналы Twitch…")
             : QStringLiteral("Twitch-фарм · активных слотов: %1/2").arg(activeSlots_.size()));
+}
+
+void TwitchFarmEngine::connectEventSub()
+{
+    if (!running_ || accessToken_.isEmpty())
+        return;
+    if (eventSubSocket_.state() != QAbstractSocket::UnconnectedState)
+        return;
+
+    eventSubReconnectUrl_.clear();
+    eventSubSessionId_.clear();
+    eventSubSubscribedChannels_.clear();
+    eventSubSessionTransferPending_ = false;
+    emit logMessage(QStringLiteral("EventSub: подключаюсь к официальному Twitch WebSocket для событий рейдов."));
+    eventSubSocket_.open(QUrl(QStringLiteral("wss://eventsub.wss.twitch.tv/ws")));
+}
+
+void TwitchFarmEngine::subscribeRaidEvents()
+{
+    if (!running_ || eventSubSessionId_.isEmpty()
+        || eventSubSocket_.state() != QAbstractSocket::ConnectedState)
+        return;
+
+    for (const QString &login : onlineChannels_) {
+        const TwitchFarmStream stream = streams_.value(login);
+        if (!stream.userId.isEmpty() && !eventSubSubscribedChannels_.contains(login))
+            subscribeRaidEvent(login, stream.userId);
+    }
+}
+
+void TwitchFarmEngine::subscribeRaidEvent(const QString &login, const QString &broadcasterId)
+{
+    if (login.isEmpty() || broadcasterId.isEmpty() || eventSubSessionId_.isEmpty())
+        return;
+    if (eventSubSubscribedChannels_.contains(login))
+        return;
+
+    eventSubSubscribedChannels_.insert(login);
+    const QJsonObject payload{
+        {QStringLiteral("type"), QStringLiteral("channel.raid")},
+        {QStringLiteral("version"), QStringLiteral("1")},
+        {QStringLiteral("condition"), QJsonObject{
+            {QStringLiteral("to_broadcaster_user_id"), broadcasterId}
+        }},
+        {QStringLiteral("transport"), QJsonObject{
+            {QStringLiteral("method"), QStringLiteral("websocket")},
+            {QStringLiteral("session_id"), eventSubSessionId_}
+        }}
+    };
+
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.twitch.tv/helix/eventsub/subscriptions")));
+    request.setRawHeader("Client-ID", clientId.toUtf8());
+    request.setRawHeader("Authorization", QByteArray("Bearer ") + accessToken_.toUtf8());
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setRawHeader("Accept", "application/json");
+    request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+
+    QNetworkReply *reply = network_.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, login] {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString body = QString::fromUtf8(reply->readAll());
+        const QString error = reply->errorString();
+        reply->deleteLater();
+        if (status == 202 && error.isEmpty()) {
+            emit logMessage(QStringLiteral("EventSub: подписка на входящие рейды для @%1 активна.").arg(login));
+            return;
+        }
+        emit logMessage(QStringLiteral("EventSub: не удалось подписаться на рейды для @%1 · HTTP %2 · %3 · %4")
+            .arg(login).arg(status).arg(error, body.left(500)));
+    });
+}
+
+void TwitchFarmEngine::handleEventSubMessage(const QString &message)
+{
+    QJsonParseError parseError{};
+    const QJsonDocument document = QJsonDocument::fromJson(message.toUtf8(), &parseError);
+    if (!document.isObject()) {
+        emit logMessage(QStringLiteral("EventSub: получено некорректное JSON-сообщение · %1").arg(parseError.errorString()));
+        return;
+    }
+
+    const QJsonObject root = document.object();
+    const QJsonObject metadata = root.value(QStringLiteral("metadata")).toObject();
+    const QJsonObject payload = root.value(QStringLiteral("payload")).toObject();
+    const QString messageType = metadata.value(QStringLiteral("message_type")).toString();
+
+    if (messageType == QStringLiteral("session_welcome")) {
+        const QJsonObject session = payload.value(QStringLiteral("session")).toObject();
+        eventSubSessionId_ = session.value(QStringLiteral("id")).toString();
+        if (eventSubSessionId_.isEmpty()) {
+            emit logMessage(QStringLiteral("EventSub: Twitch прислал welcome без session ID."));
+            return;
+        }
+        emit logMessage(QStringLiteral("EventSub: сессия установлена · ID %1 · keepalive %2 сек.")
+            .arg(eventSubSessionId_)
+            .arg(session.value(QStringLiteral("keepalive_timeout_seconds")).toInt()));
+        if (eventSubSessionTransferPending_) {
+            eventSubSessionTransferPending_ = false;
+        } else {
+            eventSubSubscribedChannels_.clear();
+            subscribeRaidEvents();
+        }
+        return;
+    }
+
+    if (messageType == QStringLiteral("session_keepalive"))
+        return;
+
+    if (messageType == QStringLiteral("session_reconnect")) {
+        const QJsonObject session = payload.value(QStringLiteral("session")).toObject();
+        eventSubReconnectUrl_ = session.value(QStringLiteral("reconnect_url")).toString();
+        if (eventSubReconnectUrl_.isEmpty()) {
+            emit logMessage(QStringLiteral("EventSub: сервер запросил reconnect без URL · выполняю обычное переподключение."));
+            eventSubSubscribedChannels_.clear();
+            eventSubSessionId_.clear();
+            eventSubSocket_.close();
+            return;
+        }
+        eventSubSessionTransferPending_ = true;
+        emit logMessage(QStringLiteral("EventSub: Twitch запрашивает безопасную передачу WebSocket-сессии."));
+        eventSubSocket_.close();
+        return;
+    }
+
+    if (messageType == QStringLiteral("session_reconnect"))
+        return;
+
+    if (messageType == QStringLiteral("revocation")) {
+        const QJsonObject subscription = payload.value(QStringLiteral("subscription")).toObject();
+        emit logMessage(QStringLiteral("EventSub: Twitch отозвал подписку %1 · %2.")
+            .arg(subscription.value(QStringLiteral("type")).toString(),
+                 subscription.value(QStringLiteral("status")).toString()));
+        return;
+    }
+
+    if (messageType != QStringLiteral("notification"))
+        return;
+
+    const QJsonObject subscription = payload.value(QStringLiteral("subscription")).toObject();
+    const QString subscriptionType = subscription.value(QStringLiteral("type")).toString();
+    const QJsonObject event = payload.value(QStringLiteral("event")).toObject();
+    if (subscriptionType == QStringLiteral("channel.raid")) {
+        const QString messageId = metadata.value(QStringLiteral("message_id")).toString();
+        if (!messageId.isEmpty() && handledRaidIds_.contains(messageId))
+            return;
+        if (!messageId.isEmpty()) {
+            handledRaidIds_.insert(messageId);
+            if (handledRaidIds_.size() > 500)
+                handledRaidIds_.clear();
+        }
+
+        const QString fromLogin = event.value(QStringLiteral("from_broadcaster_user_login")).toString();
+        const QString fromName = event.value(QStringLiteral("from_broadcaster_user_name")).toString(fromLogin);
+        const QString toLogin = event.value(QStringLiteral("to_broadcaster_user_login")).toString();
+        const QString toName = event.value(QStringLiteral("to_broadcaster_user_name")).toString(toLogin);
+        const int viewers = event.value(QStringLiteral("viewers")).toInt();
+        emit logMessage(QStringLiteral("РЕЙД: @%1 → @%2 · %3 зрителей.")
+            .arg(fromName.isEmpty() ? fromLogin : fromName,
+                 toName.isEmpty() ? toLogin : toName)
+            .arg(viewers));
+        return;
+    }
+
+    emit logMessage(QStringLiteral("EventSub: событие %1 от Twitch.").arg(subscriptionType));
 }
 
 void TwitchFarmEngine::watchActiveSlots()
