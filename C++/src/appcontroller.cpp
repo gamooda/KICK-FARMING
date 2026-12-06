@@ -258,7 +258,16 @@ void TwitchApplicationController::notify(const QString &message)
 
 void TwitchApplicationController::appendRecentLog(const QString &message)
 {
-    appendExternalLog(QStringLiteral("INFO"), message);
+    const QString normalized = message.toLower();
+    const bool isError = normalized.contains(QStringLiteral("error"))
+        || normalized.contains(QStringLiteral("failed"))
+        || normalized.contains(QStringLiteral("ошиб"))
+        || normalized.contains(QStringLiteral("не удалось"))
+        || normalized.contains(QStringLiteral("rejected"));
+    const bool isWarning = normalized.contains(QStringLiteral("warning"))
+        || normalized.contains(QStringLiteral("ожидаю"))
+        || normalized.contains(QStringLiteral("waiting"));
+    appendExternalLog(isError ? QStringLiteral("ERROR") : (isWarning ? QStringLiteral("WARNING") : QStringLiteral("INFO")), message);
 }
 
 void TwitchApplicationController::appendExternalLog(const QString &level, const QString &message)
