@@ -39,7 +39,7 @@ bool windowWasMinimized = false;
 bool restoreMaskActive = false;
 bool restoreMaskAddedLayeredStyle = false;
 constexpr UINT_PTR restoreRevealTimerId = 0x5742;
-constexpr UINT restoreRevealFallbackMs = 200;
+constexpr UINT restoreRevealFallbackMs = 250;
 QNetworkAccessManager *updateNetwork = nullptr;
 QString pendingUpdateUrl;
 QString pendingUpdateTag;
@@ -666,6 +666,121 @@ void updateFailure(const QString &message)
     updateMessage(message);
 }
 
+void finishReleaseCheck(const QString &tag, const QString &assetUrl)
+{
+    const QRegularExpression versionPattern(QStringLiteral("^v?0\\.1\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+    const auto releaseMatch = versionPattern.match(tag);
+    if (!releaseMatch.hasMatch()) {
+        updateFailure(QStringLiteral("GitHub вернул неподдерживаемую версию релиза: %1").arg(tag));
+        return;
+    }
+    if (assetUrl.isEmpty()) {
+        updateFailure(QStringLiteral("В релизе %1 отсутствует архив обновления.").arg(tag));
+        return;
+    }
+
+    const int latest = releaseMatch.captured(1).toInt();
+    const QString current = QStringLiteral(APP_VERSION);
+    const auto currentMatch = versionPattern.match(current);
+    const int currentNumber = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
+
+    if (latest <= currentNumber) {
+        pendingUpdateUrl.clear();
+        pendingUpdateTag.clear();
+        const QString message = QStringLiteral("Установлена актуальная версия · v%1").arg(current);
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: current version %1, latest compatible release %2.").arg(current, tag));
+        sendNotification(message);
+        updateMessage(message);
+        return;
+    }
+
+    pendingUpdateUrl = assetUrl;
+    pendingUpdateTag = tag;
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: compatible release %1 found at %2.").arg(tag, assetUrl));
+    sendNotification(QStringLiteral("Доступно обновление %1").arg(tag));
+    updateMessage(QStringLiteral("Доступно обновление %1").arg(tag), true);
+}
+
+void checkUpdatesFallback(const QString &apiError, int apiStatus)
+{
+    if (!updateNetwork) {
+        updateFailure(QStringLiteral("GitHub API недоступен, сервис обновлений не инициализирован."));
+        return;
+    }
+
+    AppLogger::write(QStringLiteral("WARNING"), QStringLiteral("Updater: API returned HTTP %1 (%2); switching to the GitHub Releases page.").arg(apiStatus).arg(apiError));
+    updateMessage(QStringLiteral("API GitHub недоступен · проверка через страницу Releases…"));
+
+    QNetworkRequest request(QUrl(QStringLiteral("https://github.com/gamooda/KICK-FARMING/releases")));
+    request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    request.setRawHeader("Accept", "text/html,application/xhtml+xml");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setMaximumRedirectsAllowed(10);
+    request.setTransferTimeout(45000);
+
+    QNetworkReply *reply = updateNetwork->get(request);
+    QObject::connect(reply, &QNetworkReply::finished, [reply, apiError, apiStatus] {
+        const QByteArray body = reply->readAll();
+        const QNetworkReply::NetworkError networkError = reply->error();
+        const QString networkErrorText = reply->errorString();
+        const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QString finalUrl = reply->url().toString();
+        reply->deleteLater();
+
+        if (networkError != QNetworkReply::NoError || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))) {
+            QString message = QStringLiteral("GitHub API вернул HTTP %1, резервная страница Releases тоже недоступна: %2").arg(apiStatus).arg(networkErrorText);
+            if (httpStatus > 0)
+                message += QStringLiteral(" · HTTP %1").arg(httpStatus);
+            updateFailure(message);
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: fallback page failed at %1 after API error: %2.").arg(finalUrl, apiError));
+            return;
+        }
+
+        const QRegularExpression versionPattern(QStringLiteral("^v?0\\.1\\.(\\d+)$"), QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpression tagLinkPattern(
+            QStringLiteral("href\\s*=\\s*[\\\"'](?:https?://github\\.com)?/gamooda/KICK-FARMING/releases/tag/([^\\\"'?#]+)"),
+            QRegularExpression::CaseInsensitiveOption);
+        int latest = -1;
+        QString latestTag;
+        const QString html = QString::fromUtf8(body);
+        auto matches = tagLinkPattern.globalMatch(html);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const QString candidateTag = QUrl::fromPercentEncoding(match.captured(1).toUtf8());
+            const auto versionMatch = versionPattern.match(candidateTag);
+            if (!versionMatch.hasMatch())
+                continue;
+            const int candidate = versionMatch.captured(1).toInt();
+            if (candidate > latest) {
+                latest = candidate;
+                latestTag = candidateTag;
+            }
+        }
+
+        if (latestTag.isEmpty()) {
+            const QRegularExpression finalUrlTagPattern(QStringLiteral("/releases/tag/([^/?#]+)"), QRegularExpression::CaseInsensitiveOption);
+            const auto finalUrlMatch = finalUrlTagPattern.match(QUrl(finalUrl).path());
+            if (finalUrlMatch.hasMatch()) {
+                const QString candidateTag = QUrl::fromPercentEncoding(finalUrlMatch.captured(1).toUtf8());
+                if (versionPattern.match(candidateTag).hasMatch())
+                    latestTag = candidateTag;
+            }
+        }
+
+        if (latestTag.isEmpty()) {
+            updateFailure(QStringLiteral("GitHub API недоступен (HTTP %1), а тег совместимого релиза не найден на странице Releases.").arg(apiStatus));
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: unable to parse release tag from %1; API error: %2; response bytes: %3.").arg(finalUrl, apiError).arg(body.size()));
+            return;
+        }
+
+        const QString assetName = QStringLiteral("Twitch-Farming-WebView2-Windows.zip");
+        const QString encodedTag = QString::fromLatin1(QUrl::toPercentEncoding(latestTag));
+        const QString assetUrl = QStringLiteral("https://github.com/gamooda/KICK-FARMING/releases/download/%1/%2").arg(encodedTag, assetName);
+        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: fallback page resolved release %1 at %2.").arg(latestTag, finalUrl));
+        finishReleaseCheck(latestTag, assetUrl);
+    });
+}
+
 void checkUpdates()
 {
     if (!updateNetwork) {
@@ -673,12 +788,13 @@ void checkUpdates()
         return;
     }
 
-    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: checking GitHub Releases."));
+    AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: checking the newest GitHub release, including prereleases."));
     updateMessage(QStringLiteral("Проверка GitHub Releases…"));
 
-    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")));
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=1")));
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    request.setRawHeader("X-GitHub-Api-Version", "2022-11-28");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(10);
     request.setTransferTimeout(45000);
@@ -686,13 +802,18 @@ void checkUpdates()
     QNetworkReply *reply = updateNetwork->get(request);
     QObject::connect(reply, &QNetworkReply::finished, [reply] {
         const QByteArray body = reply->readAll();
-        const bool ok = reply->error() == QNetworkReply::NoError;
+        const QNetworkReply::NetworkError networkError = reply->error();
         const QString error = reply->errorString();
         const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString responseUrl = reply->url().toString();
         reply->deleteLater();
 
-        if (!ok || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))) {
+        if (httpStatus == 403 || httpStatus == 429) {
+            checkUpdatesFallback(error, httpStatus);
+            return;
+        }
+
+        if (networkError != QNetworkReply::NoError || (httpStatus != 0 && (httpStatus < 200 || httpStatus >= 300))) {
             QString message = QStringLiteral("Ошибка проверки обновлений: %1").arg(error);
             if (httpStatus > 0)
                 message += QStringLiteral(" · HTTP %1").arg(httpStatus);
@@ -731,8 +852,7 @@ void checkUpdates()
 
             for (const QJsonValue &assetValue : release.value(QStringLiteral("assets")).toArray()) {
                 const QJsonObject asset = assetValue.toObject();
-                const QString assetName = asset.value(QStringLiteral("name")).toString();
-                if (assetName.compare(expectedAsset, Qt::CaseInsensitive) == 0) {
+                if (asset.value(QStringLiteral("name")).toString().compare(expectedAsset, Qt::CaseInsensitive) == 0) {
                     const QString assetUrl = asset.value(QStringLiteral("browser_download_url")).toString();
                     if (!assetUrl.isEmpty()) {
                         latest = candidate;
@@ -744,30 +864,12 @@ void checkUpdates()
             }
         }
 
-        const QString current = QStringLiteral(APP_VERSION);
-        const auto currentMatch = versionPattern.match(current);
-        const int currentNumber = currentMatch.hasMatch() ? currentMatch.captured(1).toInt() : 0;
-
-        if (url.isEmpty()) {
-            updateFailure(QStringLiteral("В GitHub Releases не найден архив %1.").arg(expectedAsset));
+        if (tag.isEmpty() || url.isEmpty()) {
+            checkUpdatesFallback(QStringLiteral("в последнем API-релизе не найден совместимый архив"), 0);
             return;
         }
 
-        if (latest <= currentNumber) {
-            pendingUpdateUrl.clear();
-            pendingUpdateTag.clear();
-            const QString message = QStringLiteral("Установлена актуальная версия · v%1").arg(current);
-            AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: current version %1, latest compatible release %2.").arg(current, tag));
-            sendNotification(message);
-            updateMessage(message);
-            return;
-        }
-
-        pendingUpdateUrl = url;
-        pendingUpdateTag = tag;
-        AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: compatible release %1 found at %2.").arg(tag, url));
-        sendNotification(QStringLiteral("Доступно обновление %1").arg(tag));
-        updateMessage(QStringLiteral("Доступно обновление %1").arg(tag), true);
+        finishReleaseCheck(tag, url);
     });
 }
 
@@ -785,15 +887,33 @@ void downloadUpdate()
 
     QNetworkRequest request{QUrl(pendingUpdateUrl)};
     request.setRawHeader("User-Agent", "Twitch-Farming-WebView2");
+    request.setRawHeader("Accept", "application/octet-stream");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     request.setMaximumRedirectsAllowed(10);
     request.setTransferTimeout(180000);
 
     QNetworkReply *reply = updateNetwork->get(request);
+    QObject::connect(reply, &QNetworkReply::metaDataChanged, [reply] {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status > 0)
+            AppLogger::write(QStringLiteral("INFO"), QStringLiteral("Updater: download response HTTP %1 from %2.").arg(status).arg(reply->url().toString()));
+    });
+    QObject::connect(reply, &QNetworkReply::errorOccurred, [reply](QNetworkReply::NetworkError error) {
+        AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: download network error %1: %2 at %3.").arg(static_cast<int>(error)).arg(reply->errorString(), reply->url().toString()));
+    });
+    QTimer::singleShot(300000, reply, [reply] {
+        if (reply->isRunning()) {
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: download exceeded the five-minute deadline; aborting."));
+            reply->abort();
+        }
+    });
     QObject::connect(reply, &QNetworkReply::downloadProgress, [reply](qint64 received, qint64 total) {
         if (total > 0) {
-            const int progress = qBound<int>(0, static_cast<int>(received * 100 / total), 100);
+            const int progress = qBound<int>(0, static_cast<int>(received * 100 / total), 99);
             updateMessage(QStringLiteral("Загрузка обновления · %1%").arg(progress), false, progress);
+        } else {
+            const double megabytes = static_cast<double>(received) / (1024.0 * 1024.0);
+            updateMessage(QStringLiteral("Загрузка обновления · получено %1 МБ").arg(megabytes, 0, 'f', 1), false, 0);
         }
     });
 
@@ -813,8 +933,16 @@ void downloadUpdate()
             QString message = QStringLiteral("Не удалось скачать обновление: %1").arg(networkErrorText);
             if (httpStatus > 0)
                 message += QStringLiteral(" · HTTP %1").arg(httpStatus);
+            if (!finalUrl.isEmpty())
+                message += QStringLiteral(" · %1").arg(finalUrl);
             updateFailure(message);
-            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: download failed at final URL %1.").arg(finalUrl));
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: download failed at final URL %1 with HTTP %2 after receiving %3 bytes.").arg(finalUrl).arg(httpStatus).arg(bytes.size()));
+            return;
+        }
+
+        if (bytes.isEmpty()) {
+            updateFailure(QStringLiteral("Сервер завершил загрузку, но не передал ни одного байта."));
+            AppLogger::write(QStringLiteral("ERROR"), QStringLiteral("Updater: empty download response from %1.").arg(finalUrl));
             return;
         }
 
@@ -1263,6 +1391,7 @@ void startWebView()
                                         BOOL succeeded = FALSE;
                                         args->get_IsSuccess(&succeeded);
                                         if (hostWindow) {
+                                            beginRestoreMask(hostWindow);
                                             if (controller) {
                                                 RECT bounds{};
                                                 GetClientRect(hostWindow, &bounds);
@@ -1272,6 +1401,8 @@ void startWebView()
                                             ShowWindow(hostWindow, SW_SHOW);
                                             InvalidateRect(hostWindow, nullptr, TRUE);
                                             UpdateWindow(hostWindow);
+                                            if (succeeded && view)
+                                                view->PostWebMessageAsJson(L"{\"type\":\"restoreFrameRequested\"}");
                                             if (!pendingStartupUpdateMessage.isEmpty()) {
                                                 sendNotification(pendingStartupUpdateMessage);
                                                 updateMessage(pendingStartupUpdateMessage);
@@ -1336,11 +1467,19 @@ int main(int argc, char **argv)
     wc.hbrBackground = hostBackgroundBrush;
     RegisterClassExW(&wc);
 
-    hostWindow = CreateWindowExW(0, className, L"Twitch Farming",
+    hostWindow = CreateWindowExW(WS_EX_LAYERED, className, L"Twitch Farming",
         WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU,
         CW_USEDEFAULT, CW_USEDEFAULT, 1180, 760, nullptr, nullptr, wc.hInstance, nullptr);
     if (!hostWindow)
         return 2;
+
+    if (SetLayeredWindowAttributes(hostWindow, 0, 0, LWA_ALPHA)) {
+        restoreMaskActive = true;
+        restoreMaskAddedLayeredStyle = true;
+    } else {
+        const LONG_PTR exStyle = GetWindowLongPtrW(hostWindow, GWL_EXSTYLE);
+        SetWindowLongPtrW(hostWindow, GWL_EXSTYLE, exStyle & ~static_cast<LONG_PTR>(WS_EX_LAYERED));
+    }
 
     const MARGINS frameMargins{-1, -1, -1, -1};
     DwmExtendFrameIntoClientArea(hostWindow, &frameMargins);
