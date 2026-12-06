@@ -94,6 +94,7 @@ private:
     QString eventSubSessionId_;
     QSet<QString> eventSubSubscribedChannels_;
     QSet<QString> handledRaidIds_;
+    bool eventSubSessionTransferPending_ = false;
     QString accessToken_;
     QString userId_;
     QString deviceId_;
