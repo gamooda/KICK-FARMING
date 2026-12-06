@@ -1029,6 +1029,8 @@ struct WinHttpDownloadResult
     QByteArray bytes;
 };
 
+void updateFailure(const QString &message);
+
 WinHttpDownloadResult downloadReleaseWithWinHttp(const QString &url)
 {
     WinHttpDownloadResult result;
@@ -1473,8 +1475,8 @@ void checkUpdatesFallback(const QString &apiError, int apiStatus)
             QRegularExpression::CaseInsensitiveOption);
         int latest = -1;
         QString latestTag;
-        const QString html = QString::fromUtf8(body);
-        auto matches = tagLinkPattern.globalMatch(html);
+        const QString releaseHtml = QString::fromUtf8(body);
+        auto matches = tagLinkPattern.globalMatch(releaseHtml);
         while (matches.hasNext()) {
             const auto match = matches.next();
             const QString candidateTag = QUrl::fromPercentEncoding(match.captured(1).toUtf8());
