@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QStringList>
 #include <QElapsedTimer>
+#include <QTimer>
 #include <QSet>
 #include "appconfig.h"
 
@@ -34,6 +35,7 @@ private:
     void addChannel(const QString &channel);
     void removeChannel(const QString &channel);
     void refreshFollowers();
+    void appendRecentLog(const QString &message);
 
     AppConfig config_;
     TwitchAuthManager *auth_ = nullptr;
@@ -51,4 +53,7 @@ private:
     QJsonObject points_;
     QElapsedTimer sessionClock_;
     QSet<QString> dropClaimsInFlight_;
+    QJsonArray recentRewards_;
+    QJsonArray logs_;
+    QTimer pointsRefreshTimer_;
 };
