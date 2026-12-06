@@ -83,7 +83,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
     });
     connect(api_, &TwitchApiClient::dropsInventoryReady, this, [this](const QJsonArray &drops) {
         const QJsonArray previousDrops = drops_;
-        QJsonHash<QString, QJsonObject> previousRewards;
+        QHash<QString, QJsonObject> previousRewards;
         for (const QJsonValue &campaignValue : previousDrops) {
             const QJsonObject campaign = campaignValue.toObject();
             for (const QJsonValue &rewardValue : campaign.value(QStringLiteral("rewards")).toArray()) {
