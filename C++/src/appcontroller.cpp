@@ -304,6 +304,7 @@ void TwitchApplicationController::handleMessage(const QJsonObject &message)
         startLogin();
         notify(QStringLiteral("Запрос авторизации Twitch отправлен."));
     } else if (action == QStringLiteral("logout")) {
+        pointsRefreshTimer_.stop();
         farm_->stop();
         auth_->logout();
         config_.setUsername(QString());
