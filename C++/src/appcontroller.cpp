@@ -139,10 +139,7 @@ TwitchApplicationController::TwitchApplicationController(QObject *parent)
         }
         publish();
     });
-    connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &instanceId, bool success) {
-        dropClaimsInFlight_.remove(instanceId);
-        appendExternalLog(success ? QStringLiteral("SUCCESS") : QStringLiteral("ERROR"),
-            QStringLiteral("%1 · Twitch Drop instance %2").arg(success ? QStringLiteral("Награда подтверждена Twitch") : QStringLiteral("Twitch не подтвердил награду"), instanceId));
+    connect(api_, &TwitchApiClient::dropClaimResult, this, [this](const QString &, bool success) {
         if (success) api_->fetchDropsInventory();
         publish();
     });
