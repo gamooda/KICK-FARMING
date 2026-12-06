@@ -396,7 +396,7 @@ void TwitchFarmEngine::subscribeRaidEvent(const QString &login, const QString &b
         {QStringLiteral("type"), QStringLiteral("channel.raid")},
         {QStringLiteral("version"), QStringLiteral("1")},
         {QStringLiteral("condition"), QJsonObject{
-            {QStringLiteral("to_broadcaster_user_id"), broadcasterId}
+            {QStringLiteral("from_broadcaster_user_id"), broadcasterId}
         }},
         {QStringLiteral("transport"), QJsonObject{
             {QStringLiteral("method"), QStringLiteral("websocket")},
