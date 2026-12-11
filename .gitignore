@@ -63,3 +63,6 @@ Twitch Farming/assets/twitch.ico
 Thumbs.db
 desktop.ini
 Twitch Farming/assets/sounds/
+
+tauri/src-tauri/target/
+tauri/src-tauri/gen/schemas/

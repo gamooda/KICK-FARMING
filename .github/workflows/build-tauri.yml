@@ -1,0 +1,92 @@
+name: Build Tauri Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+    paths:
+      - "tauri/**"
+      - ".github/workflows/build-tauri.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tauri-windows-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: tauri/src-tauri
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Validate Rust project
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path tauri/src-tauri/Cargo.toml --check
+          if ($LASTEXITCODE -ne 0) { throw "Rust formatting validation failed." }
+          cargo check --manifest-path tauri/src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "Rust validation failed." }
+
+      - name: Build Windows application and NSIS installer
+        shell: pwsh
+        run: |
+          Push-Location tauri
+          cargo tauri build --bundles nsis
+          if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
+          Pop-Location
+          $exe = "tauri/src-tauri/target/release/twitch-farming.exe"
+          if (-not (Test-Path $exe)) { throw "Standalone application executable was not created." }
+          $installer = Get-ChildItem "tauri/src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not created." }
+          New-Item -ItemType Directory -Force "dist/tauri" | Out-Null
+          Copy-Item $exe "dist/tauri/Twitch Farming.exe" -Force
+          Copy-Item $installer.FullName "dist/tauri/Twitch Farming Setup.exe" -Force
+          Get-ChildItem "dist/tauri" | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+
+      - name: Package portable files
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/tauri/*" -DestinationPath "dist/Twitch-Farming-Tauri-Windows.zip" -CompressionLevel Optimal -Force
+          if (-not (Test-Path "dist/Twitch-Farming-Tauri-Windows.zip")) { throw "ZIP package was not created." }
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Twitch-Farming-Tauri-Windows
+          path: |
+            dist/tauri/Twitch Farming.exe
+            dist/tauri/Twitch Farming Setup.exe
+            dist/Twitch-Farming-Tauri-Windows.zip
+          if-no-files-found: error
+
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/tauri/Twitch Farming.exe
+            dist/tauri/Twitch Farming Setup.exe
+            dist/Twitch-Farming-Tauri-Windows.zip
+          generate_release_notes: true
