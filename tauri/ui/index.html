@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' asset: http://asset.localhost; img-src 'self' data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost">
+<title>Twitch Farming</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app-shell">
+<header class="titlebar" id="titlebar" data-tauri-drag-region>
+<div class="title-search" data-tauri-drag-region>
+<span class="search-symbol" data-icon="search"></span>
+<input id="channelSearch" type="search" placeholder="Поиск каналов..." autocomplete="off" data-i18n-placeholder="searchChannels">
+</div>
+<div class="titlebar-spacer" data-tauri-drag-region></div>
+<div class="title-status" id="titleStatus"><span class="status-dot"></span><span id="statusText" data-i18n="notStarted">НЕ ЗАПУЩЕН</span></div>
+<div class="title-points"><span class="coin-icon" data-icon="coin"></span><span id="pointsTotal">+1 570 очков</span></div>
+<div class="title-timer" id="sessionTimer">00:00:00</div>
+<select class="language-select" id="languageSelect" aria-label="Язык интерфейса">
+<option value="ru">RU</option>
+<option value="en">EN</option>
+</select>
+<div class="window-controls">
+<button class="window-control" id="minimizeWindow" aria-label="Свернуть" data-icon="minimize"></button>
+<button class="window-control" id="maximizeWindow" aria-label="Развернуть" data-icon="maximize"></button>
+<button class="window-control close-control" id="closeWindow" aria-label="Закрыть" data-icon="close"></button>
+</div>
+</header>
+<div class="workspace">
+<aside class="sidebar">
+<div class="brand">
+<div class="brand-logo">
+<svg viewBox="0 0 48 48" role="img" aria-label="Twitch Farming">
+<defs>
+<linearGradient id="brandPurple" x1="5" y1="3" x2="43" y2="46" gradientUnits="userSpaceOnUse">
+<stop stop-color="#B36BFF"/>
+<stop offset="1" stop-color="#7136D8"/>
+</linearGradient>
+<filter id="brandShadow" x="-30%" y="-30%" width="160%" height="160%">
+<feGaussianBlur stdDeviation="1.5"/>
+</filter>
+</defs>
+<path d="M6 4h38v28L30 46H21V38H10L6 34Z" fill="#7136D8" opacity=".22" filter="url(#brandShadow)"/>
+<path d="M6 4h38v28L30 46H21V38H10L6 34Z" fill="url(#brandPurple)"/>
+<rect class="brand-eye brand-eye-left" x="17" y="13" width="5" height="13" rx=".7" fill="#211338"/>
+<rect class="brand-eye brand-eye-right" x="28" y="13" width="5" height="13" rx=".7" fill="#211338"/>
+</svg>
+</div>
+<div class="brand-name">TWITCH FARMING</div>
+<div class="brand-caption">CHANNEL POINTS & DROPS</div>
+</div>
+<nav class="navigation" aria-label="Главное меню">
+<button class="nav-button active" data-page="channels"><span class="nav-icon" data-icon="channels"></span><span data-i18n="navChannels">Каналы</span></button>
+<button class="nav-button" data-page="drops"><span class="nav-icon" data-icon="drops"></span><span data-i18n="navDrops">Инвентарь Drops</span></button>
+<button class="nav-button" data-page="followers"><span class="nav-icon" data-icon="followers"></span><span data-i18n="navFollowers">Фолловеры</span></button>
+<button class="nav-button" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="navSettings">Настройки</span></button>
+<button class="nav-button" data-page="bets"><span class="nav-icon" data-icon="bets"></span><span data-i18n="navBets">Настройки прогнозов</span></button>
+<button class="nav-button" data-page="logs"><span class="nav-icon" data-icon="events"></span><span data-i18n="navLogs">События и журнал</span></button>
+<button class="nav-button" data-page="about"><span class="nav-icon" data-icon="about"></span><span data-i18n="navAbout">О проекте</span></button>
+</nav>
+<div class="sidebar-bottom">
+<div class="account-footer">
+<div class="account-avatar">G</div>
+<div class="account-details">
+<div class="account-name">gamooda</div>
+<div class="account-subtitle" data-i18n="demoProfile">Демонстрационный профиль</div>
+</div>
+<span class="account-online"></span>
+</div>
+<div class="sidebar-version">v1.0.0 · Tauri UI</div>
+</div>
+</aside>
+<main class="main-area">
+<section class="page active" id="page-channels" data-page="channels">
+<div class="page-heading">
+<div><h1 data-i18n="channelsTitle">Каналы</h1><p data-i18n="channelsSubtitle">Twitch: официальный фарм. Kick: отдельный фармер через веб-плеер. Обе платформы запускаются вместе.</p></div>
+</div>
+<div class="page-body channels-body">
+<div class="toolbar"><div class="toolbar-spacer"></div><button class="button button-secondary" id="addChannelBtn"><span data-icon="plus"></span><span data-i18n="addChannel">Добавить канал</span></button><button class="button button-primary" id="farmButton"><span data-icon="play"></span><span data-i18n="startFarm">Запустить фарм</span></button></div>
+<section class="active-panel" id="activePanel">
+<div class="panel-heading"><span data-i18n="activeFarm">АКТИВНЫЙ ФАРМ СЕЙЧАС</span><span class="panel-meta" id="rotationCaption">РОТАЦИЯ · 30:00</span></div>
+<div class="slots-grid" id="slotsGrid">
+<div class="slot-card" data-slot="0"><div class="slot-overline">СЛОТ 1</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+<div class="slot-card" data-slot="1"><div class="slot-overline">СЛОТ 2</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+</div>
+</section>
+<div class="section-line"><h2 data-i18n="channelList">Список каналов</h2><span class="section-hint" data-i18n="reorderHint">Перетащи карточки или выбери две, чтобы поменять местами.</span></div>
+<div class="channels-grid" id="channelsGrid"></div>
+<div class="feed-grid">
+<section class="feed-card"><div class="feed-heading" data-i18n="recentRewards">Последние награды</div><div class="feed-list" id="rewardFeed"></div></section>
+<section class="feed-card"><div class="feed-heading" data-i18n="recentEvents">События</div><div class="feed-list" id="eventFeed"></div></section>
+</div>
+</div>
+</section>
+<section class="page" id="page-drops" data-page="drops">
+<div class="page-heading"><div><h1 data-i18n="dropsTitle">Инвентарь Drops</h1><p data-i18n="dropsSubtitle">Кампании Twitch и Kick с наградами за просмотр. Источник каждой кампании помечен отдельно.</p></div></div>
+<div class="page-body">
+<div class="drops-summary">
+<div class="summary-stat"><strong id="activeCampaignCount">3</strong><span data-i18n="activeCampaigns">АКТИВНЫЕ КАМПАНИИ</span></div>
+<div class="summary-stat"><strong id="progressRewardCount">4</strong><span data-i18n="rewardsProgress">НАГРАД В ПРОГРЕССЕ</span></div>
+<div class="summary-updated"><span data-i18n="lastUpdate">ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ</span><strong id="dropsUpdated">Сегодня, 20:42</strong></div>
+</div>
+<div class="drops-toolbar"><button class="filter-button active" data-drop-filter="active"><span data-icon="inventory"></span><span data-i18n="activeDrops">Активные Drops</span></button><button class="filter-button" data-drop-filter="all" data-i18n="allCampaigns">Все кампании</button><div class="toolbar-spacer"></div><button class="button button-primary" id="refreshDrops"><span data-icon="refresh"></span><span data-i18n="refreshCampaigns">Обновить кампании</span></button></div>
+<div class="status-line" data-i18n="mockDropsStatus">Показаны демонстрационные кампании Twitch и Kick.</div>
+<div class="drops-grid" id="dropsGrid"></div>
+</div>
+</section>
+<section class="page" id="page-followers" data-page="followers">
+<div class="page-heading"><div><h1 data-i18n="followersTitle">Фолловеры</h1><p data-i18n="followersSubtitle">Подписки Twitch и Kick. Платформа каждого канала отмечена отдельным значком.</p></div></div>
+<div class="page-body">
+<div class="followers-toolbar"><button class="button button-primary" id="refreshFollowers"><span data-icon="refresh"></span><span data-i18n="refresh">Обновить</span></button><input id="followerInput" class="field follower-input" placeholder="Логин Twitch или Kick" data-i18n-placeholder="followerPlaceholder"><button class="button button-secondary" id="addFollower"><span data-icon="plus"></span><span data-i18n="add">Добавить</span></button></div>
+<div class="status-line"><span data-i18n="followersDemo">Демонстрационный список подписок</span><span class="status-separator">·</span><span id="followerCount">8 каналов</span></div>
+<div class="followers-grid" id="followersGrid"></div>
+</div>
+</section>
+<section class="page" id="page-settings" data-page="settings">
+<div class="page-heading"><div><h1 data-i18n="settingsTitle">Настройки</h1><p data-i18n="settingsSubtitle">Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.</p></div></div>
+<div class="page-body settings-body">
+<div class="settings-grid">
+<div class="settings-column">
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="twitchAccount">АККАУНТ TWITCH</div><p class="setting-description" data-i18n="accountConnect">Подключение и сохранённая сессия.</p>
+<div class="identity-row"><div class="identity-avatar">T</div><div><strong>gamooda</strong><span class="identity-status"><i></i><span data-i18n="connectedDemo">ДЕМОНСТРАЦИОННЫЙ АККАУНТ</span></span></div></div>
+<div class="inline-fields"><input class="field" placeholder="Логин Twitch" data-i18n-placeholder="twitchLogin"><button class="button button-primary" id="mockLogin"><span data-i18n="connect">Подключить</span></button></div>
+<button class="button button-secondary full-width" id="disconnectTwitch" data-i18n="disconnect">Отключить аккаунт</button>
+<div class="setting-divider"></div>
+<div class="setting-eyebrow" data-i18n="kickAccount">АККАУНТ KICK</div><p class="setting-description" data-i18n="kickConnect">Подключение демонстрационного профиля Kick.</p>
+<div class="identity-row"><div class="identity-avatar kick-avatar">K</div><div><strong>gamooda_kick</strong><span class="identity-status kick-status"><i></i><span data-i18n="kickConnectedDemo">KICK · ДЕМО</span></span></div></div>
+<button class="button button-secondary full-width" id="disconnectKick" data-i18n="disconnectKick">Отключить Kick</button>
+</section>
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="farmActions">ДЕЙСТВИЯ ФАРМА</div><p class="setting-description" data-i18n="farmActionsDesc">Включи только нужные автоматические действия.</p>
+<div class="switch-list">
+<label class="switch-row"><span data-i18n="autoDrops">Автоматически собирать Drops</span><input type="checkbox" checked><i></i></label>
+<label class="switch-row"><span data-i18n="autoMoments">Собирать моменты</span><input type="checkbox" checked><i></i></label>
+<label class="switch-row"><span data-i18n="followRaids">Переходить по рейдам</span><input type="checkbox"><i></i></label>
+<label class="switch-row"><span data-i18n="streaks">Собирать серии просмотров</span><input type="checkbox" checked><i></i></label>
+</div>
+</section>
+</div>
+<div class="settings-column">
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="updates">ОБНОВЛЕНИЕ</div><p class="setting-description" data-i18n="updatesDesc">Демонстрационный экран обновления приложения.</p>
+<div class="update-version">Текущая версия: v1.0.0</div><div class="setting-description" id="updateStatus" data-i18n="latestVersion">Установлена последняя версия.</div>
+<div class="button-row"><button class="button button-primary" id="checkUpdates"><span data-icon="refresh"></span><span data-i18n="check">Проверить</span></button><button class="button button-secondary" id="installUpdate" disabled data-i18n="install">Установить</button></div>
+<div class="progress-track"><span></span></div>
+</section>
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="appOptions">ПРИЛОЖЕНИЕ</div><p class="setting-description" data-i18n="appOptionsDesc">Поведение окна и локальные параметры интерфейса.</p>
+<div class="setting-row"><span data-i18n="interfaceLanguage">Язык интерфейса</span><select class="field compact-select" id="settingsLanguage"><option value="ru">Русский</option><option value="en">English</option></select></div>
+<label class="switch-row"><span data-i18n="interfaceSounds">Звуки интерфейса</span><input type="checkbox" id="soundToggle" checked><i></i></label>
+<div class="setting-row volume-row"><span data-i18n="soundVolume">Громкость звуков</span><input type="range" id="soundVolume" min="0" max="100" value="15"><strong id="soundVolumeValue">15%</strong></div>
+<div class="setting-divider"></div>
+<label class="switch-row"><span data-i18n="minimizeTray">Сворачивать в трей</span><input type="checkbox" checked><i></i></label>
+<label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox"><i></i></label>
+<div class="button-grid"><button class="button button-secondary" id="clearAvatars"><span data-icon="image"></span><span data-i18n="avatarCache">Кэш аватарок</span></button><button class="button button-secondary" id="clearCurrency"><span data-icon="trash"></span><span data-i18n="currencyCache">Кэш валют</span></button><button class="button button-secondary wide" id="refreshBranding"><span data-icon="palette"></span><span data-i18n="refreshCurrency">Обновить валюты</span></button></div>
+</section>
+</div>
+</div>
+<button class="button button-primary save-button" id="saveSettings"><span data-icon="save"></span><span data-i18n="saveSettings">Сохранить настройки</span></button>
+</div>
+</section>
+<section class="page" id="page-bets" data-page="bets">
+<div class="page-heading"><div><h1 data-i18n="betsTitle">Настройки прогнозов</h1><p data-i18n="betsSubtitle">Автоматическое размещение ставок и фильтры участников.</p></div></div>
+<div class="page-body">
+<section class="setting-card preset-card"><div class="setting-eyebrow" data-i18n="presets">ПРЕСЕТЫ</div><div class="preset-row"><select class="field" id="betPreset"><option>Оптимальный</option><option>Осторожный</option><option>Агрессивный</option></select><input class="field" id="presetName" placeholder="Название пресета" data-i18n-placeholder="presetName"><button class="button button-secondary" id="savePreset"><span data-icon="save"></span><span data-i18n="save">Сохранить</span></button><button class="button button-danger" id="deletePreset"><span data-icon="trash"></span><span data-i18n="delete">Удалить</span></button></div></section>
+<div class="settings-grid bet-grid">
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="strategyLimits">СТРАТЕГИЯ И ЛИМИТЫ</div><p class="setting-description" data-i18n="betParams">Основные параметры ставки.</p>
+<label class="field-label" data-i18n="strategy">Стратегия</label><select class="field" id="betStrategy"><option>SMART</option><option>HIGHER_ODDS</option><option>LOWER_ODDS</option><option>RANDOM</option></select>
+<div class="bet-fields">
+<label><span data-i18n="balancePercent">Процент баланса</span><input class="field" value="10"></label>
+<label><span data-i18n="percentGap">Разница процентов</span><input class="field" value="15"></label>
+<label><span data-i18n="maxPoints">Максимум баллов</span><input class="field" value="5000"></label>
+<label><span data-i18n="minPoints">Минимум баллов</span><input class="field" value="100"></label>
+<label><span data-i18n="delay">Задержка</span><input class="field" value="5"></label>
+<label><span data-i18n="delayMode">Отсчёт задержки</span><select class="field"><option>FROM_START</option><option>FROM_END</option><option>PERCENTAGE</option></select></label>
+</div>
+<label class="switch-row"><span data-i18n="stealthMode">Скрытый режим</span><input type="checkbox"><i></i></label>
+</section>
+<section class="setting-card">
+<div class="setting-eyebrow" data-i18n="participantFilters">ФИЛЬТР УЧАСТНИКОВ</div><p class="setting-description" data-i18n="participantFiltersDesc">Ставка размещается только при совпадении условия.</p>
+<label class="switch-row"><span data-i18n="enableFilter">Включить фильтр</span><input type="checkbox" id="filterToggle"><i></i></label>
+<div class="filter-fields" id="filterFields"><label><span data-i18n="metric">Показатель</span><select class="field"><option>total_users</option><option>total_points</option><option>top_predictor</option></select></label><div class="filter-pair"><label><span data-i18n="condition">Условие</span><select class="field"><option>GT</option><option>LT</option><option>GTE</option><option>LTE</option></select></label><label><span data-i18n="value">Значение</span><input class="field" placeholder="Значение" data-i18n-placeholder="value"></label></div></div>
+</section>
+</div>
+<button class="button button-primary save-button" id="saveBets"><span data-icon="save"></span><span data-i18n="saveBets">Сохранить параметры прогнозов</span></button>
+</div>
+</section>
+<section class="page" id="page-logs" data-page="logs">
+<div class="page-heading"><div><h1 data-i18n="logsTitle">События и журнал</h1><p data-i18n="logsSubtitle">Важные события и технический журнал фарма.</p></div></div>
+<div class="page-body logs-body">
+<div class="logs-toolbar"><input class="field" id="logSearch" placeholder="Фильтр по тексту..." data-i18n-placeholder="filterText"><select class="field" id="logLevel"><option value="important">INFO / Важные</option><option value="all">Все уровни</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option><option value="DEBUG">DEBUG</option></select><button class="button button-secondary" id="clearLogs"><span data-icon="trash"></span><span data-i18n="clearLog">Очистить журнал</span></button></div>
+<div class="log-output" id="logOutput"></div>
+</div>
+</section>
+<section class="page" id="page-about" data-page="about">
+<div class="page-heading"><div><h1 data-i18n="aboutTitle">О проекте</h1><p data-i18n="aboutSubtitle">Twitch Farming — приложение для сбора Channel Points и Drops.</p></div></div>
+<div class="page-body about-body">
+<section class="setting-card about-card">
+<div class="about-mark">
+<svg viewBox="0 0 48 48" role="img" aria-label="Twitch Farming">
+<defs><linearGradient id="aboutPurple" x1="5" y1="3" x2="43" y2="46" gradientUnits="userSpaceOnUse"><stop stop-color="#B36BFF"/><stop offset="1" stop-color="#7136D8"/></linearGradient></defs>
+<path d="M6 4h38v28L30 46H21V38H10L6 34Z" fill="url(#aboutPurple)"/><rect class="brand-eye" x="17" y="13" width="5" height="13" rx=".7" fill="#211338"/><rect class="brand-eye brand-eye-right" x="28" y="13" width="5" height="13" rx=".7" fill="#211338"/>
+</svg>
+</div>
+<div class="setting-eyebrow">TWITCH FARMING</div>
+<h2>Версия v1.0.0</h2>
+<div class="about-meta" data-i18n="aboutRuntime">Визуальная оболочка на Rust + Tauri v2</div>
+<div class="about-meta">Автор и дизайн: Gamoda</div>
+<div class="about-meta">AI-ассистенты: ChatGPT & Google Gemini</div>
+<a class="button button-primary about-link" href="https://github.com/gamooda/KICK-FARMING" target="_blank" rel="noreferrer"><span data-icon="github"></span><span data-i18n="openRepository">Открыть репозиторий GitHub</span></a>
+<div class="about-note" data-i18n="mockNotice">Это визуальный прототип. Авторизация, фарм, запросы к API и сохранение серверных данных не подключены.</div>
+</section>
+<section class="setting-card tutorial-launch">
+<div class="setting-eyebrow" data-i18n="tutorialLabel">ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ</div>
+<h2 data-i18n="tutorialTitleCard">Знакомство с интерфейсом</h2>
+<p class="setting-description" data-i18n="tutorialDescriptionCard">Шесть коротких шагов по основным разделам приложения.</p>
+<button class="button button-primary" id="startTutorial"><span data-icon="play"></span><span data-i18n="startTutorial">Пройти обучение</span></button>
+</section>
+</div>
+</section>
+</main>
+</div>
+<div id="modalRoot"></div>
+<div class="toast" id="toast"></div>
+<div class="tutorial-overlay" id="tutorialOverlay" aria-hidden="true">
+<div class="tutorial-scrim"></div>
+<div class="tutorial-card">
+<div class="tutorial-top"><span data-i18n="tutorialLabel">ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ</span><strong id="tutorialProgress">1 / 6</strong></div>
+<h2 id="tutorialStepTitle">Добавление каналов</h2>
+<p id="tutorialStepText">Добавляй стримеров кнопкой «Добавить канал» или через список фолловеров.</p>
+<div class="tutorial-actions"><button class="text-button" id="skipTutorial" data-i18n="skip">Пропустить</button><button class="button button-primary" id="nextTutorial" data-i18n="next">Далее</button></div>
+</div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
