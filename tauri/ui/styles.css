@@ -322,8 +322,7 @@ button{cursor:pointer}
 .reward-meta strong{color:#F6F2FF;font-size:13px;font-weight:850}
 .reward-meta time{color:#777186;font-size:8px}
 .button,.nav-button,.filter-button,.card-action,.window-control,.follower-add,.slot-card,.channel-card,.follower-card,.switch-row{position:relative;isolation:isolate;overflow:hidden}
-.ripple-wave{position:absolute;z-index:4;left:var(--ripple-x);top:var(--ripple-y);width:var(--ripple-size);height:var(--ripple-size);border-radius:50%;background:var(--ripple-color,rgba(167,139,250,.24));pointer-events:none;transform:translate(-50%,-50%) scale(0);animation:uiRipple .38s linear forwards}
-@keyframes uiRipple{0%{transform:translate(-50%,-50%) scale(0);opacity:.24}100%{transform:translate(-50%,-50%) scale(1);opacity:0}}
+.ripple-wave{position:absolute;z-index:4;left:var(--ripple-x);top:var(--ripple-y);width:var(--ripple-size);height:var(--ripple-size);border-radius:50%;background:var(--ripple-color,rgb(167,139,250));pointer-events:none;transform:translate(-50%,-50%) scale(0);opacity:.24}
 .nav-button .nav-icon,.button svg,.card-action svg,.filter-button svg,.window-control svg{transform-origin:center;will-change:transform}
 @media(max-height:760px){.active-panel{margin-bottom:8px}.feed-grid{height:108px;min-height:108px}.channels-grid{min-height:100px}}
 

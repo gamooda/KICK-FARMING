@@ -636,11 +636,18 @@ ripple.style.setProperty("--ripple-x",(event.clientX - rect.left) + "px");
 ripple.style.setProperty("--ripple-y",(event.clientY - rect.top) + "px");
 ripple.style.setProperty("--ripple-size",size + "px");
 const primary = element.classList.contains("button-primary") || element.classList.contains("nav-button") && element.classList.contains("active");
-ripple.style.setProperty("--ripple-color",primary ? "rgba(255,255,255,.24)" : "rgba(167,139,250,.24)");
+ripple.style.setProperty("--ripple-color",primary ? "rgb(255,255,255)" : "rgb(167,139,250)");
 const existingWaves = element.querySelectorAll(":scope > .ripple-wave");
 if (existingWaves.length >= 4) existingWaves[0].remove();
 element.appendChild(ripple);
-ripple.addEventListener("animationend",() => ripple.remove(),{once:true});
+const rippleFrames = [];
+for (let index = 0; index <= 24; index += 1) {
+const progress = index / 24;
+const eased = 1 - Math.pow(1 - progress,3);
+rippleFrames.push({transform:"translate(-50%,-50%) scale(" + eased + ")",opacity:.24 * (1 - progress),offset:progress});
+}
+const rippleAnimation = ripple.animate(rippleFrames,{duration:380,easing:"linear",fill:"forwards"});
+rippleAnimation.onfinish = () => ripple.remove();
 const icon = element.querySelector("svg[data-icon-name]");
 if (icon) animateSvgIcon(icon);
 },true);
