@@ -587,19 +587,41 @@ document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%
 function animateSvgIcon(icon) {
 const name = icon.dataset.iconName;
 if (!name || typeof icon.animate !== "function") return;
-let frames;
-if (name === "refresh") frames = [{transform:"rotate(0deg)"},{transform:"rotate(360deg)"}];
-else if (name === "settings") frames = [{transform:"rotate(0deg)"},{transform:"rotate(60deg)"},{transform:"rotate(0deg)"}];
-else if (name === "plus" || name === "close") frames = [{transform:"rotate(0deg) scale(1)"},{transform:"rotate(90deg) scale(1.12)"},{transform:"rotate(0deg) scale(1)"}];
-else if (["stop","play","power","check"].includes(name)) frames = [{transform:"scale(.82)"},{transform:"scale(1.08)"},{transform:"scale(1)"}];
-else if (name === "external") frames = [{transform:"translate(0,0)"},{transform:"translate(3px,-3px)"},{transform:"translate(0,0)"}];
-else if (name === "login") frames = [{transform:"translate(0,0)"},{transform:"translate(3px,0)"},{transform:"translate(0,0)"}];
-else if (name === "logout") frames = [{transform:"translate(0,0)"},{transform:"translate(-3px,0)"},{transform:"translate(0,0)"}];
-else if (name === "swap") frames = [{transform:"translateX(0)"},{transform:"translateX(2.5px)"},{transform:"translateX(-2.5px)"},{transform:"translateX(0)"}];
-else if (["trash","folder","palette"].includes(name)) frames = [{transform:"rotate(-12deg)"},{transform:"rotate(6deg)"},{transform:"rotate(0deg)"}];
-else if (["drops","gift","coin","download","bets"].includes(name)) frames = [{transform:"translateY(0)"},{transform:"translateY(-3px)"},{transform:"translateY(0)"}];
-else frames = [{transform:"scale(.86)"},{transform:"scale(1.06)"},{transform:"scale(1)"}];
-icon.animate(frames,{duration:280,easing:"ease-out"});
+const frames = [];
+for (let index = 0; index <= 28; index += 1) {
+const progress = index / 28;
+const peak = Math.sin(Math.PI * progress);
+let angle = 0;
+let scaleX = 1;
+let scaleY = 1;
+let shiftX = 0;
+let shiftY = 0;
+if (name === "refresh") angle = 360 * progress;
+else if (name === "settings") angle = 60 * peak;
+else if (name === "plus" || name === "close") {
+angle = 90 * peak;
+scaleX = 1 + .12 * peak;
+scaleY = scaleX;
+} else if (["stop","play","power","check"].includes(name)) {
+const scale = progress < .4 ? .82 + .26 * (progress / .4) : 1.08 - .08 * ((progress - .4) / .6);
+scaleX = scale;
+scaleY = scale;
+} else if (name === "external" || name === "login") {
+shiftX = 3 * peak;
+shiftY = name === "external" ? -3 * peak : 0;
+} else if (name === "logout") shiftX = -3 * peak;
+else if (name === "swap") shiftX = 2.5 * Math.sin(progress * Math.PI * 2);
+else if (["trash","folder","palette"].includes(name)) {
+angle = progress < .45 ? -12 + 18 * Math.min(1,progress / .45) : 6 * (1 - (progress - .45) / .55);
+} else if (["drops","gift","coin","download","bets"].includes(name)) shiftY = -3 * peak;
+else {
+const scale = progress < .45 ? .86 + .20 * (progress / .45) : 1.06 - .06 * ((progress - .45) / .55);
+scaleX = scale;
+scaleY = scale;
+}
+frames.push({transform:"translate(" + shiftX + "px," + shiftY + "px) rotate(" + angle + "deg) scale(" + scaleX + "," + scaleY + ")",offset:progress});
+}
+icon.animate(frames,{duration:280,easing:"linear"});
 }
 function initRipples() {
 document.addEventListener("pointerdown",event => {
@@ -615,7 +637,8 @@ ripple.style.setProperty("--ripple-y",(event.clientY - rect.top) + "px");
 ripple.style.setProperty("--ripple-size",size + "px");
 const primary = element.classList.contains("button-primary") || element.classList.contains("nav-button") && element.classList.contains("active");
 ripple.style.setProperty("--ripple-color",primary ? "rgba(255,255,255,.24)" : "rgba(167,139,250,.24)");
-element.querySelectorAll(":scope > .ripple-wave").forEach(wave => wave.remove());
+const existingWaves = element.querySelectorAll(":scope > .ripple-wave");
+if (existingWaves.length >= 4) existingWaves[0].remove();
 element.appendChild(ripple);
 ripple.addEventListener("animationend",() => ripple.remove(),{once:true});
 const icon = element.querySelector("svg[data-icon-name]");
