@@ -15,7 +15,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: tauri-windows-\${{ github.ref }}
+  group: tauri-windows-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

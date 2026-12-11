@@ -21,9 +21,9 @@ jobs:
         with:
           name: Twitch-Farming-Tauri-Windows
           path: dist
-          github-token: \${{ secrets.GITHUB_TOKEN }}
-          repository: \${{ github.repository }}
-          run-id: \${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
 
       - name: Verify release files
         shell: pwsh
@@ -40,9 +40,9 @@ jobs:
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.\${{ github.event.workflow_run.run_number }}
-          name: Twitch Farming Tauri UI v1.0.\${{ github.event.workflow_run.run_number }}
-          target_commitish: \${{ github.event.workflow_run.head_sha }}
+          tag_name: v1.0.${{ github.event.workflow_run.run_number }}
+          name: Twitch Farming Tauri UI v1.0.${{ github.event.workflow_run.run_number }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
           prerelease: true
           make_latest: false
           files: |
