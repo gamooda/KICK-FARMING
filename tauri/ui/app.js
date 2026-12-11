@@ -47,7 +47,10 @@ searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inven
 
 const T = key => (I18N[state.language] && I18N[state.language][key]) || I18N.ru[key] || key;
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-const svgIcon = (name, className = "") => '<svg class="' + className + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (name === "refresh" || name === "settings" || name === "plus" || name === "stop" ? "2" : "1.8") + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (SVG_ICON_PATHS[name] || SVG_ICON_PATHS.about) + '</svg>';
+const svgIcon = (name, className = "") => '<svg class="' + className + '" data-icon-name="' + name + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (name === "refresh" || name === "settings" || name === "plus" || name === "stop" ? "2" : "1.8") + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (SVG_ICON_PATHS[name] || SVG_ICON_PATHS.about) + '</svg>';
+const UI_SOUND_FILES = {tap:"click1.wav",nav:"mouserelease1.wav",card:"click2.wav",action:"click3.wav",toggle_on:"switch1.wav",toggle_off:"switch2.wav",select:"rollover1.wav",notification:"rollover2.wav",success:"click3.wav",error:"click2.wav"};
+const UI_SOUND_DURATIONS = {tap:103,nav:86,card:57,action:89,toggle_on:324,toggle_off:318,select:237,notification:62,success:89,error:57};
+const UI_BUTTON_SOUND_MAP = {navButton:"nav",primaryButton:"action",secondaryButton:"tap",dangerButton:"tap",cardAction:"card",dropAddButton:"action",followerAddButton:"action",followerAddedButton:"tap",softButton:"card",windowControl:"nav",dropsFocusClearButton:"card"};
 const money = value => Number(value || 0).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US");
 const channelSeed = [
 {id:"shroud",name:"shroud",login:"shroud",platform:"twitch",live:true,viewers:18420,game:"VALORANT",balance:128450,tone:0,watch:true},
@@ -91,9 +94,9 @@ const logsSeed = [
 ];
 
 const rewardSeed = [
-{title:"Спрей Galacta",channel:"Marvel Rivals",amount:"+120",time:"20:40",kind:"success"},
-{title:"Channel Points",channel:"shroud",amount:"+50",time:"20:20",kind:"success"},
-{title:"Зимний значок",channel:"Kick Rewards",amount:"Получено",time:"19:58",kind:"success"}
+{title:"shroud",channel:"TWITCH · Channel Points",amount:"+10",currency:"Дюплики",time:"20:40",kind:"success"},
+{title:"xQc",channel:"TWITCH · Channel Points",amount:"+50",currency:"Дюплики",time:"20:20",kind:"success"},
+{title:"AdmiralBulldog",channel:"KICK · Баллы канала",amount:"+25",currency:"Дюплики",time:"19:58",kind:"success"}
 ];
 
 const eventSeed = [
@@ -108,6 +111,7 @@ channels:channelSeed.map(channel => ({...channel})),
 followers:followersSeed.map(follower => ({...follower})),
 drops:dropsSeed.map(drop => ({...drop,rewards:drop.rewards.map(reward => ({...reward}))})),
 slots:[null,null],
+kickSlots:[null,null],
 running:false,
 seconds:0,
 selectedToMove:null,
@@ -121,7 +125,10 @@ soundVolume:Number(localStorage.getItem("tf-volume") || "15"),
 timerId:null,
 toastId:null,
 tutorialStep:0,
-audioContext:null
+audioContext:null,
+soundData:null,
+soundLoading:null,
+soundBuffers:{}
 };
 
 const TAURI_WINDOW = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow ? window.__TAURI__.window.getCurrentWindow() : null;
@@ -180,13 +187,18 @@ const now = new Date();
 const time = now.toLocaleTimeString("en-GB",{hour12:false});
 state.logs.unshift({time,level,message});
 renderLogs();
+if (level === "ERROR") playSound("error");
+if (level === "SUCCESS") playSound("success");
 }
 
 function renderFeeds() {
 const rewardFeed = document.getElementById("rewardFeed");
-rewardFeed.innerHTML = state.rewards.map(item => '<div class="feed-item"><span class="feed-dot success"></span><span><strong>' + escapeHTML(item.title) + '</strong> · ' + escapeHTML(item.channel) + ' <b>' + escapeHTML(item.amount) + '</b></span><time>' + escapeHTML(item.time) + '</time></div>').join("");
+rewardFeed.innerHTML = state.rewards.slice(0,5).map(item => {
+const amount = [item.amount || "",item.currency || "Дюплики"].filter(Boolean).join(" ");
+return '<div class="reward-feed-item"><div class="reward-icon">' + svgIcon("coin") + '</div><div class="reward-info"><strong>' + escapeHTML(item.title || item.channel) + '</strong><span>' + escapeHTML(item.channel || "Channel Points") + '</span></div><div class="reward-meta"><strong>' + escapeHTML(amount) + '</strong><time>' + escapeHTML(item.time || "") + '</time></div></div>';
+}).join("");
 const eventFeed = document.getElementById("eventFeed");
-eventFeed.innerHTML = state.events.map(item => '<div class="feed-item"><span class="feed-dot ' + escapeHTML(item.kind) + '"></span><span>' + escapeHTML(item.message) + '</span><time>' + escapeHTML(item.time) + '</time></div>').join("");
+eventFeed.innerHTML = state.events.slice(0,5).map(item => '<div class="feed-item"><span class="feed-dot ' + escapeHTML(item.kind) + '"></span><span>' + escapeHTML(item.message) + '</span><time>' + escapeHTML(item.time) + '</time></div>').join("");
 }
 
 function renderChannels() {
@@ -194,7 +206,7 @@ const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
 const list = state.channels.filter(channel => !query || (channel.name + " " + channel.login).toLowerCase().includes(query));
 grid.innerHTML = list.map(channel => {
-const slotIndex = state.slots.indexOf(channel.id);
+const slotIndex = (channel.platform === "kick" ? state.kickSlots : state.slots).indexOf(channel.id);
 const platform = channel.platform === "kick" ? "kick" : "twitch";
 const liveBadge = channel.live ? '<span class="live-badge">' + T("live") + '</span>' : '<span class="offline-badge">' + T("offline") + '</span>';
 const platformBadge = '<span class="platform-badge ' + platform + '">' + T(platform) + '</span>';
@@ -207,25 +219,31 @@ return '<article class="channel-card ' + (channel.live ? "live" : "offline") + s
 if (!list.length) grid.innerHTML = '<div class="empty-state">Каналы не найдены</div>';
 }
 
-function renderSlots() {
-document.getElementById("activePanel").classList.toggle("visible",state.running);
-document.querySelectorAll(".slot-card").forEach((element,index) => {
-const id = state.slots[index];
-const channel = state.channels.find(item => item.id === id);
-if (!channel) {
-element.innerHTML = '<div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div>';
-return;
+function renderSlotGroup(platform,gridId,panelId,slots) {
+const channels = state.channels.filter(channel => channel.platform === platform);
+const panel = document.getElementById(panelId);
+panel.classList.toggle("visible",state.running && channels.length > 0);
+if (platform === "kick") document.getElementById("kickStatus").textContent = state.running ? "РАБОТАЕТ" : "ОЖИДАНИЕ ЭФИРОВ KICK";
+const grid = document.getElementById(gridId);
+grid.innerHTML = [0,1].map(index => {
+const channel = state.channels.find(item => item.id === slots[index] && item.platform === platform);
+if (!channel) return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div><span class="slot-empty-status">ОЖИДАНИЕ</span></div>';
+const platformLabel = platform === "kick" ? "KICK" : "TWITCH";
+return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-content"><div class="slot-avatar">' + escapeHTML(channel.name.slice(0,1).toUpperCase()) + '</div><div class="slot-info"><div class="slot-overline">СЛОТ ' + (index + 1) + ' • СМОТРИМ</div><strong>' + escapeHTML(channel.name) + '</strong><span>' + platformLabel + ' · ' + money(channel.balance) + ' ' + T("points") + '</span><div class="slot-badges"><span class="slot-badge">СМОТРИМ</span><span class="slot-credited">ЗАСЧИТАНО</span></div></div><button class="slot-remove" data-clear-slot="' + index + '" data-clear-slot-platform="' + platform + '" aria-label="Remove">×</button></div></div>';
+}).join("");
 }
-element.innerHTML = '<div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-content"><div class="slot-avatar">' + escapeHTML(channel.name.slice(0,1).toUpperCase()) + '</div><div class="slot-info"><strong>' + escapeHTML(channel.name) + '</strong><span>' + (channel.platform === "kick" ? "KICK" : "TWITCH") + ' · ' + money(channel.balance) + " " + T("points") + '</span></div><span class="slot-badge">' + T("slotWatching") + '</span></div><button class="slot-remove" data-clear-slot="' + index + '" aria-label="Remove">×</button>';
-});
-document.querySelectorAll(".slot-card").forEach(element => element.classList.remove("drag-over"));
+function renderSlots() {
+renderSlotGroup("twitch","slotsGrid","activePanel",state.slots);
+renderSlotGroup("kick","kickSlotsGrid","kickActivePanel",state.kickSlots);
 }
 
-function assignSlot(channelId,slotIndex) {
-if (!state.channels.some(channel => channel.id === channelId)) return;
-const other = state.slots.indexOf(channelId);
-if (other >= 0 && other !== slotIndex) state.slots[other] = state.slots[slotIndex];
-state.slots[slotIndex] = channelId;
+function assignSlot(channelId,slotIndex,platform) {
+const channel = state.channels.find(item => item.id === channelId);
+if (!channel || channel.platform !== platform) return;
+const slots = platform === "kick" ? state.kickSlots : state.slots;
+const other = slots.indexOf(channelId);
+if (other >= 0 && other !== slotIndex) slots[other] = slots[slotIndex];
+slots[slotIndex] = channelId;
 state.running = true;
 syncFarmControls();
 renderChannels();
@@ -275,6 +293,7 @@ state.timerId = null;
 state.seconds = 0;
 document.getElementById("sessionTimer").textContent = "00:00:00";
 state.slots = [null,null];
+state.kickSlots = [null,null];
 }
 renderChannels();
 renderSlots();
@@ -283,9 +302,10 @@ renderSlots();
 function toggleFarm() {
 state.running = !state.running;
 if (state.running) {
-const live = state.channels.filter(channel => channel.live);
-state.slots[0] = live[0] ? live[0].id : null;
-state.slots[1] = live[1] ? live[1].id : null;
+const twitchLive = state.channels.filter(channel => channel.platform === "twitch" && channel.live);
+const kickLive = state.channels.filter(channel => channel.platform === "kick" && channel.live);
+state.slots = [twitchLive[0]?.id || null,twitchLive[1]?.id || null];
+state.kickSlots = [kickLive[0]?.id || null,kickLive[1]?.id || null];
 syncFarmControls();
 addLog("INFO",T("toastFarmStarted"));
 showToast(T("toastFarmStarted"));
@@ -439,12 +459,14 @@ if (page === "channels") renderChannels();
 if (page === "drops") renderDrops();
 if (page === "followers") renderFollowers();
 if (page === "logs") renderLogs();
-playSound("nav");
-}
+} 
 
 function tutorialStart() {
 state.tutorialStep = 0;
 document.getElementById("tutorialOverlay").classList.add("show");
+document.getElementById("tutorialCard").classList.add("show");
+document.getElementById("tutorialOverlay").setAttribute("aria-hidden","false");
+document.getElementById("tutorialCard").setAttribute("aria-hidden","false");
 showTutorialStep();
 }
 
@@ -481,51 +503,77 @@ return;
 }
 state.tutorialStep += 1;
 showTutorialStep();
-playSound("action");
 }
 
 function endTutorial() {
 localStorage.setItem("tf-tutorial-done","true");
 document.getElementById("tutorialOverlay").classList.remove("show");
+document.getElementById("tutorialCard").classList.remove("show");
+document.getElementById("tutorialOverlay").setAttribute("aria-hidden","true");
+document.getElementById("tutorialCard").setAttribute("aria-hidden","true");
 document.querySelectorAll(".tutorial-focus").forEach(element => element.classList.remove("tutorial-focus"));
 document.getElementById("activePanel").classList.toggle("visible",state.running);
 showToast(T("toastSaved"));
 }
 
-function playSound(kind = "tap") {
+async function loadSoundData() {
+if (state.soundData) return state.soundData;
+if (!state.soundLoading) {
+state.soundLoading = fetch("./sounds.json").then(response => {
+if (!response.ok) throw new Error("Не удалось загрузить звуки интерфейса.");
+return response.json();
+}).then(data => {
+if (data.license !== "CC0-1.0" || !data.files) throw new Error("Неверный архив звуков.");
+state.soundData = data;
+return data;
+});
+}
+return state.soundLoading;
+}
+async function playSound(kind = "tap") {
 if (!state.soundEnabled || state.soundVolume <= 0) return;
-const AudioCtx = window.AudioContext || window.webkitAudioContext;
-if (!AudioCtx) return;
-if (!state.audioContext) state.audioContext = new AudioCtx();
+const name = UI_SOUND_FILES[kind] ? kind : "tap";
+const file = UI_SOUND_FILES[name];
+try {
+if (!state.audioContext) {
+const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+if (!AudioContextClass) return;
+state.audioContext = new AudioContextClass();
+}
 const context = state.audioContext;
-if (context.state === "suspended") context.resume();
-const presets = {
-tap:{frequency:620,end:540,duration:.085,type:"sine",gain:.038},
-nav:{frequency:490,end:430,duration:.075,type:"sine",gain:.028},
-card:{frequency:580,end:500,duration:.065,type:"triangle",gain:.025},
-action:{frequency:560,end:760,duration:.14,type:"sine",gain:.05},
-toggle_on:{frequency:440,end:680,duration:.2,type:"sine",gain:.045},
-toggle_off:{frequency:520,end:360,duration:.18,type:"sine",gain:.035},
-select:{frequency:660,end:740,duration:.12,type:"sine",gain:.03},
-notification:{frequency:720,end:560,duration:.18,type:"sine",gain:.042},
-success:{frequency:620,end:920,duration:.2,type:"sine",gain:.045},
-error:{frequency:300,end:210,duration:.16,type:"triangle",gain:.04}
-};
-const sound = presets[kind] || presets.tap;
-const oscillator = context.createOscillator();
+const resumeTask = context.state === "suspended" ? context.resume() : Promise.resolve();
+const data = await loadSoundData();
+if (!state.soundBuffers[file]) {
+const encoded = data.files[file];
+if (!encoded) return;
+const binary = atob(encoded);
+const bytes = new Uint8Array(binary.length);
+for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+state.soundBuffers[file] = await context.decodeAudioData(bytes.buffer);
+}
+await resumeTask;
+const buffer = state.soundBuffers[file];
+const source = context.createBufferSource();
 const gain = context.createGain();
 const now = context.currentTime;
-const peak = sound.gain * (state.soundVolume / 100);
-oscillator.type = sound.type;
-oscillator.frequency.setValueAtTime(sound.frequency,now);
-oscillator.frequency.exponentialRampToValueAtTime(Math.max(30,sound.end),now + sound.duration);
-gain.gain.setValueAtTime(.0001,now);
-gain.gain.linearRampToValueAtTime(Math.max(.0002,peak),now + .018);
-gain.gain.exponentialRampToValueAtTime(.0001,now + sound.duration);
-oscillator.connect(gain);
+const duration = buffer.duration;
+const fade = Math.min(.004,duration / 2);
+const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
+gain.gain.setValueAtTime(0,now);
+gain.gain.linearRampToValueAtTime(volume,now + fade);
+if (duration > fade * 2) gain.gain.setValueAtTime(volume,now + duration - fade);
+gain.gain.linearRampToValueAtTime(0,now + duration);
+source.buffer = buffer;
+source.connect(gain);
 gain.connect(context.destination);
-oscillator.start(now);
-oscillator.stop(now + sound.duration + .02);
+source.onended = () => {
+source.disconnect();
+gain.disconnect();
+};
+source.start(now);
+} catch (error) {
+state.soundLoading = null;
+}
 }
 
 function updateSoundSettings() {
@@ -534,9 +582,46 @@ state.soundVolume = Number(document.getElementById("soundVolume").value);
 localStorage.setItem("tf-sounds",String(state.soundEnabled));
 localStorage.setItem("tf-volume",String(state.soundVolume));
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
-if (state.soundEnabled) playSound("toggle_on");
 }
 
+function animateSvgIcon(icon) {
+const name = icon.dataset.iconName;
+if (!name || typeof icon.animate !== "function") return;
+let frames;
+if (name === "refresh") frames = [{transform:"rotate(0deg)"},{transform:"rotate(360deg)"}];
+else if (name === "settings") frames = [{transform:"rotate(0deg)"},{transform:"rotate(60deg)"},{transform:"rotate(0deg)"}];
+else if (name === "plus" || name === "close") frames = [{transform:"rotate(0deg) scale(1)"},{transform:"rotate(90deg) scale(1.12)"},{transform:"rotate(0deg) scale(1)"}];
+else if (["stop","play","power","check"].includes(name)) frames = [{transform:"scale(.82)"},{transform:"scale(1.08)"},{transform:"scale(1)"}];
+else if (name === "external") frames = [{transform:"translate(0,0)"},{transform:"translate(3px,-3px)"},{transform:"translate(0,0)"}];
+else if (name === "login") frames = [{transform:"translate(0,0)"},{transform:"translate(3px,0)"},{transform:"translate(0,0)"}];
+else if (name === "logout") frames = [{transform:"translate(0,0)"},{transform:"translate(-3px,0)"},{transform:"translate(0,0)"}];
+else if (name === "swap") frames = [{transform:"translateX(0)"},{transform:"translateX(2.5px)"},{transform:"translateX(-2.5px)"},{transform:"translateX(0)"}];
+else if (["trash","folder","palette"].includes(name)) frames = [{transform:"rotate(-12deg)"},{transform:"rotate(6deg)"},{transform:"rotate(0deg)"}];
+else if (["drops","gift","coin","download","bets"].includes(name)) frames = [{transform:"translateY(0)"},{transform:"translateY(-3px)"},{transform:"translateY(0)"}];
+else frames = [{transform:"scale(.86)"},{transform:"scale(1.06)"},{transform:"scale(1)"}];
+icon.animate(frames,{duration:280,easing:"ease-out"});
+}
+function initRipples() {
+document.addEventListener("pointerdown",event => {
+if (event.button !== 0) return;
+const element = event.target.closest("button,.filter-button,.nav-button,.channel-card,.slot-card,.follower-card,.switch-row,select");
+if (!element || element.disabled) return;
+const rect = element.getBoundingClientRect();
+const size = Math.hypot(rect.width,rect.height) * 2;
+const ripple = document.createElement("span");
+ripple.className = "ripple-wave";
+ripple.style.setProperty("--ripple-x",(event.clientX - rect.left) + "px");
+ripple.style.setProperty("--ripple-y",(event.clientY - rect.top) + "px");
+ripple.style.setProperty("--ripple-size",size + "px");
+const primary = element.classList.contains("button-primary") || element.classList.contains("nav-button") && element.classList.contains("active");
+ripple.style.setProperty("--ripple-color",primary ? "rgba(255,255,255,.24)" : "rgba(167,139,250,.24)");
+element.querySelectorAll(":scope > .ripple-wave").forEach(wave => wave.remove());
+element.appendChild(ripple);
+ripple.addEventListener("animationend",() => ripple.remove(),{once:true});
+const icon = element.querySelector("svg[data-icon-name]");
+if (icon) animateSvgIcon(icon);
+},true);
+}
 function initWindowControls() {
 document.getElementById("minimizeWindow").addEventListener("click",() => {
 if (TAURI_WINDOW) TAURI_WINDOW.minimize();
@@ -583,7 +668,6 @@ showToast(T("toastUpdated"));
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.addEventListener("click",() => {
 state.dropFilter = button.dataset.dropFilter;
 renderDrops();
-playSound("select");
 }));
 document.getElementById("refreshFollowers").addEventListener("click",() => showToast(T("toastUpdated")));
 document.getElementById("followerInput").addEventListener("input",renderFollowers);
@@ -656,14 +740,17 @@ showToast(T("toastTarget"));
 }
 const clearSlot = event.target.closest("[data-clear-slot]");
 if (clearSlot) {
-state.slots[Number(clearSlot.dataset.clearSlot)] = null;
+const platform = clearSlot.dataset.clearSlotPlatform === "kick" ? "kick" : "twitch";
+const slots = platform === "kick" ? state.kickSlots : state.slots;
+slots[Number(clearSlot.dataset.clearSlot)] = null;
 renderSlots();
 renderChannels();
 }
 if (event.target.closest("button,.nav-button,.filter-button,.follower-add,select")) {
 const element = event.target.closest("button,.nav-button,.filter-button,.follower-add,select");
-if (element && !element.disabled && !element.classList.contains("window-control")) {
-const kind = element.classList.contains("nav-button") ? "nav" : element.classList.contains("button-primary") ? "action" : element.classList.contains("filter-button") ? "select" : "tap";
+if (element && !element.disabled) {
+const key = element.classList.contains("nav-button") ? "navButton" : element.classList.contains("window-control") ? "windowControl" : element.classList.contains("card-action") ? "cardAction" : element.classList.contains("button-primary") ? "primaryButton" : element.classList.contains("button-secondary") ? "secondaryButton" : element.classList.contains("follower-add") ? "followerAddButton" : "softButton";
+const kind = element.classList.contains("filter-button") ? "select" : UI_BUTTON_SOUND_MAP[key] || "tap";
 playSound(kind);
 }
 }
@@ -705,23 +792,32 @@ renderChannels();
 showToast(T("toastMoved"));
 }
 });
-document.querySelectorAll(".slot-card").forEach(slot => {
-slot.addEventListener("dragover",event => {
+["slotsGrid","kickSlotsGrid"].forEach(gridId => {
+const grid = document.getElementById(gridId);
+grid.addEventListener("dragover",event => {
+const slot = event.target.closest(".slot-card");
+if (!slot) return;
 event.preventDefault();
 slot.classList.add("drag-over");
 });
-slot.addEventListener("dragleave",() => slot.classList.remove("drag-over"));
-slot.addEventListener("drop",event => {
+grid.addEventListener("dragleave",event => {
+const slot = event.target.closest(".slot-card");
+if (slot && !slot.contains(event.relatedTarget)) slot.classList.remove("drag-over");
+});
+grid.addEventListener("drop",event => {
+const slot = event.target.closest(".slot-card");
+if (!slot) return;
 event.preventDefault();
 slot.classList.remove("drag-over");
-const channelId = event.dataTransfer.getData("text/plain");
-assignSlot(channelId,Number(slot.dataset.slot));
+assignSlot(event.dataTransfer.getData("text/plain"),Number(slot.dataset.slot),slot.dataset.slotPlatform);
 });
 });
 }
 
 function init() {
 applyIcons();
+initRipples();
+void loadSoundData().catch(() => {});
 initWindowControls();
 initEvents();
 document.getElementById("soundToggle").checked = state.soundEnabled;

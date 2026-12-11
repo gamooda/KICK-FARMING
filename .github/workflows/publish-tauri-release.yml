@@ -19,7 +19,7 @@ jobs:
       - name: Download Windows build artifacts
         uses: actions/download-artifact@v4
         with:
-          name: Twitch-Farming-Tauri-Windows
+          name: Twitch-Farming-Tauri-Portable
           path: dist
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
@@ -28,14 +28,10 @@ jobs:
       - name: Verify release files
         shell: pwsh
         run: |
-          $required = @(
-            "dist/tauri/Twitch Farming.exe",
-            "dist/tauri/Twitch Farming Setup.exe",
-            "dist/Twitch-Farming-Tauri-Windows.zip"
-          )
-          foreach ($file in $required) {
-            if (-not (Test-Path $file)) { throw "Required release asset is missing: $file" }
-          }
+          $file = "dist/Twitch.Farming.exe"
+          if (-not (Test-Path $file)) { throw "Portable executable is missing." }
+          $exe = Get-Item $file
+          if ($exe.Length -lt 100000) { throw "Portable executable is unexpectedly small." }
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
@@ -45,8 +41,5 @@ jobs:
           target_commitish: ${{ github.event.workflow_run.head_sha }}
           prerelease: true
           make_latest: false
-          files: |
-            dist/tauri/Twitch Farming.exe
-            dist/tauri/Twitch Farming Setup.exe
-            dist/Twitch-Farming-Tauri-Windows.zip
+          files: dist/Twitch.Farming.exe
           generate_release_notes: true

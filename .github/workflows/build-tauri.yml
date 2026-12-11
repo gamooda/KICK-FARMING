@@ -41,6 +41,16 @@ jobs:
       - name: Install Tauri CLI
         run: cargo install tauri-cli --version "^2" --locked
 
+      - name: Validate frontend sources
+        shell: pwsh
+        run: |
+          node --check tauri/ui/app.js
+          if ($LASTEXITCODE -ne 0) { throw "JavaScript validation failed." }
+          Get-Content tauri/ui/sounds.json -Raw | ConvertFrom-Json | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Audio data validation failed." }
+          Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Tauri configuration validation failed." }
+
       - name: Validate Rust project
         shell: pwsh
         run: |
@@ -49,36 +59,24 @@ jobs:
           cargo check --manifest-path tauri/src-tauri/Cargo.toml
           if ($LASTEXITCODE -ne 0) { throw "Rust validation failed." }
 
-      - name: Build Windows application and NSIS installer
+      - name: Build portable Windows executable
         shell: pwsh
         run: |
           Push-Location tauri
-          cargo tauri build --bundles nsis
+          cargo tauri build --no-bundle
           if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
           Pop-Location
           $exe = "tauri/src-tauri/target/release/twitch-farming.exe"
           if (-not (Test-Path $exe)) { throw "Standalone application executable was not created." }
-          $installer = Get-ChildItem "tauri/src-tauri/target/release/bundle/nsis" -Filter "*.exe" -File | Select-Object -First 1
-          if (-not $installer) { throw "NSIS installer was not created." }
-          New-Item -ItemType Directory -Force "dist/tauri" | Out-Null
-          Copy-Item $exe "dist/tauri/Twitch Farming.exe" -Force
-          Copy-Item $installer.FullName "dist/tauri/Twitch Farming Setup.exe" -Force
-          Get-ChildItem "dist/tauri" | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+          New-Item -ItemType Directory -Force "dist" | Out-Null
+          Copy-Item $exe "dist/Twitch.Farming.exe" -Force
+          Get-ChildItem "dist" -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
 
-      - name: Package portable files
-        shell: pwsh
-        run: |
-          Compress-Archive -Path "dist/tauri/*" -DestinationPath "dist/Twitch-Farming-Tauri-Windows.zip" -CompressionLevel Optimal -Force
-          if (-not (Test-Path "dist/Twitch-Farming-Tauri-Windows.zip")) { throw "ZIP package was not created." }
-
-      - name: Upload Windows build
+      - name: Upload portable executable
         uses: actions/upload-artifact@v4
         with:
-          name: Twitch-Farming-Tauri-Windows
-          path: |
-            dist/tauri/Twitch Farming.exe
-            dist/tauri/Twitch Farming Setup.exe
-            dist/Twitch-Farming-Tauri-Windows.zip
+          name: Twitch-Farming-Tauri-Portable
+          path: dist/Twitch.Farming.exe
           if-no-files-found: error
 
       - name: Publish release assets

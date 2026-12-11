@@ -31,25 +31,8 @@
 <div class="workspace">
 <aside class="sidebar">
 <div class="brand">
-<div class="brand-logo">
-<svg viewBox="0 0 48 48" role="img" aria-label="Twitch Farming">
-<defs>
-<linearGradient id="brandPurple" x1="5" y1="3" x2="43" y2="46" gradientUnits="userSpaceOnUse">
-<stop stop-color="#B36BFF"/>
-<stop offset="1" stop-color="#7136D8"/>
-</linearGradient>
-<filter id="brandShadow" x="-30%" y="-30%" width="160%" height="160%">
-<feGaussianBlur stdDeviation="1.5"/>
-</filter>
-</defs>
-<path d="M6 4h38v28L30 46H21V38H10L6 34Z" fill="#7136D8" opacity=".22" filter="url(#brandShadow)"/>
-<path d="M6 4h38v28L30 46H21V38H10L6 34Z" fill="url(#brandPurple)"/>
-<rect class="brand-eye brand-eye-left" x="17" y="13" width="5" height="13" rx=".7" fill="#211338"/>
-<rect class="brand-eye brand-eye-right" x="28" y="13" width="5" height="13" rx=".7" fill="#211338"/>
-</svg>
-</div>
+<a class="brand-logo" href="https://github.com/gamooda/KICK-FARMING" target="_blank" rel="noreferrer" aria-label="Twitch Farming"><img src="logo.svg" alt=""></a>
 <div class="brand-name">TWITCH FARMING</div>
-<div class="brand-caption">CHANNEL POINTS & DROPS</div>
 </div>
 <nav class="navigation" aria-label="Главное меню">
 <button class="nav-button active" data-page="channels"><span class="nav-icon" data-icon="channels"></span><span data-i18n="navChannels">Каналы</span></button>
@@ -69,7 +52,7 @@
 </div>
 <span class="account-online"></span>
 </div>
-<div class="sidebar-version">v1.0.0 · Tauri UI</div>
+<div class="sidebar-version">v1.0.0</div>
 </div>
 </aside>
 <main class="main-area">
@@ -82,8 +65,15 @@
 <section class="active-panel" id="activePanel">
 <div class="panel-heading"><span data-i18n="activeFarm">АКТИВНЫЙ ФАРМ СЕЙЧАС</span><span class="panel-meta" id="rotationCaption">РОТАЦИЯ · 30:00</span></div>
 <div class="slots-grid" id="slotsGrid">
-<div class="slot-card" data-slot="0"><div class="slot-overline">СЛОТ 1</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
-<div class="slot-card" data-slot="1"><div class="slot-overline">СЛОТ 2</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+<div class="slot-card" data-slot="0" data-slot-platform="twitch"><div class="slot-overline">СЛОТ 1</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+<div class="slot-card" data-slot="1" data-slot-platform="twitch"><div class="slot-overline">СЛОТ 2</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+</div>
+</section>
+<section class="active-panel kick-active-panel" id="kickActivePanel">
+<div class="panel-heading"><span>АКТИВНЫЙ ФАРМ KICK</span><span class="panel-meta" id="kickStatus">ОЖИДАНИЕ ЭФИРОВ KICK</span></div>
+<div class="slots-grid" id="kickSlotsGrid">
+<div class="slot-card" data-slot="0" data-slot-platform="kick"><div class="slot-overline">СЛОТ 1</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
+<div class="slot-card" data-slot="1" data-slot-platform="kick"><div class="slot-overline">СЛОТ 2</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="dropChannelHere">Перетащи канал сюда</span></div></div>
 </div>
 </section>
 <div class="section-line"><h2 data-i18n="channelList">Список каналов</h2><span class="section-hint" data-i18n="reorderHint">Перетащи карточки или выбери две, чтобы поменять местами.</span></div>
@@ -226,14 +216,12 @@
 </div>
 <div id="modalRoot"></div>
 <div class="toast" id="toast"></div>
-<div class="tutorial-overlay" id="tutorialOverlay" aria-hidden="true">
-<div class="tutorial-scrim"></div>
-<div class="tutorial-card">
+<div class="tutorial-overlay" id="tutorialOverlay" aria-hidden="true"><div class="tutorial-scrim"></div></div>
+<div class="tutorial-card" id="tutorialCard" aria-hidden="true">
 <div class="tutorial-top"><span data-i18n="tutorialLabel">ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ</span><strong id="tutorialProgress">1 / 6</strong></div>
 <h2 id="tutorialStepTitle">Добавление каналов</h2>
 <p id="tutorialStepText">Добавляй стримеров кнопкой «Добавить канал» или через список фолловеров.</p>
 <div class="tutorial-actions"><button class="text-button" id="skipTutorial" data-i18n="skip">Пропустить</button><button class="button button-primary" id="nextTutorial" data-i18n="next">Далее</button></div>
-</div>
 </div>
 <script src="app.js"></script>
 </body>

@@ -39,6 +39,6 @@
         "type": "downloadBootstrapper"
       }
     },
-    "icon": []
+    "icon": ["icons/icon.ico"]
   }
 }
