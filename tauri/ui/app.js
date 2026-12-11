@@ -552,25 +552,24 @@ for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.cha
 state.soundBuffers[file] = await context.decodeAudioData(bytes.buffer);
 }
 await resumeTask;
-const buffer = state.soundBuffers[file];
-const source = context.createBufferSource();
-const gain = context.createGain();
-const now = context.currentTime;
-const duration = buffer.duration;
-const fade = Math.min(.004,duration / 2);
+const original = state.soundBuffers[file];
+const frameCount = original.length;
+const fadeFrames = Math.min(Math.max(1,Math.floor(original.sampleRate * .004)),Math.max(1,Math.floor(frameCount / 2)));
 const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
-gain.gain.setValueAtTime(0,now);
-gain.gain.linearRampToValueAtTime(volume,now + fade);
-if (duration > fade * 2) gain.gain.setValueAtTime(volume,now + duration - fade);
-gain.gain.linearRampToValueAtTime(0,now + duration);
-source.buffer = buffer;
-source.connect(gain);
-gain.connect(context.destination);
-source.onended = () => {
-source.disconnect();
-gain.disconnect();
-};
-source.start(now);
+const processed = context.createBuffer(original.numberOfChannels,frameCount,original.sampleRate);
+for (let channel = 0; channel < original.numberOfChannels; channel += 1) {
+const sourceSamples = original.getChannelData(channel);
+const outputSamples = processed.getChannelData(channel);
+for (let frame = 0; frame < frameCount; frame += 1) {
+const envelope = Math.min(1,(frame + 1) / fadeFrames,(frameCount - frame) / fadeFrames);
+outputSamples[frame] = sourceSamples[frame] * volume * envelope;
+}
+}
+const source = context.createBufferSource();
+source.buffer = processed;
+source.connect(context.destination);
+source.onended = () => source.disconnect();
+source.start();
 } catch (error) {
 state.soundLoading = null;
 }
