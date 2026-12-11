@@ -343,7 +343,15 @@ const q = document.getElementById("followerInput").value.trim().toLowerCase();
 return !q || (follower.name + " " + follower.login).toLowerCase().includes(q);
 }).map(follower => {
 const platform = follower.platform === "kick" ? "kick" : "twitch";
-return '<article class="follower-card ' + (follower.live ? "live" : "") + '"><div class="follower-avatar tone-' + follower.tone + '">' + escapeHTML(follower.name.slice(0,1).toUpperCase()) + '</div><div class="follower-content"><strong class="follower-name">' + escapeHTML(follower.name) + '</strong><span class="follower-login">@' + escapeHTML(follower.login) + '</span><div class="follower-tags"><span class="platform-badge ' + platform + '">' + T(platform) + '</span></div></div><div class="follower-side">' + (follower.live ? '<span class="follower-live">' + T("live") + '</span>' : '<span class="follower-live" style="color:#777186">' + T("offline") + '</span>') + '<button class="follower-add ' + (follower.added ? "added" : "") + '" data-follow-add="' + escapeHTML(follower.login) + '">' + T(follower.added ? "addedLabel" : "addToChannels") + '</button></div></article>';
+const platformText = platform.toUpperCase();
+const login = follower.login.replace(/^kick:/i,"");
+const channel = state.channels.find(item => item.login === follower.login && item.platform === platform);
+const meta = [platformText,"@" + login];
+if (follower.live && channel && channel.game) meta.push(channel.game.slice(0,28));
+const liveBadge = follower.live ? '<span class="follower-live">● ' + T("live") + '</span>' : "";
+const buttonIcon = svgIcon(follower.added ? "check" : "plus");
+const button = '<button class="follower-add ' + (follower.added ? "added" : "") + '" data-follow-add="' + escapeHTML(follower.login) + '" aria-label="' + escapeHTML(T(follower.added ? "addedLabel" : "add")) + '"' + (follower.added ? " disabled" : "") + '>' + buttonIcon + '<span>' + T(follower.added ? "addedLabel" : "add") + '</span></button>';
+return '<article class="follower-card ' + (follower.added ? "added " : "") + (follower.live ? "live" : "") + '"><div class="follower-avatar tone-' + follower.tone + '">' + escapeHTML(follower.name.slice(0,1).toUpperCase()) + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.name) + '</strong><span class="follower-platform-badge ' + platform + '">' + platformText + '</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
 }).join("");
 document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
 }
@@ -583,6 +591,38 @@ localStorage.setItem("tf-volume",String(state.soundVolume));
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
 }
 
+function playNavigationSound() {
+if (!state.soundEnabled || state.soundVolume <= 0) return;
+const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+if (!AudioContextClass) return;
+if (!state.audioContext) state.audioContext = new AudioContextClass();
+const context = state.audioContext;
+if (context.state === "suspended") context.resume().catch(() => {});
+const now = context.currentTime;
+const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
+const createTone = (startFrequency,endFrequency,peakGain) => {
+const oscillator = context.createOscillator();
+const gain = context.createGain();
+oscillator.type = "sine";
+oscillator.frequency.setValueAtTime(startFrequency,now);
+oscillator.frequency.exponentialRampToValueAtTime(endFrequency,now + .22);
+gain.gain.setValueAtTime(.000001,now);
+gain.gain.linearRampToValueAtTime(peakGain * volume,now + .024);
+gain.gain.setValueAtTime(peakGain * volume * .78,now + .105);
+gain.gain.exponentialRampToValueAtTime(.000001,now + .24);
+oscillator.connect(gain);
+gain.connect(context.destination);
+oscillator.onended = () => {
+oscillator.disconnect();
+gain.disconnect();
+};
+oscillator.start(now);
+oscillator.stop(now + .26);
+};
+createTone(196,164.81,.075);
+createTone(98,82.41,.018);
+}
+
 function animateSvgIcon(icon) {
 const name = icon.dataset.iconName;
 if (!name || typeof icon.animate !== "function") return;
@@ -649,6 +689,20 @@ const rippleAnimation = ripple.animate(rippleFrames,{duration:380,easing:"linear
 rippleAnimation.onfinish = () => ripple.remove();
 const icon = element.querySelector("svg[data-icon-name]");
 if (icon) animateSvgIcon(icon);
+},true);
+}
+function initNativeWebView() {
+document.addEventListener("contextmenu",event => {
+event.preventDefault();
+event.stopPropagation();
+},true);
+window.addEventListener("keydown",event => {
+const key = String(event.key || "").toLowerCase();
+const modifier = event.ctrlKey || event.metaKey;
+const blocked = modifier && ["p","s","r"].includes(key) || key === "f5" || event.altKey && key === "arrowleft";
+if (!blocked) return;
+event.preventDefault();
+event.stopPropagation();
 },true);
 }
 function initWindowControls() {
@@ -780,7 +834,8 @@ const element = event.target.closest("button,.nav-button,.filter-button,.followe
 if (element && !element.disabled) {
 const key = element.classList.contains("nav-button") ? "navButton" : element.classList.contains("window-control") ? "windowControl" : element.classList.contains("card-action") ? "cardAction" : element.classList.contains("button-primary") ? "primaryButton" : element.classList.contains("button-secondary") ? "secondaryButton" : element.classList.contains("follower-add") ? "followerAddButton" : "softButton";
 const kind = element.classList.contains("filter-button") ? "select" : UI_BUTTON_SOUND_MAP[key] || "tap";
-playSound(kind);
+if (element.classList.contains("nav-button")) playNavigationSound();
+else playSound(kind);
 }
 }
 });
@@ -845,6 +900,7 @@ assignSlot(event.dataTransfer.getData("text/plain"),Number(slot.dataset.slot),sl
 
 function init() {
 applyIcons();
+initNativeWebView();
 initRipples();
 void loadSoundData().catch(() => {});
 initWindowControls();

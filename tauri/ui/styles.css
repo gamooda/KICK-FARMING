@@ -1,5 +1,6 @@
 :root{font-family:"Segoe UI",Arial,sans-serif;color:#f0edf7;background:#0c0c15;font-size:12px;font-synthesis:none;text-rendering:optimizeLegibility;--bg:#0c0c15;--sidebar:#11101b;--surface:#16151d;--surface-2:#1b1929;--surface-3:#211e2c;--line:#37314d;--muted:#918ba2;--muted-2:#a49db3;--accent:#8b5cf6;--accent-2:#7c3aed;--accent-soft:#352253;--green:#6fd7ae;--red:#ff8593;--gold:#f2c56e}
-*{box-sizing:border-box}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none}
+input,textarea,#logOutput,#logOutput *{-webkit-user-select:text;user-select:text}
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg)}
 button,input,select,textarea{font:inherit}
 button{cursor:pointer}
@@ -37,7 +38,7 @@ button{cursor:pointer}
 .nav-button{height:44px;min-height:44px;width:100%;display:flex;align-items:center;gap:12px;padding:8px 10px;text-align:left;border:1px solid transparent;border-radius:10px;background:transparent;color:#AFA9C0;font-size:14px;font-weight:650;transition:background .16s,border-color .16s,color .16s,transform .16s}
 .nav-button .nav-icon{width:20px;height:20px;display:grid;place-items:center;color:#9b91b0}
 .nav-button svg{width:20px;height:20px}
-.nav-button:hover{background:#211d31;border-color:#302944;color:#fff;transform:translateX(1px)}
+.nav-button:hover{background:#211d31;border-color:#302944;color:#fff;transform:none}
 .nav-button.active{background:#352253;border-color:#65448f;color:#e7d8ff}
 .nav-button.active .nav-icon{color:#d1b2ff}
 .nav-button.active:hover{background:#3b275f}
@@ -175,19 +176,24 @@ button{cursor:pointer}
 .field::placeholder{color:#777186}
 .follower-input{flex:1}
 .followers-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-content:start}
-.follower-card{min-width:0;min-height:70px;display:flex;align-items:center;gap:9px;padding:9px;border:1px solid #37314d;border-radius:11px;background:linear-gradient(135deg,#1b1929,#14131f);transition:border-color .16s,background .16s}
+.follower-card{width:100%;height:72px;min-height:72px;display:flex;align-items:center;gap:5px;padding:6px 7px;border:1px solid #37314d;border-radius:11px;background:linear-gradient(135deg,#1b1929,#14131f);transition:border-color .16s,background .16s}
 .follower-card:hover{border-color:#70569b}
+.follower-card.added{background:linear-gradient(135deg,#261e38,#171522);border-color:#7655a5}
 .follower-card.live{border:2px solid #d94b69;background:linear-gradient(135deg,#38202c,#1b1520)}
-.follower-avatar{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:1px solid #665083;border-radius:50%;background:#29243a;color:#d8c7f6;font-size:14px;font-weight:850}
-.follower-content{min-width:0;flex:1}
-.follower-name{display:block;color:#f1edf8;font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.follower-login{display:block;margin-top:2px;color:#918ba2;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.follower-tags{display:flex;gap:4px;margin-top:4px}
-.follower-tags .platform-badge{font-size:7px;padding:2px 4px}
-.follower-side{display:flex;align-items:flex-end;flex-direction:column;gap:5px}
-.follower-live{color:#ff8593;font-size:8px;font-weight:900}
-.follower-add{min-height:24px;padding:3px 6px;border:1px solid #383744;border-radius:6px;background:#22212b;color:#c4bfcc;font-size:8px;font-weight:750}
-.follower-add.added{background:#302345;border-color:#7655a5;color:#dccaff}
+.follower-card.live:hover{border-color:#ff6a86;background:linear-gradient(135deg,#442332,#211722)}
+.follower-avatar{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:0;border-radius:50%;background:#29243a;color:#c9b8f0;font-size:14px;font-weight:800}
+.follower-content{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:3px}
+.follower-title-row{min-width:0;display:flex;align-items:center;gap:4px}
+.follower-name{min-width:0;flex:1;display:block;color:#f1edf8;font-size:11px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.follower-meta{display:block;min-width:0;color:#9e96b0;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.follower-platform-badge{flex:0 0 auto;padding:2px 5px;border:1px solid transparent;border-radius:6px;font-size:8px;font-weight:900;white-space:nowrap}
+.follower-platform-badge.twitch{color:#e5d7ff;background:#33224e;border-color:#7550a7}
+.follower-platform-badge.kick{color:#d6ffe9;background:#183b2b;border-color:#2d8a5e}
+.follower-live{flex:0 0 auto;padding:2px 5px;border:1px solid #ff718c;border-radius:6px;background:#b82e50;color:#fff;font-size:9px;font-weight:900;white-space:nowrap}
+.follower-add{width:76px;min-width:76px;height:25px;min-height:25px;flex:0 0 76px;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:3px 5px;border:1px solid #383744;border-radius:6px;background:#22212b;color:#c4bfcc;font-size:8px;font-weight:700;white-space:nowrap}
+.follower-add svg{width:14px;height:14px;flex:0 0 14px}
+.follower-add:hover:not(:disabled){background:#2d2a38;border-color:#575164}
+.follower-add.added,.follower-add:disabled{background:#302345;border-color:#7655a5;color:#dccaff;font-weight:800;opacity:1;cursor:default}
 .settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
 .settings-column{display:flex;flex-direction:column;gap:10px;min-width:0}
 .setting-card{min-width:0;padding:11px 12px 12px;border:1px solid #37314d;border-radius:11px;background:linear-gradient(135deg,#1b1929,#14131f)}
@@ -283,11 +289,11 @@ button{cursor:pointer}
 .tutorial-focus{position:relative!important;z-index:155!important;box-shadow:0 0 0 4px #a36bff!important}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 @keyframes modalIn{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
-@media(max-width:1120px){.sidebar{width:220px;min-width:220px}.page-heading{padding-left:15px;padding-right:15px}.page-body{padding-left:15px;padding-right:15px}.followers-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.section-hint{max-width:50%}}
+@media(max-width:1120px){.sidebar{width:238px;min-width:238px}.page-heading{padding-left:15px;padding-right:15px}.page-body{padding-left:15px;padding-right:15px}.followers-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.section-hint{max-width:50%}}
 @media(max-height:760px){.feed-grid{height:116px;min-height:116px}.channels-grid{min-height:110px}.page-heading{min-height:58px;padding-top:11px}.channels-body{padding-top:9px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}
 .brand-logo{display:block;flex:0 0 52px}
-.brand-logo img{display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 2px #0002)}
+.brand-logo img{display:block;width:100%;height:100%;object-fit:contain}
 .brand-name{color:#F5F1FF;font-size:15px;font-weight:800;letter-spacing:1.2px}
 .navigation{gap:6px;margin-top:8px}
 .nav-button{min-height:44px;height:44px;padding:8px 10px;font-size:14px;font-weight:650;gap:12px}
@@ -327,3 +333,12 @@ button{cursor:pointer}
 @media(max-height:760px){.active-panel{margin-bottom:8px}.feed-grid{height:108px;min-height:108px}.channels-grid{min-height:100px}}
 
 .account-name{color:#E8E2F2;font-size:14px;font-weight:700;padding:1px 0}
+
+.brand-logo{width:52px;height:52px;flex:0 0 52px;margin:0 auto 6px}
+.brand-logo img{width:100%;height:100%;display:block;object-fit:contain}
+.brand-name{font-size:15px;font-weight:800;letter-spacing:1.2px}
+.navigation{gap:6px;margin-top:8px}
+.nav-button{width:100%;height:44px;min-height:44px;padding:8px 10px;font-size:14px;font-weight:650;gap:12px}
+.nav-button .nav-icon,.nav-button svg{width:20px;height:20px}
+.followers-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:1120px){.followers-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
