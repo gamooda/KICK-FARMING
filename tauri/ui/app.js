@@ -600,16 +600,16 @@ const context = state.audioContext;
 if (context.state === "suspended") context.resume().catch(() => {});
 const now = context.currentTime;
 const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
-const createTone = (startFrequency,endFrequency,peakGain) => {
+const createTone = (frequency,peakGain,detune = 0) => {
 const oscillator = context.createOscillator();
 const gain = context.createGain();
 oscillator.type = "sine";
-oscillator.frequency.setValueAtTime(startFrequency,now);
-oscillator.frequency.exponentialRampToValueAtTime(endFrequency,now + .22);
-gain.gain.setValueAtTime(.000001,now);
-gain.gain.linearRampToValueAtTime(peakGain * volume,now + .024);
-gain.gain.setValueAtTime(peakGain * volume * .78,now + .105);
-gain.gain.exponentialRampToValueAtTime(.000001,now + .24);
+oscillator.frequency.setValueAtTime(frequency,now);
+oscillator.detune.setValueAtTime(detune,now);
+gain.gain.setValueAtTime(0,now);
+gain.gain.linearRampToValueAtTime(peakGain * volume,now + .045);
+gain.gain.setTargetAtTime(peakGain * volume * .72,now + .045,.055);
+gain.gain.setTargetAtTime(.000001,now + .16,.075);
 oscillator.connect(gain);
 gain.connect(context.destination);
 oscillator.onended = () => {
@@ -617,10 +617,10 @@ oscillator.disconnect();
 gain.disconnect();
 };
 oscillator.start(now);
-oscillator.stop(now + .26);
+oscillator.stop(now + .52);
 };
-createTone(196,164.81,.075);
-createTone(98,82.41,.018);
+createTone(130.81,.055);
+createTone(65.41,.018,-3);
 }
 
 function animateSvgIcon(icon) {
