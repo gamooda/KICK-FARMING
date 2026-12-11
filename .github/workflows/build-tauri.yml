@@ -44,8 +44,22 @@ jobs:
         run: |
           node --check tauri/ui/app.js
           if ($LASTEXITCODE -ne 0) { throw "JavaScript validation failed." }
-          Get-Content tauri/ui/sounds.json -Raw | ConvertFrom-Json | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Audio data validation failed." }
+          $requiredSounds = @(
+            "press.ogg",
+            "select.ogg",
+            "toggle-on.ogg",
+            "toggle-off.ogg",
+            "open.ogg",
+            "close.ogg",
+            "notification.ogg",
+            "success.ogg",
+            "reward.ogg",
+            "error.ogg",
+            "LICENSE-AUDIO.txt"
+          )
+          foreach ($file in $requiredSounds) {
+            if (-not (Test-Path ("tauri/ui/sounds/" + $file))) { throw "Required UI sound is missing: $file" }
+          }
           Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Tauri configuration validation failed." }
 

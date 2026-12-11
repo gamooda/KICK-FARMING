@@ -48,8 +48,8 @@ searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inven
 const T = key => (I18N[state.language] && I18N[state.language][key]) || I18N.ru[key] || key;
 const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 const svgIcon = (name, className = "") => '<svg class="' + className + '" data-icon-name="' + name + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (name === "refresh" || name === "settings" || name === "plus" || name === "stop" ? "2" : "1.8") + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (SVG_ICON_PATHS[name] || SVG_ICON_PATHS.about) + '</svg>';
-const UI_SOUND_FILES = {tap:"click1.wav",nav:"mouserelease1.wav",card:"click2.wav",action:"click3.wav",toggle_on:"switch1.wav",toggle_off:"switch2.wav",select:"rollover1.wav",notification:"rollover2.wav",success:"click3.wav",error:"click2.wav"};
-const UI_SOUND_DURATIONS = {tap:103,nav:86,card:57,action:89,toggle_on:324,toggle_off:318,select:237,notification:62,success:89,error:57};
+const UI_SOUND_FILES = {tap:"press.ogg",nav:"select.ogg",card:"press.ogg",action:"press.ogg",toggle_on:"toggle-on.ogg",toggle_off:"toggle-off.ogg",select:"select.ogg",notification:"notification.ogg",success:"success.ogg",reward:"reward.ogg",error:"error.ogg",modal_open:"open.ogg",modal_close:"close.ogg"};
+const UI_SOUND_LEVELS = {tap:.34,nav:.44,card:.28,action:.36,toggle_on:.36,toggle_off:.33,select:.38,notification:.38,success:.42,reward:.46,error:.38,modal_open:.36,modal_close:.33};
 const UI_BUTTON_SOUND_MAP = {navButton:"nav",primaryButton:"action",secondaryButton:"tap",dangerButton:"tap",cardAction:"card",dropAddButton:"action",followerAddButton:"action",followerAddedButton:"tap",softButton:"card",windowControl:"nav",dropsFocusClearButton:"card"};
 const money = value => Number(value || 0).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US");
 const channelSeed = [
@@ -126,8 +126,6 @@ timerId:null,
 toastId:null,
 tutorialStep:0,
 audioContext:null,
-soundData:null,
-soundLoading:null,
 soundBuffers:{}
 };
 
@@ -188,7 +186,8 @@ const time = now.toLocaleTimeString("en-GB",{hour12:false});
 state.logs.unshift({time,level,message});
 renderLogs();
 if (level === "ERROR") playSound("error");
-if (level === "SUCCESS") playSound("success");
+else if (level === "SUCCESS") playSound("success");
+else if (level === "REWARD" || level === "DROP") playSound("reward");
 }
 
 function renderFeeds() {
@@ -370,13 +369,17 @@ document.getElementById("logOutput").innerHTML = filtered.map(line => '<div clas
 function openModal(title,message,content,actions) {
 const root = document.getElementById("modalRoot");
 root.innerHTML = '<div class="modal-overlay"><section class="modal-card"><h2 class="modal-title">' + escapeHTML(title) + '</h2><p class="modal-message">' + escapeHTML(message) + '</p>' + content + '<div class="modal-footer">' + actions + '</div></section></div>';
+playSound("modal_open");
 root.querySelector(".modal-overlay").addEventListener("click",event => {
 if (event.target.classList.contains("modal-overlay")) closeModal();
 });
 }
 
 function closeModal() {
-document.getElementById("modalRoot").innerHTML = "";
+const root = document.getElementById("modalRoot");
+const wasOpen = root.childElementCount > 0;
+root.innerHTML = "";
+if (wasOpen) playSound("modal_close");
 }
 
 function openAddModal() {
@@ -524,24 +527,10 @@ document.getElementById("activePanel").classList.toggle("visible",state.running)
 showToast(T("toastSaved"));
 }
 
-async function loadSoundData() {
-if (state.soundData) return state.soundData;
-if (!state.soundLoading) {
-state.soundLoading = fetch("./sounds.json").then(response => {
-if (!response.ok) throw new Error("Не удалось загрузить звуки интерфейса.");
-return response.json();
-}).then(data => {
-if (data.license !== "CC0-1.0" || !data.files) throw new Error("Неверный архив звуков.");
-state.soundData = data;
-return data;
-});
-}
-return state.soundLoading;
-}
 async function playSound(kind = "tap") {
 if (!state.soundEnabled || state.soundVolume <= 0) return;
-const name = UI_SOUND_FILES[kind] ? kind : "tap";
-const file = UI_SOUND_FILES[name];
+const cue = UI_SOUND_FILES[kind] ? kind : "tap";
+const file = UI_SOUND_FILES[cue];
 try {
 if (!state.audioContext) {
 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -550,37 +539,150 @@ state.audioContext = new AudioContextClass();
 }
 const context = state.audioContext;
 const resumeTask = context.state === "suspended" ? context.resume() : Promise.resolve();
-const data = await loadSoundData();
 if (!state.soundBuffers[file]) {
-const encoded = data.files[file];
-if (!encoded) return;
-const binary = atob(encoded);
-const bytes = new Uint8Array(binary.length);
-for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-state.soundBuffers[file] = await context.decodeAudioData(bytes.buffer);
+state.soundBuffers[file] = fetch("./sounds/" + file).then(response => {
+if (!response.ok) throw new Error("UI sound asset is unavailable.");
+return response.arrayBuffer();
+}).then(buffer => context.decodeAudioData(buffer));
+}
+let buffer;
+try {
+buffer = await state.soundBuffers[file];
+} catch (error) {
+delete state.soundBuffers[file];
+throw error;
 }
 await resumeTask;
-const original = state.soundBuffers[file];
-const frameCount = original.length;
-const fadeFrames = Math.min(Math.max(1,Math.floor(original.sampleRate * .004)),Math.max(1,Math.floor(frameCount / 2)));
-const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
-const processed = context.createBuffer(original.numberOfChannels,frameCount,original.sampleRate);
-for (let channel = 0; channel < original.numberOfChannels; channel += 1) {
-const sourceSamples = original.getChannelData(channel);
-const outputSamples = processed.getChannelData(channel);
-for (let frame = 0; frame < frameCount; frame += 1) {
-const envelope = Math.min(1,(frame + 1) / fadeFrames,(frameCount - frame) / fadeFrames);
-outputSamples[frame] = sourceSamples[frame] * volume * envelope;
-}
-}
+const now = context.currentTime;
+const duration = buffer.duration;
+const fadeIn = Math.min(.014,duration * .08);
+const fadeOut = Math.min(.055,duration * .16);
+const volume = Math.max(0,Math.min(1,state.soundVolume / 100 * UI_SOUND_LEVELS[cue]));
 const source = context.createBufferSource();
-source.buffer = processed;
-source.connect(context.destination);
-source.onended = () => source.disconnect();
-source.start();
+const gain = context.createGain();
+gain.gain.setValueAtTime(0,now);
+gain.gain.linearRampToValueAtTime(volume,now + fadeIn);
+gain.gain.setValueAtTime(volume,now + duration - fadeOut);
+gain.gain.linearRampToValueAtTime(0,now + duration);
+source.buffer = buffer;
+source.connect(gain);
+gain.connect(context.destination);
+source.onended = () => {
+source.disconnect();
+gain.disconnect();
+};
+source.start(now);
 } catch (error) {
-state.soundLoading = null;
 }
+}
+function initTwitchLogo() {
+const logo = document.getElementById("twitchLogo");
+if (!logo) return;
+const body = document.getElementById("logoBody");
+const screen = document.getElementById("logoScreen");
+const eyeLeft = document.getElementById("logoEyeLeft");
+const eyeRight = document.getElementById("logoEyeRight");
+const baseBody = [[5,1.5],[22,1.5],[22,13.5],[17,18.5],[12,18.5],[9,21.5],[9,18.5],[5,18.5]];
+const baseScreen = [[7.5,4],[19.5,4],[19.5,12.5],[16.2,15.8],[12.2,15.8],[10.2,17.8],[10.2,15.8],[7.5,15.8]];
+let hovered = false;
+let lookX = 0;
+let lookY = 0;
+let targetX = 0;
+let targetY = 0;
+let eyeHeight = 4.8;
+let targetEyeHeight = 4.8;
+let actionUntil = 0;
+let blinkUntil = 0;
+let blinkPhase = 0;
+let nextAction = performance.now() / 1000 + 2.2 + Math.random() * 1.8;
+const gazeFromPointer = event => {
+const bounds = logo.getBoundingClientRect();
+const width = Math.max(1,bounds.width);
+const height = Math.max(1,bounds.height);
+targetX = Math.max(-1.5,Math.min(1.5,((event.clientX - bounds.left) / width - .5) * 3));
+targetY = Math.max(-.8,Math.min(.8,((event.clientY - bounds.top) / height - .5) * 1.6));
+};
+const drawPolygon = (element,points,offsetX,offsetY) => {
+element.setAttribute("points",points.map(point => (point[0] + offsetX).toFixed(3) + "," + (point[1] + offsetY).toFixed(3)).join(" "));
+};
+const tick = () => {
+const now = performance.now() / 1000;
+if (hovered) {
+blinkPhase = 0;
+targetEyeHeight = 3.2;
+eyeHeight += (targetEyeHeight - eyeHeight) * .28;
+} else if (blinkPhase === 1) {
+eyeHeight += (.3 - eyeHeight) * .82;
+if (eyeHeight <= .55) {
+eyeHeight = .3;
+blinkPhase = 2;
+blinkUntil = now + .12;
+}
+} else if (blinkPhase === 2) {
+eyeHeight = .3;
+if (now >= blinkUntil) blinkPhase = 3;
+} else if (blinkPhase === 3) {
+eyeHeight += (4.8 - eyeHeight) * .38;
+if (eyeHeight >= 4.55) {
+eyeHeight = 4.8;
+blinkPhase = 0;
+}
+} else {
+if (now >= actionUntil) {
+targetX = 0;
+targetY = 0;
+targetEyeHeight = 4.8;
+if (now >= nextAction) {
+const actionIndex = Math.floor(Math.random() * 3);
+nextAction = now + 2.2 + Math.random() * 1.8;
+if (actionIndex === 0) {
+actionUntil = now + .65 + Math.random() * .55;
+targetX = -1.5 + Math.random() * 3;
+targetY = -.8 + Math.random() * 1.6;
+} else if (actionIndex === 1) {
+actionUntil = now + .65 + Math.random() * .55;
+targetEyeHeight = 2.2;
+} else {
+blinkPhase = 1;
+}
+}
+}
+eyeHeight += (targetEyeHeight - eyeHeight) * .28;
+}
+lookX += (targetX - lookX) * .2;
+lookY += (targetY - lookY) * .2;
+const parallaxX = lookX * .35;
+const parallaxY = lookY * .35;
+drawPolygon(body,baseBody,parallaxX,parallaxY);
+drawPolygon(screen,baseScreen,parallaxX,parallaxY);
+const eyeY = 7.2 + (4.8 - eyeHeight) / 2 + parallaxY + lookY;
+const eyeX = parallaxX + lookX;
+eyeLeft.setAttribute("x",(10.6 + eyeX).toFixed(3));
+eyeRight.setAttribute("x",(15.2 + eyeX).toFixed(3));
+eyeLeft.setAttribute("y",eyeY.toFixed(3));
+eyeRight.setAttribute("y",eyeY.toFixed(3));
+eyeLeft.setAttribute("height",eyeHeight.toFixed(3));
+eyeRight.setAttribute("height",eyeHeight.toFixed(3));
+};
+logo.addEventListener("pointerenter",event => {
+hovered = true;
+gazeFromPointer(event);
+});
+logo.addEventListener("pointermove",event => {
+if (hovered) gazeFromPointer(event);
+});
+logo.addEventListener("pointerleave",() => {
+hovered = false;
+targetX = 0;
+targetY = 0;
+targetEyeHeight = 4.8;
+actionUntil = 0;
+blinkUntil = 0;
+blinkPhase = 0;
+nextAction = performance.now() / 1000 + 2.2 + Math.random() * 1.8;
+});
+tick();
+window.setInterval(tick,30);
 }
 
 function updateSoundSettings() {
@@ -589,38 +691,6 @@ state.soundVolume = Number(document.getElementById("soundVolume").value);
 localStorage.setItem("tf-sounds",String(state.soundEnabled));
 localStorage.setItem("tf-volume",String(state.soundVolume));
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
-}
-
-function playNavigationSound() {
-if (!state.soundEnabled || state.soundVolume <= 0) return;
-const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-if (!AudioContextClass) return;
-if (!state.audioContext) state.audioContext = new AudioContextClass();
-const context = state.audioContext;
-if (context.state === "suspended") context.resume().catch(() => {});
-const now = context.currentTime;
-const volume = Math.max(0,Math.min(1,state.soundVolume / 100));
-const createTone = (frequency,peakGain,detune = 0) => {
-const oscillator = context.createOscillator();
-const gain = context.createGain();
-oscillator.type = "sine";
-oscillator.frequency.setValueAtTime(frequency,now);
-oscillator.detune.setValueAtTime(detune,now);
-gain.gain.setValueAtTime(0,now);
-gain.gain.linearRampToValueAtTime(peakGain * volume,now + .045);
-gain.gain.setTargetAtTime(peakGain * volume * .72,now + .045,.055);
-gain.gain.setTargetAtTime(.000001,now + .16,.075);
-oscillator.connect(gain);
-gain.connect(context.destination);
-oscillator.onended = () => {
-oscillator.disconnect();
-gain.disconnect();
-};
-oscillator.start(now);
-oscillator.stop(now + .52);
-};
-createTone(130.81,.055);
-createTone(65.41,.018,-3);
 }
 
 function animateSvgIcon(icon) {
@@ -831,11 +901,13 @@ renderChannels();
 }
 if (event.target.closest("button,.nav-button,.filter-button,.follower-add,select")) {
 const element = event.target.closest("button,.nav-button,.filter-button,.follower-add,select");
-if (element && !element.disabled) {
+if (element && !element.disabled && !element.closest(".modal-overlay")) {
+const opensModal = element.id === "addChannelBtn" || element.dataset.action === "edit" || element.dataset.action === "remove";
+if (!opensModal) {
 const key = element.classList.contains("nav-button") ? "navButton" : element.classList.contains("window-control") ? "windowControl" : element.classList.contains("card-action") ? "cardAction" : element.classList.contains("button-primary") ? "primaryButton" : element.classList.contains("button-secondary") ? "secondaryButton" : element.classList.contains("follower-add") ? "followerAddButton" : "softButton";
 const kind = element.classList.contains("filter-button") ? "select" : UI_BUTTON_SOUND_MAP[key] || "tap";
-if (element.classList.contains("nav-button")) playNavigationSound();
-else playSound(kind);
+playSound(kind);
+}
 }
 }
 });
@@ -900,9 +972,9 @@ assignSlot(event.dataTransfer.getData("text/plain"),Number(slot.dataset.slot),sl
 
 function init() {
 applyIcons();
+initTwitchLogo();
 initNativeWebView();
 initRipples();
-void loadSoundData().catch(() => {});
 initWindowControls();
 initEvents();
 document.getElementById("soundToggle").checked = state.soundEnabled;
