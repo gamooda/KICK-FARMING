@@ -394,7 +394,7 @@ button{cursor:pointer}
 #page-channels .channel-name{width:100%;height:17px;min-height:17px;flex:0 0 17px;margin:0;color:#fff;font-size:14px;line-height:17px;font-weight:800;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #page-channels .channel-login{width:100%;height:14px;min-height:14px;flex:0 0 14px;margin:0;color:#928ba2;font-size:11px;line-height:14px;text-align:center}
 #page-channels .channel-balance{width:100%;height:18px;min-height:18px;flex:0 0 18px;display:flex;align-items:center;justify-content:center;gap:4px;margin:0;color:#fff;font-size:14px;font-weight:700}
-#page-channels .channel-currency-icon{width:18px;height:18px;flex:0 0 18px;display:grid;place-items:center;color:#d8c7f6}
+#page-channels .channel-currency-icon{position:relative;width:18px;height:18px;flex:0 0 18px;display:grid;place-items:center;color:#d8c7f6}
 #page-channels .channel-currency-icon svg{width:14px;height:14px}
 #page-channels .channel-points{color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
 #page-channels .channel-currency{max-width:66px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdb7c9;font-size:9px;font-weight:600}
@@ -421,3 +421,5 @@ button{cursor:pointer}
 @media(max-height:760px){#page-channels .page-heading{height:59px;min-height:59px;padding-top:14px}#page-channels .channels-body{padding-bottom:12px}#page-channels .feed-grid{height:135px;min-height:135px;flex-basis:135px}#page-channels .channels-grid{min-height:0}}
 
 #page-channels .channel-card.selected:not(:hover) .card-actions{opacity:0;pointer-events:none}
+
+#page-channels .channel-currency-icon img{position:absolute;width:14px;height:14px;object-fit:contain}
