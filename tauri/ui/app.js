@@ -222,7 +222,7 @@ grid.innerHTML = list.map(channel => {
 const slotIndex = (channel.platform === "kick" ? state.kickSlots : state.slots).indexOf(channel.id);
 const isKick = channel.platform === "kick";
 const loading = Boolean(channel.loading);
-const watchState = String(channel.watchState || (state.running && slotIndex >= 0 ? "watching" : state.running && loading ? "checking" : state.running && channel.queued ? "queued" : "")).toLowerCase();
+const watchState = String(state.running ? channel.watchState || (slotIndex >= 0 ? "watching" : loading ? "checking" : channel.queued ? "queued" : "") : "").toLowerCase();
 const cardState = watchState === "watching" || watchState === "accepted" || watchState === "checking" || watchState === "error" ? " watch-" + watchState : "";
 const selected = state.selectedToMove === channel.id ? " selected" : "";
 const statusText = isKick && channel.authRequired ? "• НЕ ПОДКЛЮЧЁН" : isKick && channel.error ? "• ОШИБКА API" : channel.live ? "• " + T("live") : "• " + T("offline");
