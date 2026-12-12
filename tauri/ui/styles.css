@@ -324,7 +324,7 @@ button{cursor:pointer}
 .reward-meta{display:flex;flex-direction:column;align-items:flex-end;gap:3px;white-space:nowrap}
 .reward-meta strong{color:#F6F2FF;font-size:13px;font-weight:850}
 .reward-meta time{color:#777186;font-size:8px}
-.button,.nav-button,.filter-button,.card-action,.window-control,.follower-add,.slot-card,.channel-card,.follower-card,.switch-row{position:relative;isolation:isolate;overflow:hidden}
+.button,.nav-button,.filter-button,.card-action,.window-control,.follower-add,.slot-card,.follower-card,.switch-row{position:relative;isolation:isolate;overflow:hidden}
 .ripple-wave{position:absolute;z-index:4;left:var(--ripple-x);top:var(--ripple-y);width:var(--ripple-size);height:var(--ripple-size);border-radius:50%;background:var(--ripple-color,rgb(167,139,250));pointer-events:none;transform:translate(-50%,-50%) scale(0);opacity:.24}
 .nav-button .nav-icon,.button svg,.card-action svg,.filter-button svg,.window-control svg{transform-origin:center;will-change:transform}
 @media(max-height:760px){.active-panel{margin-bottom:8px}.feed-grid{height:108px;min-height:108px}.channels-grid{min-height:100px}}
@@ -419,3 +419,5 @@ button{cursor:pointer}
 #page-channels .qt-feed-empty{padding:5px 0;color:#918ba2;font-size:10px}
 @keyframes channelLoadingPulse{from{border-color:#7652b3;background:linear-gradient(135deg,#1b1929,#14131f)}to{border-color:#b18bff;background:linear-gradient(135deg,#281f3b,#191523)}}
 @media(max-height:760px){#page-channels .page-heading{height:59px;min-height:59px;padding-top:14px}#page-channels .channels-body{padding-bottom:12px}#page-channels .feed-grid{height:135px;min-height:135px;flex-basis:135px}#page-channels .channels-grid{min-height:0}}
+
+#page-channels .channel-card.selected:not(:hover) .card-actions{opacity:0;pointer-events:none}

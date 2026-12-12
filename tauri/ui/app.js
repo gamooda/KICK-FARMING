@@ -94,15 +94,15 @@ const logsSeed = [
 ];
 
 const rewardSeed = [
-{title:"shroud",channel:"TWITCH · Channel Points",amount:"+10",currency:"Дюплики",time:"20:40",kind:"success"},
+{title:"AdmiralBulldog",channel:"KICK · Баллы канала",amount:"+25",currency:"Дюплики",time:"19:58",kind:"success"},
 {title:"xQc",channel:"TWITCH · Channel Points",amount:"+50",currency:"Дюплики",time:"20:20",kind:"success"},
-{title:"AdmiralBulldog",channel:"KICK · Баллы канала",amount:"+25",currency:"Дюплики",time:"19:58",kind:"success"}
+{title:"shroud",channel:"TWITCH · Channel Points",amount:"+10",currency:"Дюплики",time:"20:40",kind:"success"}
 ];
 
 const eventSeed = [
-{message:"Канал moonmoon вышел в эфир",time:"20:41",kind:"success"},
+{message:"summit1g офлайн",time:"20:38",kind:"warning"},
 {message:"Награда Drops получена",time:"20:40",kind:"success"},
-{message:"summit1g офлайн",time:"20:38",kind:"warning"}
+{message:"Канал moonmoon вышел в эфир",time:"20:41",kind:"success"}
 ];
 
 const state = {
@@ -222,19 +222,19 @@ grid.innerHTML = list.map(channel => {
 const slotIndex = (channel.platform === "kick" ? state.kickSlots : state.slots).indexOf(channel.id);
 const isKick = channel.platform === "kick";
 const loading = Boolean(channel.loading);
-const watchState = String(channel.watchState || (slotIndex >= 0 ? "watching" : "")).toLowerCase();
+const watchState = String(channel.watchState || (state.running && slotIndex >= 0 ? "watching" : state.running && loading ? "checking" : state.running && channel.queued ? "queued" : "")).toLowerCase();
 const cardState = watchState === "watching" || watchState === "accepted" || watchState === "checking" || watchState === "error" ? " watch-" + watchState : "";
 const selected = state.selectedToMove === channel.id ? " selected" : "";
 const statusText = isKick && channel.authRequired ? "• НЕ ПОДКЛЮЧЁН" : isKick && channel.error ? "• ОШИБКА API" : channel.live ? "• " + T("live") : "• " + T("offline");
-const statusClass = channel.live && !channel.error && !channel.authRequired ? "live-badge" : "offline-badge";
+const statusClass = channel.live ? "live-badge" : "offline-badge";
 const statusTitle = channel.error ? ' title="' + escapeHTML(channel.error) + '"' : channel.authRequired ? ' title="Подключи аккаунт Kick в настройках, чтобы проверять эфиры."' : "";
 const topBadge = '<span class="' + statusClass + '"' + statusTitle + '>' + escapeHTML(statusText) + '</span>';
 const kickBadge = isKick ? '<span class="platform-badge kick">KICK</span>' : "";
-const queueBadge = !loading && slotIndex < 0 && channel.live && channel.queued ? '<span class="queue-badge">В очереди</span>' : "";
+const queueBadge = !loading && slotIndex < 0 && channel.queued ? '<span class="queue-badge" title="Канал ожидает свободного слота просмотра.">В очереди</span>' : "";
 const actions = loading ? '<span class="loading-badge">Загрузка...</span>' : '<div class="card-actions"><button class="card-action" data-action="visit" data-id="' + escapeHTML(channel.id) + '" title="Открыть канал">' + svgIcon("external") + '</button><button class="card-action" data-action="move" data-id="' + escapeHTML(channel.id) + '" title="Переместить">' + svgIcon("swap") + '</button><button class="card-action" data-action="edit" data-id="' + escapeHTML(channel.id) + '" title="Редактировать">' + svgIcon("settings") + '</button><button class="card-action danger" data-action="remove" data-id="' + escapeHTML(channel.id) + '" title="Удалить">' + svgIcon("trash") + '</button></div>';
 const slotBadge = slotIndex >= 0 ? '<span class="slot-badge">СЛОТ ' + (slotIndex + 1) + ' · СМОТРИМ</span>' : "";
 const dropsBadge = channel.temporary || channel.watch ? '<span class="temporary-badge">DROPS</span>' : "";
-const activityBadge = watchState === "watching" ? '<span class="activity-badge watching-badge" title="Канал назначен в активный слот просмотра.">СМОТРИМ</span>' : watchState === "accepted" ? '<span class="activity-badge accepted-badge" title="Просмотр засчитан.">ЗАСЧИТАНО</span>' : watchState === "error" ? '<span class="activity-badge error-badge" title="' + escapeHTML(channel.watchDetail || "Последняя проверка просмотра завершилась ошибкой.") + '">ПРОБЛЕМА</span>' : "";
+const activityBadge = watchState === "watching" ? '<span class="activity-badge watching-badge" title="Канал назначен в активный слот просмотра.">СМОТРИМ</span>' : watchState === "accepted" ? '<span class="activity-badge accepted-badge" title="Twitch подтвердил событие просмотра. Минута засчитана.">ЗАСЧИТАНО</span>' : watchState === "error" ? '<span class="activity-badge error-badge" title="' + escapeHTML(channel.watchDetail || "Последняя проверка просмотра завершилась ошибкой.") + '">ПРОБЛЕМА</span>' : "";
 const badges = slotBadge || dropsBadge || activityBadge ? '<div class="channel-badges">' + slotBadge + dropsBadge + activityBadge + '</div>' : "";
 const avatarText = String(channel.name || channel.login || "T").slice(0,1).toUpperCase();
 const avatarUrl = channel.avatarUrl || channel.avatar_url || "";
