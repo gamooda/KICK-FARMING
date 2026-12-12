@@ -210,18 +210,14 @@ const value = message.toLowerCase();
 const kind = /ошибка|error|failed|не удалось/.test(value) ? "error" : /warning|предупреждение|огранич/.test(value) ? "warning" : /награда|drop|балл|reward/.test(value) ? "reward" : /запущен|работает|подключ|заверш/.test(value) ? "success" : "plain";
 return '<div class="qt-event-row ' + kind + '">' + escapeHTML(message) + '</div>';
 }).join("") : '<div class="qt-feed-empty">' + T("noEvents") + '</div>';
-}).join("");
-const eventFeed = document.getElementById("eventFeed");
-eventFeed.innerHTML = state.events.slice(0,5).map(item => '<div class="feed-item"><span class="feed-dot ' + escapeHTML(item.kind) + '"></span><span>' + escapeHTML(item.message) + '</span><time>' + escapeHTML(item.time) + '</time></div>').join("");
 }
-
 function renderChannels() {
 const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
 const list = state.channels.filter(channel => !query || (channel.name + " " + channel.login).toLowerCase().includes(query));
 const selectedChannel = state.channels.find(channel => channel.id === state.selectedToMove);
 const hint = document.querySelector("#page-channels .section-hint");
-if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login}",selectedChannel.login || selectedChannel.id) : state.channelMoveHint || T("reorderHint");
+if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login}",selectedChannel.login || selectedChannel.id) : state.channelMoveHint ? T(state.channelMoveHint) : T("reorderHint");
 grid.innerHTML = list.map(channel => {
 const slotIndex = (channel.platform === "kick" ? state.kickSlots : state.slots).indexOf(channel.id);
 const isKick = channel.platform === "kick";
@@ -253,10 +249,7 @@ return '<article class="channel-card' + (channel.live ? " live" : " offline") + 
 }).join("");
 if (!list.length) grid.innerHTML = '<div class="empty-state">' + T("noChannelsFound") + '</div>';
 grid.querySelectorAll(".channel-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
-}).join("");
-if (!list.length) grid.innerHTML = '<div class="empty-state">Каналы не найдены</div>';
 }
-
 function renderSlotGroup(platform,gridId,panelId,slots) {
 const channels = state.channels.filter(channel => channel.platform === platform);
 const panel = document.getElementById(panelId);
@@ -302,7 +295,7 @@ return;
 }
 if (state.selectedToMove === channelId) {
 state.selectedToMove = null;
-state.channelMoveHint = T("moveCancelled");
+state.channelMoveHint = "moveCancelled";
 renderChannels();
 return;
 }
@@ -316,21 +309,6 @@ state.channelMoveHint = null;
 renderChannels();
 showToast(T("toastMoved"));
 }
-if (state.selectedToMove === channelId) {
-state.selectedToMove = null;
-renderChannels();
-return;
-}
-const first = state.channels.findIndex(channel => channel.id === state.selectedToMove);
-const second = state.channels.findIndex(channel => channel.id === channelId);
-if (first >= 0 && second >= 0) {
-[state.channels[first],state.channels[second]] = [state.channels[second],state.channels[first]];
-}
-state.selectedToMove = null;
-renderChannels();
-showToast(T("toastMoved"));
-}
-
 function syncFarmControls() {
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
 const status = document.getElementById("titleStatus");
