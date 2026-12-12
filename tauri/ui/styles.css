@@ -353,3 +353,69 @@ button{cursor:pointer}
 .sidebar-bottom{display:flex;flex:0 0 auto;flex-direction:column;gap:6px;margin-top:auto}
 .sidebar-version{margin:0;text-align:center;padding:3px;color:#6E687D;font-size:9px;line-height:11px}
 .account-name{font-size:14px;line-height:17px;font-weight:700;padding:1px 0}
+
+#page-channels .page-heading{height:59px;min-height:59px;padding:14px 18px 0}
+#page-channels .channels-body{display:flex;flex-direction:column;gap:7px;overflow:hidden;padding:0 18px 12px}
+#page-channels .channels-body .toolbar{flex:0 0 auto;margin:0}
+#page-channels .channels-body .active-panel{flex:0 0 auto;margin:0}
+#page-channels .channels-body .section-line{flex:0 0 auto;margin:0}
+#page-channels .channels-grid{flex:1 1 0;min-height:0;overflow:auto;display:grid;align-content:start;grid-template-columns:repeat(var(--channel-columns,1),minmax(190px,1fr));grid-auto-rows:max-content;gap:12px;padding:0;scrollbar-width:thin;scrollbar-color:#2a2a36 transparent}
+#page-channels .channel-card{position:relative;isolation:auto;overflow:visible;min-width:190px;min-height:200px;height:200px;display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:9px 10px 10px;border:1px solid #37314d;border-radius:11px;background:linear-gradient(135deg,#1b1929,#14131f);cursor:pointer;transition:border-color .16s,background .16s,box-shadow .16s}
+#page-channels .channel-card.live{height:220px;min-height:220px}
+#page-channels .channel-card:hover{border-color:#70569b;transform:none;box-shadow:none}
+#page-channels .channel-card.selected{background:#241a36;border-color:#a36bff;box-shadow:inset 0 0 0 1px #a36bff33}
+#page-channels .channel-card.watch-watching,#page-channels .channel-card.watch-accepted{border-color:#3e9b76;background:linear-gradient(135deg,#1c2a29,#151821)}
+#page-channels .channel-card.watch-checking{border-color:#9a6be0;background:linear-gradient(135deg,#261e39,#171522)}
+#page-channels .channel-card.watch-error{border-color:#c6536d;background:linear-gradient(135deg,#35202a,#1b151f)}
+#page-channels .channel-card.loading{border-color:#7652b3;animation:channelLoadingPulse 1.04s ease-in-out infinite alternate}
+#page-channels .channel-top{width:100%;height:22px;min-height:22px;flex:0 0 22px;display:flex;align-items:center;gap:4px;min-width:0}
+#page-channels .live-badge,#page-channels .offline-badge,#page-channels .platform-badge,#page-channels .queue-badge,#page-channels .slot-badge,#page-channels .temporary-badge,#page-channels .loading-badge,#page-channels .activity-badge{display:inline-flex;align-items:center;justify-content:center;padding:3px 5px;border-radius:5px;font-size:8px;line-height:10px;font-weight:900;white-space:nowrap;flex:0 0 auto}
+#page-channels .live-badge{color:#ff8593;background:#36202a}
+#page-channels .offline-badge{color:#8c8799;background:#252530}
+#page-channels .platform-badge.kick{color:#d4bcff;background:#302345;border:0}
+#page-channels .queue-badge{color:#f5cf82;background:#392d1c;border:1px solid #8a6a32;padding:3px 7px}
+#page-channels .slot-badge{color:#d8c5ff;background:#392858;border:1px solid #5e4383;padding:2px 6px}
+#page-channels .temporary-badge{color:#f5c36b;background:#322a1b}
+#page-channels .loading-badge{color:#e9dbff;background:#332448;border:1px solid #8a68c3;padding:3px 7px}
+#page-channels .activity-badge{border:1px solid transparent;padding:3px 5px}
+#page-channels .watching-badge{color:#9ce8c7;background:#1d392f;border-color:#367b5e}
+#page-channels .accepted-badge{color:#d2ffe9;background:#20503a;border-color:#3c9d70}
+#page-channels .error-badge{color:#ffb0bd;background:#43212c;border-color:#b84c66}
+#page-channels .channel-badges{width:100%;min-height:16px;display:flex;align-items:center;gap:4px;flex:0 0 auto}
+#page-channels .card-actions{width:90px;height:22px;min-width:90px;flex:0 0 90px;display:flex;align-items:center;justify-content:flex-end;gap:2px;margin-left:auto;opacity:0;pointer-events:none;transition:opacity .14s}
+#page-channels .channel-card:hover .card-actions{opacity:1;pointer-events:auto}
+#page-channels .card-action{width:21px;height:21px;min-width:21px;flex:0 0 21px;display:grid;place-items:center;padding:0;border:1px solid #383247;border-radius:6px;background:#211e2c;color:#d2cbe0}
+#page-channels .card-action svg{width:13px;height:13px}
+#page-channels .card-action:hover{background:#2b263b;border-color:#7656a2}
+#page-channels .card-action.danger:hover{color:#ff8593;border-color:#b84c66}
+#page-channels .channel-middle{width:100%;height:64px;min-height:64px;flex:0 0 64px;display:flex;align-items:center;justify-content:center;margin:0;padding:0}
+#page-channels .channel-avatar{position:relative;width:64px;height:64px;min-width:64px;min-height:64px;flex:0 0 64px;display:grid;place-items:center;overflow:hidden;border:1px solid #6a5687;border-radius:50%;background:#29243a;color:#c9b8f0;font-size:18px;font-weight:800}
+#page-channels .channel-avatar img{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:cover;border-radius:50%}
+#page-channels .channel-name{width:100%;height:17px;min-height:17px;flex:0 0 17px;margin:0;color:#fff;font-size:14px;line-height:17px;font-weight:800;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#page-channels .channel-login{width:100%;height:14px;min-height:14px;flex:0 0 14px;margin:0;color:#928ba2;font-size:11px;line-height:14px;text-align:center}
+#page-channels .channel-balance{width:100%;height:18px;min-height:18px;flex:0 0 18px;display:flex;align-items:center;justify-content:center;gap:4px;margin:0;color:#fff;font-size:14px;font-weight:700}
+#page-channels .channel-currency-icon{width:18px;height:18px;flex:0 0 18px;display:grid;place-items:center;color:#d8c7f6}
+#page-channels .channel-currency-icon svg{width:14px;height:14px}
+#page-channels .channel-points{color:#fff;font-size:14px;font-weight:700;white-space:nowrap}
+#page-channels .channel-currency{max-width:66px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bdb7c9;font-size:9px;font-weight:600}
+#page-channels .channel-viewers{width:100%;height:11px;min-height:11px;flex:0 0 11px;margin:0;color:#aaa3b8;font-size:9px;line-height:11px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#page-channels .feed-grid{height:135px;min-height:135px;flex:0 0 135px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+#page-channels .feed-card{min-width:0;min-height:0;display:flex;flex-direction:column;padding:8px 10px 7px;border:1px solid #37314d;border-radius:11px;background:linear-gradient(135deg,#1b1929,#14131f)}
+#page-channels .feed-heading{flex:0 0 auto;margin:0 0 5px;color:#f2edff;font-size:14px;line-height:17px;font-weight:800}
+#page-channels .feed-list{flex:1;min-height:0;height:auto;overflow:auto;display:flex;flex-direction:column;gap:6px}
+#page-channels #rewardFeed{padding:0 4px 0 10px}
+#page-channels .qt-reward-row{min-height:32px;display:flex;align-items:center;gap:9px;padding:1px 0}
+#page-channels .qt-reward-icon{width:30px;height:30px;min-width:30px;flex:0 0 30px;display:grid;place-items:center;overflow:hidden;background:transparent;border:0;color:#d8c7f6}
+#page-channels .qt-reward-icon svg{width:18px;height:18px}
+#page-channels .qt-reward-icon img{width:30px;height:30px;object-fit:contain}
+#page-channels .qt-reward-details{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:2px}
+#page-channels .qt-reward-details strong{color:#f1edf8;font-size:11px;line-height:14px;font-weight:750;overflow-wrap:anywhere}
+#page-channels .qt-reward-details span{color:#f6f2ff;font-size:12px;line-height:15px;font-weight:800;overflow-wrap:anywhere}
+#page-channels .qt-event-row{padding:5px 0;border-bottom:1px solid #262331;color:#c2bccd;font-size:10px;line-height:14px;overflow-wrap:anywhere}
+#page-channels .qt-event-row.success{color:#6fd7ae}
+#page-channels .qt-event-row.warning{color:#f2c56e}
+#page-channels .qt-event-row.error{color:#ff8294}
+#page-channels .qt-event-row.reward{color:#c6a6ff}
+#page-channels .qt-feed-empty{padding:5px 0;color:#918ba2;font-size:10px}
+@keyframes channelLoadingPulse{from{border-color:#7652b3;background:linear-gradient(135deg,#1b1929,#14131f)}to{border-color:#b18bff;background:linear-gradient(135deg,#281f3b,#191523)}}
+@media(max-height:760px){#page-channels .page-heading{height:59px;min-height:59px;padding-top:14px}#page-channels .channels-body{padding-bottom:12px}#page-channels .feed-grid{height:135px;min-height:135px;flex-basis:135px}#page-channels .channels-grid{min-height:0}}
