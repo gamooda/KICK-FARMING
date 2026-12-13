@@ -86,8 +86,8 @@ button{cursor:pointer}
 .slot-info strong{display:block;color:#f7f4ff;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .slot-info span{display:block;margin-top:2px;color:#bdb5cc;font-size:9px}
 .slot-badge{padding:3px 5px;border-radius:5px;background:#1d352d;color:#82d8b3;font-size:8px;font-weight:900}
-.slot-remove{width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#918ba2}
-.slot-remove:hover{background:#38212b;color:#ff8593}
+
+
 .section-line{display:flex;align-items:center;gap:10px;flex:0 0 auto;margin:0 0 9px}
 .section-line h2{margin:0;color:#f2edff;font-size:14px;font-weight:800}
 .section-hint{margin-left:auto;color:#918ba2;font-size:9px;text-align:right}
@@ -222,9 +222,9 @@ button{cursor:pointer}
 .switch-row input:focus-visible+i{box-shadow:0 0 0 2px #9c74e9}
 .setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px;color:#a49db3;font-size:10px}
 .compact-select{width:120px}
-.volume-row>span{flex:1;min-width:0}
-.volume-row input{width:165px;flex:0 0 165px;margin-left:auto;accent-color:#a76bff}
-.volume-row strong{width:34px;flex:0 0 34px;color:#a49db3;font-size:10px;text-align:right}
+
+
+
 .button-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
 .button-grid .button{min-width:0;padding:6px 7px}
 .button-grid .wide{grid-column:1/3}
@@ -314,8 +314,8 @@ button{cursor:pointer}
 .slot-badge{padding:2px 5px;border-radius:5px;background:#1D352D;color:#82D8B3;font-size:8px;font-weight:900}
 .slot-credited{padding:2px 5px;border-radius:5px;background:#302344;color:#D7BFFF;font-size:8px;font-weight:900}
 .slot-empty-status{margin-left:auto;color:#8C8799;font-size:8px;font-weight:900}
-.slot-remove{width:23px;height:23px;flex:0 0 23px;border:0;border-radius:5px;background:transparent;color:#918BA2;font-size:16px}
-.slot-remove:hover{background:#38212B;color:#FF8593}
+
+
 .reward-feed-item{min-height:48px;display:flex;align-items:center;gap:9px;padding:4px 7px;border-bottom:1px solid #262331}
 .reward-icon{width:32px;height:32px;flex:0 0 32px;display:grid;place-items:center;border:1px solid #51416e;border-radius:50%;background:#292239;color:#D8C7F6}
 .reward-icon svg{width:17px;height:17px}
@@ -425,10 +425,10 @@ button{cursor:pointer}
 
 #page-channels .channel-currency-icon img{position:absolute;width:14px;height:14px;object-fit:contain}
 
-.volume-row{display:flex;align-items:center;justify-content:flex-start;gap:10px}
-.volume-row>span{flex:1 1 auto;min-width:0}
-.volume-row input{flex:0 0 165px;width:165px;min-width:165px;max-width:165px;margin-left:auto}
-.volume-row strong{flex:0 0 34px;width:34px;min-width:34px;text-align:right}
+
+
+
+
 .account-avatar img,.identity-avatar img{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%}
 .auth-code-panel{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0 10px;padding:12px;border:1px solid #6d4b9d;border-radius:9px;background:#211b31}
 .auth-code-panel[hidden]{display:none}
@@ -439,3 +439,7 @@ button{cursor:pointer}
 .slot-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover}
 .drop-claim{min-height:24px;padding:3px 8px;font-size:9px}
 .reward-row .drop-claim{margin-left:6px;flex:0 0 auto}
+.volume-row{display:flex;align-items:center;justify-content:flex-start;gap:10px}
+.volume-row>span{flex:1 1 auto;min-width:0}
+.volume-row input{flex:0 0 165px;width:165px;min-width:165px;max-width:165px;margin-left:auto;accent-color:#a76bff}
+.volume-row strong{flex:0 0 34px;width:34px;min-width:34px;color:#a49db3;font-size:10px;text-align:right}

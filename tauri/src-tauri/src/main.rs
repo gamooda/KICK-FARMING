@@ -1259,7 +1259,7 @@ impl AppState {
             };
             if now.saturating_sub(last_points) >= 180 {
                 for login in channels.iter() {
-                    if !running {
+                    if !self.inner.lock().await.farm_running {
                         break;
                     }
                     if let Err(error) = self.refresh_channel_points(login).await {
@@ -1267,6 +1267,9 @@ impl AppState {
                     }
                 }
                 last_points = now;
+            }
+            if !self.inner.lock().await.farm_running {
+                break;
             }
             if now.saturating_sub(last_drops) >= 90 {
                 if options.get("claim_drops").copied().unwrap_or(true) {
@@ -1276,7 +1279,13 @@ impl AppState {
                 }
                 last_drops = now;
             }
+            if !self.inner.lock().await.farm_running {
+                break;
+            }
             for login in selected.iter() {
+                if !self.inner.lock().await.farm_running {
+                    break;
+                }
                 let profile = {
                     let inner = self.inner.lock().await;
                     inner.profiles.get(login).cloned()
@@ -1367,8 +1376,10 @@ impl AppState {
             let claim = self.gql(&token, "ClaimCommunityPoints", HASH_BONUS, json!({"input":{"channelID":channel_id,"claimID":claim_id}})).await?;
             if claim.get("errors").and_then(Value::as_array).map(|e| !e.is_empty()).unwrap_or(false) {
                 self.log("WARNING", format!("Не удалось забрать бонус Channel Points · @{}", login)).await;
-            } else {
+            } else if claim.pointer("/data/claimCommunityPoints").map(|value| !value.is_null()).unwrap_or(false) {
                 self.log("SUCCESS", format!("Бонусный сундук Channel Points собран · @{}", login)).await;
+            } else {
+                self.log("WARNING", format!("Twitch не подтвердил сбор бонусного сундука · @{}", login)).await;
             }
         }
         Ok(())
@@ -1571,7 +1582,7 @@ impl AppState {
             for topic in topics.iter() {
                 let mut data = json!({"topics":[topic]});
                 if topic.starts_with("community-points-user-v1.") {
-                    data["auth_token"] = json!(token);
+                    data["auth_token"] = json!(token.clone());
                 }
                 let listen = json!({
                     "type":"LISTEN",
@@ -1654,9 +1665,12 @@ impl AppState {
                         let login = inner.profiles.values().find(|p| p.channel_id == channel_id).map(|p|p.login.clone()).unwrap_or_default();
                         (inner.token.clone(),login)
                     };
-                    let _ = self.gql(&token,"ClaimCommunityPoints",HASH_BONUS,json!({"input":{"channelID":channel_id,"claimID":claim_id}})).await;
-                    if !login.is_empty() {
+                    let result = self.gql(&token,"ClaimCommunityPoints",HASH_BONUS,json!({"input":{"channelID":channel_id,"claimID":claim_id}})).await;
+                    let claimed = result.as_ref().ok().and_then(|value| value.pointer("/data/claimCommunityPoints")).map(|value| !value.is_null()).unwrap_or(false);
+                    if !login.is_empty() && claimed {
                         self.log("SUCCESS",format!("Собран бонусный сундук Channel Points · @{}",login)).await;
+                    } else if !login.is_empty() {
+                        self.log("WARNING",format!("Twitch не подтвердил сбор бонусного сундука · @{}",login)).await;
                     }
                 }
             } else if kind == "points-earned" || kind == "points-spent" {

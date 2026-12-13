@@ -1,25 +1,30 @@
-# Tauri UI prototype
+# Twitch Farming Tauri v2
 
-This folder contains a standalone desktop UI shell built with Rust, Tauri v2, HTML, CSS and Vanilla JavaScript.
+Приложение использует Rust + Tauri v2, Tokio, reqwest и чистые HTML/CSS/Vanilla JavaScript. Twitch-авторизация и основная логика фарма работают в Rust backend.
 
-## Windows
+## Перенесённая Twitch-логика
 
-Requirements: Windows 10 or Windows 11, Rust stable, Microsoft C++ Build Tools and WebView2 Runtime.
+- OAuth Device Flow, проверка и обновление токена, восстановление Python DPAPI-сессии и защищённое хранение Windows DPAPI.
+- Helix-профили, аватары, названия и состояние эфиров, список фолловеров и пагинация.
+- GQL Channel Points, баланс и оформление пользовательских валют, автоматический сбор бонусных сундуков.
+- PubSub для Channel Points, эфиров и моментов; HLS-проверка и Spade minute-watched для двух автоматически выбираемых каналов.
+- Inventory и ViewerDropsDashboard, прогресс Drops и автоматический/ручной Claim.
+- Сохранение настроек, каналов и кэша в `%APPDATA%/Twitch Farming/`.
 
-Build the executable and NSIS installer:
+Пустой аккаунт отображается пустым: тестовые каналы, фолловеры, кампании, награды и события в интерфейсе не подставляются.
 
-\`\`\`powershell
+## Сборка Windows
+
+Требуются Windows 10/11, Rust stable, Microsoft C++ Build Tools и WebView2 Runtime.
+
+```powershell
 cd tauri
 cargo install tauri-cli --version "^2" --locked
-cargo tauri build --bundles nsis
-\`\`\`
+cargo tauri build --no-bundle
+```
 
-The standalone executable is written to \`src-tauri/target/release/twitch-farming.exe\`. The NSIS installer is created in \`src-tauri/target/release/bundle/nsis/\`.
+Standalone EXE: `src-tauri/target/release/twitch-farming.exe`.
 
-The Rust release profile uses size optimization, link-time optimization, one codegen unit and symbol stripping. The Windows installer downloads the WebView2 bootstrapper only when needed instead of embedding the full runtime.
+Release workflow публикует `Twitch.Farming.exe` после успешной GitHub Actions сборки.
 
-## Prototype scope
-
-All channel, follower, Drops, rewards, event and account values are local mock data. Navigation, search, card reordering, the two viewing slots, modal channel entry, six-step tutorial, settings controls and synthesized interface sounds are interactive. Authentication, farming, API requests, updates and persistent backend state are not implemented in this prototype.
-
-The original Python application in \`../Twitch Farming/\` remains unchanged and is the design reference.
+Python-реализация в `../Twitch Farming/` не изменяется и остаётся эталоном.

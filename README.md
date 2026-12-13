@@ -39,9 +39,9 @@
 - Разные мягкие звуки для кнопок, навигации, переключателей, выбора, уведомлений и результатов действий; каждый имеет плавное начало и затухание.
 - Локальное хранение настроек и защищённых Twitch/Kick-сессий.
 
-## Tauri v2 — визуальный прототип
+## Tauri v2 — Rust backend
 
-В папке [`tauri/`](tauri/) находится отдельная оболочка Rust + Tauri v2 с чистыми HTML, CSS и Vanilla JavaScript. Она воспроизводит интерфейс Qt-версии на демонстрационных данных. Авторизация, фарм, API-запросы и серверная синхронизация в этой версии не подключены. Исходный проект `Twitch Farming/` сохранён без изменений и остаётся эталоном дизайна и исходной реализации.
+В папке [`tauri/`](tauri/) находится приложение Rust + Tauri v2 с чистыми HTML, CSS и Vanilla JavaScript. В Rust перенесены Twitch OAuth с восстановлением DPAPI-сессии, Helix-профили и фолловеры, Channel Points и бонусные сундучки, PubSub, автоматический выбор двух эфиров, HLS/Spade minute-watched, Twitch Drops и Claim. Настройки, каналы и кэш сохраняются в `%APPDATA%/Twitch Farming/`. Тестовые Twitch-каналы и награды удалены. Python-версия в `Twitch Farming/` сохранена без изменений.
 
 Windows-сборка выполняется через [GitHub Actions](.github/workflows/build-tauri.yml). Release-профиль Rust использует `opt-level = "z"`, LTO, один codegen unit и strip. Приложение использует установленный в Windows WebView2 Runtime; установщик NSIS настроен на загрузку bootstrapper при необходимости.
 

@@ -966,24 +966,28 @@ try {
 const result = await invokeBackend("twitch_login_start",{username});
 if (result && result.verification_uri) window.open(result.verification_uri,"_blank","noopener");
 await pullBackendState();
-if (state.authPollId) clearInterval(state.authPollId);
-state.authPollId = setInterval(async () => {
+if (state.authPollId) clearTimeout(state.authPollId);
+const pollAuthorization = async () => {
+let delay = 5000;
 try {
-await invokeBackend("twitch_login_poll");
+const result = await invokeBackend("twitch_login_poll");
+delay = Math.max(1,Number(result && result.interval || 5)) * 1000;
 await pullBackendState();
 if (state.authenticated || state.authState === "failed") {
-clearInterval(state.authPollId);
 state.authPollId = null;
+return;
 }
 } catch (error) {
 await pullBackendState();
 if (state.authState === "failed") {
-clearInterval(state.authPollId);
 state.authPollId = null;
 showToast(String(error));
+return;
 }
 }
-},5000);
+state.authPollId = setTimeout(pollAuthorization,delay);
+};
+state.authPollId = setTimeout(pollAuthorization,5000);
 } catch (error) { showToast(String(error));await pullBackendState(); }
 });
 document.getElementById("disconnectTwitch").addEventListener("click",async () => {
