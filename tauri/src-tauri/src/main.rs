@@ -391,6 +391,13 @@ impl AppState {
         let _ = self.app.emit("backend-state", state);
     }
 
+    async fn fail_auth(&self, message: String) {
+        let mut inner = self.inner.lock().await;
+        inner.auth_device = None;
+        inner.auth_state = "failed".to_string();
+        inner.auth_error = message;
+    }
+
     async fn log(&self, level: &str, message: impl Into<String>) {
         let message = message.into();
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
@@ -440,8 +447,8 @@ impl AppState {
     }
 
     async fn helix(&self, token: &str, endpoint: &str, params: &[(String, String)]) -> Result<Value, String> {
-        let response = self.http
-            .get(format!("https://api.twitch.tv/helix/{}", endpoint))
+        let url = format!("https://api.twitch.tv/helix/{}", endpoint);
+        let mut response = self.http.get(&url)
             .header("Client-ID", CLIENT_ID)
             .bearer_auth(token)
             .query(params)
@@ -449,7 +456,14 @@ impl AppState {
             .await
             .map_err(|e| format!("Twitch Helix: {}", e))?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err("Сессия Twitch истекла. Переподключи аккаунт.".to_string());
+            let refreshed = self.refresh_access_token(token).await?;
+            response = self.http.get(&url)
+                .header("Client-ID", CLIENT_ID)
+                .bearer_auth(&refreshed)
+                .query(params)
+                .send()
+                .await
+                .map_err(|e| format!("Повторный запрос Twitch Helix: {}", e))?;
         }
         if !response.status().is_success() {
             let status = response.status();
@@ -464,20 +478,32 @@ impl AppState {
             let inner = self.inner.lock().await;
             (inner.device_id.clone(), inner.client_session.clone())
         };
-        let response = self.http
+        let mut response = self.http
             .post(GQL_URL)
             .header("Authorization", format!("OAuth {}", token))
             .header("Client-Id", CLIENT_ID)
-            .header("Client-Session-Id", client_session)
+            .header("Client-Session-Id", &client_session)
             .header("Client-Version", CLIENT_VERSION)
             .header("User-Agent", USER_AGENT)
-            .header("X-Device-Id", device_id)
+            .header("X-Device-Id", &device_id)
             .json(&body)
             .send()
             .await
             .map_err(|e| format!("Twitch GQL: {}", e))?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err("Twitch отклонил GQL-сессию. Переподключи аккаунт.".to_string());
+            let refreshed = self.refresh_access_token(token).await?;
+            response = self.http
+                .post(GQL_URL)
+                .header("Authorization", format!("OAuth {}", refreshed))
+                .header("Client-Id", CLIENT_ID)
+                .header("Client-Session-Id", &client_session)
+                .header("Client-Version", CLIENT_VERSION)
+                .header("User-Agent", USER_AGENT)
+                .header("X-Device-Id", &device_id)
+                .json(&body)
+                .send()
+                .await
+                .map_err(|e| format!("Повторный запрос Twitch GQL: {}", e))?;
         }
         let status = response.status();
         let value = response.json::<Value>().await.map_err(|e| format!("Twitch GQL вернул некорректный JSON: {}", e))?;
@@ -493,6 +519,63 @@ impl AppState {
             "variables":variables,
             "extensions":{"persistedQuery":{"version":1,"sha256Hash":hash}}
         })).await
+    }
+
+    async fn refresh_access_token(&self, expired_token: &str) -> Result<String, String> {
+        let (current_token, refresh_token, device_id) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.refresh_token.clone(), inner.device_id.clone())
+        };
+        if !current_token.is_empty() && current_token != expired_token {
+            return Ok(current_token);
+        }
+        if refresh_token.is_empty() {
+            return Err("Сессия Twitch истекла. Переподключи аккаунт.".to_string());
+        }
+        let response = self.http.post(TOKEN_URL)
+            .header("Client-ID", CLIENT_ID)
+            .header("X-Device-Id", &device_id)
+            .header("User-Agent", TV_USER_AGENT)
+            .form(&[
+                ("client_id", CLIENT_ID),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh_token.as_str())
+            ])
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await
+            .map_err(|e| format!("Не удалось обновить сессию Twitch: {}", e))?;
+        let status = response.status();
+        let payload = response.json::<Value>().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            let detail = payload.get("message").and_then(Value::as_str).unwrap_or_default();
+            return Err(format!("Twitch не обновил сессию: HTTP {} · {}", status, detail));
+        }
+        let access_token = payload.get("access_token").and_then(Value::as_str).unwrap_or_default().to_string();
+        if access_token.is_empty() {
+            return Err("Twitch не вернул новый access token.".to_string());
+        }
+        let next_refresh = payload.get("refresh_token").and_then(Value::as_str).unwrap_or(&refresh_token).to_string();
+        let validation = self.validate_token(&access_token).await?;
+        let user_id = validation.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let scopes = validation.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+        {
+            let mut inner = self.inner.lock().await;
+            inner.token = access_token.clone();
+            inner.refresh_token = next_refresh.clone();
+            inner.user_id = user_id;
+            inner.scopes = scopes;
+            if let Some(login) = validation.get("login").and_then(Value::as_str) {
+                inner.config.username = login.to_lowercase();
+            }
+        }
+        self.save_session(&StoredSession {
+            access_token: access_token.clone(),
+            refresh_token: next_refresh,
+            device_id
+        }).await?;
+        self.log("INFO", "Сессия Twitch автоматически обновлена.").await;
+        Ok(access_token)
     }
 
     async fn validate_token(&self, token: &str) -> Result<Value, String> {
@@ -1815,30 +1898,64 @@ async fn twitch_login_start(username: String, state: State<'_, AppState>) -> Res
         if !inner.token.is_empty() && inner.config.username == username {
             return Ok(json!({"ok":true,"message":"Аккаунт уже подключён."}));
         }
+        if inner.auth_device.is_some() {
+            return Err("Уже выполняется авторизация Twitch.".to_string());
+        }
+        if inner.config.username != username {
+            inner.token.clear();
+            inner.refresh_token.clear();
+            inner.user_id.clear();
+            inner.scopes.clear();
+            inner.account_profile = Value::Null;
+        }
         inner.auth_state = "running".to_string();
         inner.auth_error.clear();
         inner.auth_code.clear();
         inner.config.username = username.clone();
     }
+    let _ = state.persist().await;
     let device_id = Uuid::new_v4().simple().to_string();
-    let response = state.http.post(DEVICE_URL)
-        .header("Client-ID",CLIENT_ID)
-        .header("X-Device-Id",&device_id)
-        .header("User-Agent",TV_USER_AGENT)
-        .header("Accept","application/json")
-        .header("Origin","https://android.tv.twitch.tv")
-        .header("Referer","https://android.tv.twitch.tv/")
-        .form(&[("client_id",CLIENT_ID),("scopes",DEVICE_SCOPES)])
+    let response = match state.http.post(DEVICE_URL)
+        .header("Client-ID", CLIENT_ID)
+        .header("X-Device-Id", &device_id)
+        .header("User-Agent", TV_USER_AGENT)
+        .header("Accept", "application/json")
+        .header("Origin", "https://android.tv.twitch.tv")
+        .header("Referer", "https://android.tv.twitch.tv/")
+        .form(&[("client_id", CLIENT_ID), ("scopes", DEVICE_SCOPES)])
         .timeout(Duration::from_secs(20))
-        .send().await.map_err(|e|format!("Не удалось связаться с Twitch: {}",e))?;
+        .send()
+        .await {
+            Ok(response) => response,
+            Err(error) => {
+                let message = format!("Не удалось связаться с Twitch: {}", error);
+                state.fail_auth(message.clone()).await;
+                state.log("ERROR", message.clone()).await;
+                return Err(message);
+            }
+        };
     if !response.status().is_success() {
-        return Err(format!("Twitch отклонил запрос кода: HTTP {}",response.status()));
+        let message = format!("Twitch отклонил запрос кода: HTTP {}", response.status());
+        state.fail_auth(message.clone()).await;
+        state.log("ERROR", message.clone()).await;
+        return Err(message);
     }
-    let payload = response.json::<Value>().await.map_err(|e|e.to_string())?;
+    let payload = match response.json::<Value>().await {
+        Ok(payload) => payload,
+        Err(error) => {
+            let message = format!("Некорректный ответ Twitch: {}", error);
+            state.fail_auth(message.clone()).await;
+            state.log("ERROR", message.clone()).await;
+            return Err(message);
+        }
+    };
     let device_code = payload.get("device_code").and_then(Value::as_str).unwrap_or_default().to_string();
     let user_code = payload.get("user_code").and_then(Value::as_str).unwrap_or_default().to_string();
     if device_code.is_empty() || user_code.is_empty() {
-        return Err("Twitch не вернул код подтверждения.".to_string());
+        let message = "Twitch не вернул код подтверждения.".to_string();
+        state.fail_auth(message.clone()).await;
+        state.log("ERROR", message.clone()).await;
+        return Err(message);
     }
     let expires_in = payload.get("expires_in").and_then(Value::as_u64).unwrap_or(1800);
     let device = DeviceAuth {
@@ -1858,8 +1975,8 @@ async fn twitch_login_start(username: String, state: State<'_, AppState>) -> Res
         inner.auth_device = Some(device.clone());
         inner.auth_state = "waiting".to_string();
     }
-    let _ = state.persist().await;
-    state.log("INFO",format!("Ожидаю подтверждения входа Twitch. Код: {}",user_code)).await;
+    state.persist().await?;
+    state.log("INFO", format!("Ожидаю подтверждения входа Twitch. Код: {}", user_code)).await;
     Ok(json!({"ok":true,"user_code":user_code,"verification_uri":device.verification_uri,"expires_in":expires_in,"interval":device.interval}))
 }
 
@@ -1870,61 +1987,78 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
         inner.auth_device.clone().ok_or("Нет активного запроса авторизации Twitch.")?
     };
     if unix_now() >= device.expires_at {
-        let mut inner = state.inner.lock().await;
-        inner.auth_device = None;
-        inner.auth_state = "failed".to_string();
-        inner.auth_error = "Срок действия кода Twitch истёк. Запроси новый код.".to_string();
-        return Err(inner.auth_error.clone());
+        let message = "Срок действия кода Twitch истёк. Запроси новый код.".to_string();
+        state.fail_auth(message.clone()).await;
+        state.log("ERROR", message.clone()).await;
+        return Err(message);
     }
-    let response = state.http.post(TOKEN_URL)
-        .header("Client-ID",CLIENT_ID)
-        .header("X-Device-Id",&device.device_id)
-        .header("User-Agent",TV_USER_AGENT)
-        .header("Accept","application/json")
-        .header("Origin","https://android.tv.twitch.tv")
-        .header("Referer","https://android.tv.twitch.tv/")
+    let response = match state.http.post(TOKEN_URL)
+        .header("Client-ID", CLIENT_ID)
+        .header("X-Device-Id", &device.device_id)
+        .header("User-Agent", TV_USER_AGENT)
+        .header("Accept", "application/json")
+        .header("Origin", "https://android.tv.twitch.tv")
+        .header("Referer", "https://android.tv.twitch.tv/")
         .form(&[
-            ("client_id",CLIENT_ID),
-            ("scopes",DEVICE_SCOPES),
-            ("device_code",device.device_code.as_str()),
-            ("grant_type","urn:ietf:params:oauth:grant-type:device_code")
+            ("client_id", CLIENT_ID),
+            ("scopes", DEVICE_SCOPES),
+            ("device_code", device.device_code.as_str()),
+            ("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
         ])
         .timeout(Duration::from_secs(20))
-        .send().await.map_err(|e|e.to_string())?;
+        .send()
+        .await {
+            Ok(response) => response,
+            Err(error) => return Err(format!("Ошибка проверки кода Twitch: {}", error))
+        };
     let status = response.status();
     let payload = response.json::<Value>().await.unwrap_or(Value::Null);
     if !status.is_success() {
         let reason = payload.get("message").and_then(Value::as_str).unwrap_or_default();
-        if reason == "authorization_pending" || reason == "slow_down" {
-            return Ok(json!({"pending":true,"message":"Ожидаю подтверждения в Twitch."}));
+        if reason == "authorization_pending" {
+            return Ok(json!({"pending":true,"interval":device.interval,"message":"Ожидаю подтверждения в Twitch."}));
         }
-        if reason == "expired_token" || reason == "invalid device code" {
-            let mut inner = state.inner.lock().await;
-            inner.auth_device = None;
-            inner.auth_state = "failed".to_string();
-            inner.auth_error = "Код Twitch истёк. Запроси новый.".to_string();
-            return Err(inner.auth_error.clone());
+        if reason == "slow_down" {
+            let next_interval = {
+                let mut inner = state.inner.lock().await;
+                if let Some(active) = inner.auth_device.as_mut() {
+                    active.interval = active.interval.saturating_add(5);
+                    active.interval
+                } else {
+                    device.interval.saturating_add(5)
+                }
+            };
+            return Ok(json!({"pending":true,"interval":next_interval,"message":"Twitch попросил увеличить интервал проверки."}));
         }
-        if reason == "access_denied" {
-            let mut inner = state.inner.lock().await;
-            inner.auth_device = None;
-            inner.auth_state = "failed".to_string();
-            inner.auth_error = "Вход отклонён в Twitch.".to_string();
-            return Err(inner.auth_error.clone());
-        }
-        return Err(format!("Ошибка авторизации Twitch HTTP {}: {}",status,reason));
+        let message = if reason == "expired_token" || reason == "invalid device code" {
+            "Код Twitch истёк. Запроси новый код.".to_string()
+        } else if reason == "access_denied" {
+            "Вход отклонён в Twitch.".to_string()
+        } else {
+            format!("Ошибка авторизации Twitch HTTP {}: {}", status, reason)
+        };
+        state.fail_auth(message.clone()).await;
+        state.log("ERROR", message.clone()).await;
+        return Err(message);
     }
     let token = payload.get("access_token").and_then(Value::as_str).unwrap_or_default().to_string();
     if token.is_empty() {
-        return Err("Twitch ответил без токена доступа.".to_string());
+        let message = "Twitch ответил без токена доступа.".to_string();
+        state.fail_auth(message.clone()).await;
+        return Err(message);
     }
-    let validated = state.validate_token(&token).await?;
+    let validated = match state.validate_token(&token).await {
+        Ok(validated) => validated,
+        Err(error) => {
+            state.fail_auth(error.clone()).await;
+            return Err(error);
+        }
+    };
     let user_id = validated.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
     let login = validated.get("login").and_then(Value::as_str).unwrap_or(&device.username).to_lowercase();
-    let scopes = validated.get("scopes").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+    let scopes = validated.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
     let refresh_token = payload.get("refresh_token").and_then(Value::as_str).unwrap_or_default().to_string();
     let stored_session = StoredSession { access_token:token.clone(), refresh_token:refresh_token.clone(), device_id:device.device_id.clone() };
-
     {
         let mut inner = state.inner.lock().await;
         inner.token = token;
@@ -1941,8 +2075,14 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     state.save_session(&stored_session).await?;
     state.fetch_account_profile().await;
     let _ = state.refresh_profiles().await;
-    let _ = state.persist().await;
-    state.log("SUCCESS",format!("Аккаунт Twitch подключён: @{}",login)).await;
+    if let Err(error) = state.refresh_followers().await {
+        state.log("WARNING", error).await;
+    }
+    if let Err(error) = state.refresh_drops(false).await {
+        state.log("WARNING", error).await;
+    }
+    state.persist().await?;
+    state.log("SUCCESS", format!("Аккаунт Twitch подключён: @{}", login)).await;
     Ok(json!({"pending":false,"authenticated":true,"username":login}))
 }
 
