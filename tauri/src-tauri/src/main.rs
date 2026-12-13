@@ -58,6 +58,8 @@ struct ChannelProfile {
     currency_name: String,
     currency_icon_url: String,
     #[serde(default)]
+    balance_loaded: bool,
+    #[serde(default)]
     branding_loaded: bool,
     watch_state: String,
     watch_detail: String,
@@ -83,6 +85,7 @@ impl ChannelProfile {
             balance: 0,
             currency_name: "Channel Points".to_string(),
             currency_icon_url: String::new(),
+            balance_loaded: false,
             branding_loaded: false,
             watch_state: String::new(),
             watch_detail: String::new(),
@@ -150,12 +153,15 @@ struct DeviceAuth {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct PersistedConfig {
     username: String,
     channels: Vec<String>,
+    #[serde(alias = "settings")]
     options: BTreeMap<String, bool>,
     app_settings: BTreeMap<String, bool>,
     bet_settings: Value,
+    channel_points_branding: HashMap<String, Value>,
     language: String,
     sound_enabled: bool,
     sound_volume: u8,
@@ -195,6 +201,7 @@ impl Default for PersistedConfig {
                 "filter_condition":"GT",
                 "filter_value":200
             }),
+            channel_points_branding: HashMap::new(),
             language: "ru".to_string(),
             sound_enabled: true,
             sound_volume: 15,
@@ -252,6 +259,24 @@ impl AppState {
         for item in config.cached_profiles.iter() {
             profiles.insert(item.login.clone(), item.clone());
         }
+        for (login, branding) in config.channel_points_branding.iter() {
+            let mut profile = profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+            if let Some(name) = branding.get("name").and_then(Value::as_str) {
+                if !name.is_empty() {
+                    profile.currency_name = name.to_string();
+                    profile.branding_loaded = true;
+                }
+            }
+            if let Some(icon) = branding.get("icon_url").and_then(Value::as_str) {
+                profile.currency_icon_url = icon.to_string();
+                profile.branding_loaded = true;
+            }
+            if let Some(points) = branding.get("points").and_then(Value::as_u64) {
+                profile.balance = points;
+                profile.balance_loaded = true;
+            }
+            profiles.insert(login.clone(), profile);
+        }
         let state = Self {
             inner: Arc::new(Mutex::new(Inner {
                 config: config.clone(),
@@ -301,6 +326,9 @@ impl AppState {
         inner.config.cached_profiles = profiles;
         inner.config.cached_followers = inner.followers.clone();
         inner.config.cached_drops = inner.drops.clone();
+        inner.config.channel_points_branding = inner.profiles.iter().map(|(login, profile)| {
+            (login.clone(), json!({"name":profile.currency_name,"icon_url":profile.currency_icon_url,"points":profile.balance}))
+        }).collect();
         let data = serde_json::to_vec_pretty(&inner.config).map_err(|e| e.to_string())?;
         write_atomic(&config_path(), &data)?;
         Ok(())
@@ -1190,10 +1218,10 @@ impl AppState {
     }
 
     async fn refresh_channel_points(&self, login: &str) -> Result<(), String> {
-        let (token, channel_id, previous, cached_name, icon, branding_loaded) = {
+        let (token, channel_id, previous, balance_loaded, cached_name, icon, branding_loaded) = {
             let inner = self.inner.lock().await;
             let profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
-            (inner.token.clone(), profile.channel_id, profile.balance, profile.currency_name, profile.currency_icon_url, profile.branding_loaded)
+            (inner.token.clone(), profile.channel_id, profile.balance, profile.balance_loaded, profile.currency_name, profile.currency_icon_url, profile.branding_loaded)
         };
         if token.is_empty() || channel_id.is_empty() {
             return Err("Отсутствует Twitch channel ID или авторизация.".to_string());
@@ -1210,11 +1238,12 @@ impl AppState {
                 Err(_) => (String::new(),cached_name,icon,false)
             }
         };
-        let gained = balance.saturating_sub(previous);
+        let gained = if balance_loaded { balance.saturating_sub(previous) } else { 0 };
         {
             let mut inner = self.inner.lock().await;
             let profile = inner.profiles.entry(login.to_string()).or_insert_with(|| ChannelProfile::new(login));
             profile.balance = balance;
+            profile.balance_loaded = true;
             profile.currency_name = currency_name.clone();
             profile.currency_icon_url = currency_icon.clone();
             profile.branding_loaded = branding_loaded;
@@ -1486,19 +1515,22 @@ impl AppState {
                 let gained = payload.pointer("/data/point_gain/total_points").and_then(Value::as_u64).unwrap_or(0);
                 let reason = payload.pointer("/data/point_gain/reason_code").and_then(Value::as_str).unwrap_or("CLAIM");
                 let mut login = String::new();
+                let mut actual_gained = 0u64;
                 {
                     let mut inner = self.inner.lock().await;
                     if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
-                        profile.balance = balance;
                         login = profile.login.clone();
+                        actual_gained = if profile.balance_loaded { balance.saturating_sub(profile.balance) } else { 0 };
+                        profile.balance = balance;
+                        profile.balance_loaded = true;
                     }
-                    if kind == "points-earned" {
-                        inner.gained_total = inner.gained_total.saturating_add(gained);
+                    if kind == "points-earned" && actual_gained > 0 {
+                        inner.gained_total = inner.gained_total.saturating_add(actual_gained);
                     }
                 }
-                if kind == "points-earned" && gained > 0 {
-                    self.reward(&format!("@{}",login),format!("+{} · {}",gained,reason),"").await;
-                    self.log("SUCCESS",format!("+{} Channel Points · @{}",gained,login)).await;
+                if kind == "points-earned" && actual_gained > 0 {
+                    self.reward(&format!("@{}",login),format!("+{} · {}",actual_gained,reason),"").await;
+                    self.log("SUCCESS",format!("+{} Channel Points · @{}",actual_gained,login)).await;
                 } else {
                     self.emit_state().await;
                 }
