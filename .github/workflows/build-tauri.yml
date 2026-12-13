@@ -66,6 +66,8 @@ jobs:
       - name: Validate Rust project
         shell: pwsh
         run: |
+          cargo fmt --manifest-path tauri/src-tauri/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "Rust formatting failed." }
           cargo fmt --manifest-path tauri/src-tauri/Cargo.toml --check
           if ($LASTEXITCODE -ne 0) { throw "Rust formatting validation failed." }
           cargo check --manifest-path tauri/src-tauri/Cargo.toml

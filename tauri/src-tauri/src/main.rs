@@ -33,6 +33,7 @@ const HASH_INVENTORY: &str = "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c99150
 const HASH_DASHBOARD: &str = "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619";
 const HASH_DROP_DETAILS: &str = "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1";
 const HASH_DROP_CLAIM: &str = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930";
+const HASH_AVAILABLE_DROPS: &str = "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f";
 const HASH_MOMENT_CLAIM: &str = "e2d67415aead910f7f9ceb45a77b750a1e1d9622c936d832328a0689e054db62";
 const HASH_PLAYBACK: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
 const HASH_STREAM_LIVE: &str = "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea";
@@ -131,6 +132,13 @@ struct DropCampaign {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+struct StoredSession {
+    access_token: String,
+    refresh_token: String,
+    device_id: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct DeviceAuth {
     device_code: String,
     user_code: String,
@@ -200,6 +208,7 @@ impl Default for PersistedConfig {
 struct Inner {
     config: PersistedConfig,
     token: String,
+    refresh_token: String,
     user_id: String,
     scopes: Vec<String>,
     device_id: String,
@@ -247,6 +256,7 @@ impl AppState {
             inner: Arc::new(Mutex::new(Inner {
                 config: config.clone(),
                 token: String::new(),
+                refresh_token: String::new(),
                 user_id: String::new(),
                 scopes: Vec::new(),
                 device_id: Uuid::new_v4().simple().to_string(),
@@ -477,38 +487,108 @@ impl AppState {
         Ok(value)
     }
 
-    async fn restore_auth(&self) {
+    async fn save_session(&self, session: &StoredSession) -> Result<(), String> {
+        let data = serde_json::to_vec(session).map_err(|e| e.to_string())?;
+        let protected = protect_data(&data)?;
         let path = token_path();
+        tokio::task::spawn_blocking(move || write_atomic(&path, &protected))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    async fn restore_auth(&self) {
+        let mut path = token_path();
         if !path.exists() {
-            self.emit_state().await;
-            return;
+            let legacy_path = app_dir().join("cookies").join("twitch.dat");
+            if legacy_path.exists() {
+                path = legacy_path;
+            } else {
+                self.emit_state().await;
+                return;
+            }
         }
         let loaded = tokio::task::spawn_blocking(move || {
             let data = fs::read(path).map_err(|e| e.to_string())?;
             unprotect_data(&data)
         }).await;
-        let token = match loaded {
-            Ok(Ok(data)) => String::from_utf8(data).unwrap_or_default(),
-            _ => String::new(),
+        let data = match loaded {
+            Ok(Ok(value)) => value,
+            _ => {
+                self.log("WARNING", "Сохранённая сессия Twitch не прочитана. Подключи аккаунт заново.").await;
+                return;
+            }
         };
+        let session = match serde_json::from_slice::<StoredSession>(&data) {
+            Ok(session) => session,
+            Err(_) => {
+                let legacy = serde_json::from_slice::<Value>(&data).unwrap_or(Value::Null);
+                if let Some(cookies) = legacy.as_array() {
+                    let value = |name: &str| cookies.iter().find(|cookie| cookie.get("name").and_then(Value::as_str) == Some(name)).and_then(|cookie| cookie.get("value")).and_then(Value::as_str).unwrap_or_default().to_string();
+                    StoredSession {
+                        access_token: value("auth-token"),
+                        refresh_token: value("refresh-token"),
+                        device_id: Uuid::new_v4().simple().to_string(),
+                    }
+                } else {
+                    StoredSession {
+                        access_token: String::from_utf8(data).unwrap_or_default(),
+                        refresh_token: String::new(),
+                        device_id: String::new(),
+                    }
+                }
+            }
+        };
+        let mut token = session.access_token;
+        let mut refresh_token = session.refresh_token;
+        let device_id = if session.device_id.is_empty() { Uuid::new_v4().simple().to_string() } else { session.device_id };
         if token.is_empty() {
-            self.log("WARNING", "Сохранённая сессия Twitch не прочитана. Подключи аккаунт заново.").await;
+            self.log("WARNING", "Сохранённая сессия Twitch пуста. Подключи аккаунт заново.").await;
             return;
         }
-        match self.validate_token(&token).await {
+        let mut validation = self.validate_token(&token).await;
+        if validation.is_err() && !refresh_token.is_empty() {
+            let refreshed = self.http.post(TOKEN_URL)
+                .form(&[
+                    ("client_id", CLIENT_ID),
+                    ("grant_type", "refresh_token"),
+                    ("refresh_token", refresh_token.as_str())
+                ])
+                .timeout(Duration::from_secs(20))
+                .send()
+                .await;
+            if let Ok(response) = refreshed {
+                if response.status().is_success() {
+                    if let Ok(payload) = response.json::<Value>().await {
+                        if let Some(access) = payload.get("access_token").and_then(Value::as_str) {
+                            token = access.to_string();
+                            refresh_token = payload.get("refresh_token").and_then(Value::as_str).unwrap_or(&refresh_token).to_string();
+                            validation = self.validate_token(&token).await;
+                        }
+                    }
+                }
+            }
+        }
+        match validation {
             Ok(profile) => {
                 {
                     let mut inner = self.inner.lock().await;
-                    inner.token = token;
+                    inner.token = token.clone();
+                    inner.refresh_token = refresh_token.clone();
+                    inner.device_id = device_id.clone();
                     inner.user_id = profile.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
                     inner.scopes = profile.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
                     inner.config.username = profile.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
                     inner.auth_state = "completed".to_string();
                     inner.auth_error.clear();
                 }
+                let _ = self.save_session(&StoredSession {
+                    access_token: token,
+                    refresh_token,
+                    device_id
+                }).await;
                 self.fetch_account_profile().await;
                 self.log("SUCCESS", "Сохранённая сессия Twitch восстановлена.").await;
-                self.refresh_profiles().await;
+                let _ = self.refresh_profiles().await;
                 let auto_start = {
                     let inner = self.inner.lock().await;
                     inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
@@ -527,7 +607,6 @@ impl AppState {
             }
         }
     }
-
     async fn fetch_account_profile(&self) {
         let (token, user_id) = {
             let inner = self.inner.lock().await;
@@ -733,15 +812,37 @@ impl AppState {
         };
         let inventory = self.gql(&token, "Inventory", HASH_INVENTORY, json!({"fetchRewardCampaigns":true})).await?;
         let dashboard = self.gql(&token, "ViewerDropsDashboard", HASH_DASHBOARD, json!({"fetchRewardCampaigns":true})).await?;
-        let mut inventory_rows = inventory.pointer("/data/currentUser/inventory/dropCampaignsInProgress").and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut dashboard_rows = dashboard.pointer("/data/currentUser/dropCampaigns").and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut campaign_ids = HashSet::new();
-        let mut campaigns = Vec::new();
-        for row in dashboard_rows.iter_mut() {
-            if let Some(id) = row.get("id").and_then(Value::as_str) {
-                campaign_ids.insert(id.to_string());
+        let mut inventory_rows = collection_items(inventory.pointer("/data/currentUser/inventory/dropCampaignsInProgress"));
+        let mut dashboard_rows = collection_items(dashboard.pointer("/data/currentUser/dropCampaigns"));
+        let live_channels = {
+            let inner = self.inner.lock().await;
+            inner.config.channels.iter().filter_map(|login| inner.profiles.get(login).filter(|profile| profile.is_live && !profile.channel_id.is_empty()).map(|profile| (profile.login.clone(),profile.channel_id.clone()))).collect::<Vec<_>>()
+        };
+        for batch in live_channels.chunks(20) {
+            let requests = batch.iter().map(|(_,channel_id)| json!({
+                "operationName":"DropsHighlightService_AvailableDrops",
+                "variables":{"channelID":channel_id},
+                "extensions":{"persistedQuery":{"version":1,"sha256Hash":HASH_AVAILABLE_DROPS}}
+            })).collect::<Vec<_>>();
+            if requests.is_empty() {
+                continue;
+            }
+            if let Ok(response) = self.gql_raw(&token,Value::Array(requests)).await {
+                let rows = response.as_array().cloned().unwrap_or_else(|| vec![response]);
+                for item in rows {
+                    let available = collection_items(item.pointer("/data/channel/viewerDropCampaigns"));
+                    dashboard_rows.extend(available);
+                }
             }
         }
+        let mut campaign_ids = HashSet::new();
+        let mut campaigns = Vec::new();
+        dashboard_rows.retain(|row| {
+            row.get("id")
+                .and_then(Value::as_str)
+                .map(|id| campaign_ids.insert(id.to_string()))
+                .unwrap_or(false)
+        });
         for row in inventory_rows.iter() {
             if let Some(id) = row.get("id").and_then(Value::as_str) {
                 if campaign_ids.insert(id.to_string()) {
@@ -874,6 +975,7 @@ impl AppState {
         }
         let _ = self.persist().await;
         self.log("INFO", format!("Twitch Drops: загружено кампаний {}", self.inner.lock().await.drops.len())).await;
+        let auto_claim = auto_claim && self.inner.lock().await.config.options.get("claim_drops").copied().unwrap_or(true);
         if auto_claim {
             for (instance, reward_name, campaign_name) in claim_jobs {
                 if self.claim_drop_internal(&instance).await.unwrap_or(false) {
@@ -959,7 +1061,6 @@ impl AppState {
         let _ = self.refresh_profiles().await;
         let mut last_profile = unix_now();
         let mut last_points = 0u64;
-        let mut last_drops = 0u64;
         let mut watch_runtime: HashMap<String, WatchRuntime> = HashMap::new();
         let (token, user_id, channels) = {
             let inner = self.inner.lock().await;
@@ -972,7 +1073,9 @@ impl AppState {
         tauri::async_runtime::spawn(async move {
             pubsub_state.pubsub_loop(pubsub_token, pubsub_user_id, pubsub_channels).await;
         });
-        let _ = self.refresh_drops(true).await;
+        let auto_claim_drops = self.inner.lock().await.config.options.get("claim_drops").copied().unwrap_or(true);
+        let _ = self.refresh_drops(auto_claim_drops).await;
+        let mut last_drops = unix_now();
         loop {
             let (running, channels, options) = {
                 let inner = self.inner.lock().await;
@@ -1148,7 +1251,7 @@ impl AppState {
         let image = settings.get("image").filter(|v| !v.is_null()).or_else(|| settings.get("defaultImage"));
         let url = image.and_then(|v| v.get("url2x").or_else(|| v.get("url")).or_else(|| v.get("url4x"))).and_then(Value::as_str).unwrap_or_default().to_string();
         let name = settings.get("name").and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("Channel Points").to_string();
-        Ok((login.to_string(),name,url))
+        Ok((String::new(),name,url))
     }
 
     async fn send_minute_watched(&self, profile: &ChannelProfile, runtime: &mut WatchRuntime) -> Result<bool, String> {
@@ -1454,7 +1557,13 @@ fn config_path() -> PathBuf {
 }
 
 fn token_path() -> PathBuf {
-    app_dir().join("cookies").join("twitch.dat")
+    let username = load_config().username;
+    let filename = if username.is_empty() || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        "twitch.dat".to_string()
+    } else {
+        format!("{}.dat", username.to_lowercase())
+    };
+    app_dir().join("cookies").join(filename)
 }
 
 fn app_dir() -> PathBuf {
@@ -1509,6 +1618,21 @@ fn normalize_login(value: &str) -> String {
 
 fn rows_is_empty(value: &Value) -> bool {
     value.get("data").and_then(Value::as_array).map(|v|v.is_empty()).unwrap_or(true)
+}
+
+fn collection_items(value: Option<&Value>) -> Vec<Value> {
+    let Some(value) = value else {
+        return Vec::new();
+    };
+    if let Some(items) = value.as_array() {
+        return items.iter().map(|item| item.get("node").filter(|node| node.is_object()).cloned().unwrap_or_else(|| item.clone())).collect();
+    }
+    for key in ["edges","nodes","items"] {
+        if let Some(items) = value.get(key).and_then(Value::as_array) {
+            return items.iter().map(|item| item.get("node").filter(|node| node.is_object()).cloned().unwrap_or_else(|| item.clone())).collect();
+        }
+    }
+    Vec::new()
 }
 
 fn merge_json(target: &mut Value, source: &Value) {
@@ -1766,14 +1890,13 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     let user_id = validated.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
     let login = validated.get("login").and_then(Value::as_str).unwrap_or(&device.username).to_lowercase();
     let scopes = validated.get("scopes").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
-    let stored_token = token.clone();
-    tokio::task::spawn_blocking(move || {
-        let protected = protect_data(stored_token.as_bytes())?;
-        write_atomic(&token_path(),&protected)
-    }).await.map_err(|e|e.to_string())??;
+    let refresh_token = payload.get("refresh_token").and_then(Value::as_str).unwrap_or_default().to_string();
+    let stored_session = StoredSession { access_token:token.clone(), refresh_token:refresh_token.clone(), device_id:device.device_id.clone() };
+
     {
         let mut inner = state.inner.lock().await;
         inner.token = token;
+        inner.refresh_token = refresh_token;
         inner.user_id = user_id;
         inner.scopes = scopes;
         inner.config.username = login.clone();
@@ -1783,6 +1906,7 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
         inner.auth_code.clear();
         inner.device_id = device.device_id;
     }
+    state.save_session(&stored_session).await?;
     state.fetch_account_profile().await;
     let _ = state.refresh_profiles().await;
     let _ = state.persist().await;
@@ -1798,6 +1922,7 @@ async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
             return Err("Останови фарм перед отключением Twitch.".to_string());
         }
         inner.token.clear();
+        inner.refresh_token.clear();
         inner.user_id.clear();
         inner.scopes.clear();
         inner.account_profile = Value::Null;
@@ -2013,8 +2138,14 @@ async fn claim_all_drops(state: State<'_, AppState>) -> Result<Value,String> {
 #[tauri::command]
 async fn refresh_branding(state: State<'_, AppState>) -> Result<Value,String> {
     let logins = {
-        let inner = state.inner.lock().await;
-        inner.config.channels.clone()
+        let mut inner = state.inner.lock().await;
+        let channels = inner.config.channels.clone();
+        for login in channels.iter() {
+            if let Some(profile) = inner.profiles.get_mut(login) {
+                profile.branding_loaded = false;
+            }
+        }
+        channels
     };
     let mut refreshed = 0usize;
     for login in logins {
