@@ -1107,15 +1107,26 @@ impl AppState {
         let status = result.pointer("/data/claimDropRewards/status").and_then(Value::as_str).unwrap_or_default();
         let claimed = status == "ELIGIBLE_FOR_ALL" || status == "DROP_INSTANCE_ALREADY_CLAIMED";
         if claimed {
-            let mut inner = self.inner.lock().await;
-            for campaign in inner.drops.iter_mut() {
-                for reward in campaign.rewards.iter_mut() {
-                    if reward.drop_instance_id == instance_id {
-                        reward.received = true;
-                        reward.claimable = false;
-                        reward.progress = 100;
+            let reward_info = {
+                let mut inner = self.inner.lock().await;
+                let mut found = None;
+                for campaign in inner.drops.iter_mut() {
+                    let campaign_title = campaign.title.clone();
+                    for reward in campaign.rewards.iter_mut() {
+                        if reward.drop_instance_id == instance_id {
+                            reward.received = true;
+                            reward.claimable = false;
+                            reward.progress = 100;
+                            found = Some((campaign_title.clone(), reward.name.clone(), reward.image_url.clone()));
+                        }
                     }
                 }
+                found
+            };
+            if let Some((campaign, reward_name, image_url)) = reward_info {
+                self.reward(&campaign, &reward_name, &image_url).await;
+            } else {
+                self.reward("Twitch Drops", "Награда получена", "").await;
             }
         }
         Ok(claimed)
@@ -1169,14 +1180,25 @@ impl AppState {
     }
 
     async fn farm_loop(&self) {
+        if !self.inner.lock().await.farm_running {
+            return;
+        }
         let _ = self.refresh_profiles().await;
         let mut last_profile = unix_now();
-        let mut last_points = 0u64;
         let mut watch_runtime: HashMap<String, WatchRuntime> = HashMap::new();
         let (token, user_id, channels) = {
             let inner = self.inner.lock().await;
             (inner.token.clone(), inner.user_id.clone(), inner.config.channels.clone())
         };
+        for login in channels.iter() {
+            if !self.inner.lock().await.farm_running {
+                break;
+            }
+            if let Err(error) = self.refresh_channel_points(login).await {
+                self.log("WARNING", format!("@{}: {}", login, error)).await;
+            }
+        }
+        let mut last_points = unix_now();
         let pubsub_state = self.clone();
         let pubsub_token = token.clone();
         let pubsub_user_id = user_id.clone();
@@ -1374,6 +1396,16 @@ impl AppState {
         if token.is_empty() || !profile.is_live || profile.channel_id.is_empty() || profile.broadcast_id.is_empty() || profile.game_id.is_empty() || profile.game_name.is_empty() {
             return Ok(false);
         }
+        if user_id.parse::<u64>().is_err() {
+            return Err("Twitch не вернул корректный ID авторизованного пользователя.".to_string());
+        }
+        if runtime.broadcast_id != profile.broadcast_id {
+            runtime.broadcast_id = profile.broadcast_id.clone();
+            runtime.hls_url.clear();
+            runtime.last_hls_lookup = 0;
+            runtime.last_minute = 0;
+            runtime.seen_segments.clear();
+        }
         let now = unix_now();
         if runtime.spade_url.is_empty() || now.saturating_sub(runtime.last_spade_lookup) >= 600 {
             runtime.last_spade_lookup = now;
@@ -1386,8 +1418,17 @@ impl AppState {
         if !runtime.hls_url.is_empty() {
             let segments = self.fetch_hls_segments(&runtime.hls_url).await.unwrap_or_default();
             for segment in segments {
-                if runtime.seen_segments.insert(segment.clone()) {
-                    let _ = self.http.head(segment).timeout(Duration::from_secs(5)).send().await;
+                if runtime.seen_segments.contains(&segment) {
+                    continue;
+                }
+                if let Ok(response) = self.http.head(&segment).timeout(Duration::from_secs(5)).send().await {
+                    if response.status().is_success() {
+                        runtime.seen_segments.insert(segment);
+                    } else if matches!(response.status().as_u16(), 401 | 403 | 404) {
+                        runtime.hls_url.clear();
+                        runtime.last_hls_lookup = 0;
+                        break;
+                    }
                 }
                 if runtime.seen_segments.len() > 256 {
                     runtime.seen_segments.clear();
@@ -1418,6 +1459,7 @@ impl AppState {
             }
         }]);
         let encoded = STANDARD.encode(serde_json::to_vec(&event).map_err(|e| e.to_string())?);
+        runtime.last_minute = now;
         let response = self.http.post(&runtime.spade_url)
             .header("User-Agent",USER_AGENT)
             .form(&[("data",encoded)])
@@ -1425,7 +1467,6 @@ impl AppState {
             .send()
             .await
             .map_err(|e| format!("Ошибка отправки minute-watched: {}",e))?;
-        runtime.last_minute = now;
         if response.status() == reqwest::StatusCode::NO_CONTENT {
             Ok(true)
         } else {
@@ -1480,57 +1521,85 @@ impl AppState {
     }
 
     async fn pubsub_loop(&self, token: String, user_id: String, channels: Vec<String>) {
-        let (device_id,options,profiles) = {
+        let (options, profiles) = {
             let inner = self.inner.lock().await;
-            (inner.device_id.clone(),inner.config.options.clone(),inner.profiles.clone())
+            (inner.config.options.clone(), inner.profiles.clone())
         };
-        let _ = device_id;
-        let mut topics = vec![format!("community-points-user-v1.{}",user_id)];
+        let mut topics = vec![format!("community-points-user-v1.{}", user_id)];
         for login in channels {
             if let Some(profile) = profiles.get(&login) {
                 if !profile.channel_id.is_empty() {
-                    topics.push(format!("video-playback-by-id.{}",profile.channel_id));
+                    topics.push(format!("video-playback-by-id.{}", profile.channel_id));
                     if options.get("claim_moments").copied().unwrap_or(true) {
-                        topics.push(format!("community-moments-channel-v1.{}",profile.channel_id));
+                        topics.push(format!("community-moments-channel-v1.{}", profile.channel_id));
                     }
                     if options.get("follow_raid").copied().unwrap_or(true) {
-                        topics.push(format!("raid.{}",profile.channel_id));
+                        topics.push(format!("raid.{}", profile.channel_id));
                     }
                     if options.get("make_predictions").copied().unwrap_or(true) {
-                        topics.push(format!("predictions-channel-v1.{}",profile.channel_id));
+                        topics.push(format!("predictions-channel-v1.{}", profile.channel_id));
                     }
                 }
             }
         }
+        let groups = topics.chunks(50).map(|items| items.to_vec()).collect::<Vec<_>>();
+        let connections = groups.into_iter().map(|group| {
+            let state = self.clone();
+            let access_token = token.clone();
+            async move {
+                state.pubsub_connection_loop(access_token, group).await;
+            }
+        }).collect::<Vec<_>>();
+        futures_util::future::join_all(connections).await;
+    }
+
+    async fn pubsub_connection_loop(&self, token: String, topics: Vec<String>) {
         loop {
             if !self.inner.lock().await.farm_running {
                 break;
             }
             let socket = connect_async(WEBSOCKET_URL).await;
-            let (mut ws,_) = match socket {
+            let (mut ws, _) = match socket {
                 Ok(value) => value,
                 Err(error) => {
-                    self.log("WARNING",format!("Twitch PubSub: {}",error)).await;
+                    self.log("WARNING", format!("Twitch PubSub: {}", error)).await;
                     sleep(Duration::from_secs(8)).await;
                     continue;
                 }
             };
-            let listen = json!({
-                "type":"LISTEN",
-                "nonce":Uuid::new_v4().simple().to_string(),
-                "data":{"topics":topics,"auth_token":token}
-            });
-            if ws.send(Message::Text(listen.to_string().into())).await.is_err() {
+            let mut sent = true;
+            for topic in topics.iter() {
+                let mut data = json!({"topics":[topic]});
+                if topic.starts_with("community-points-user-v1.") {
+                    data["auth_token"] = json!(token);
+                }
+                let listen = json!({
+                    "type":"LISTEN",
+                    "nonce":Uuid::new_v4().simple().to_string(),
+                    "data":data
+                });
+                if ws.send(Message::Text(listen.to_string().into())).await.is_err() {
+                    sent = false;
+                    break;
+                }
+            }
+            if !sent {
                 sleep(Duration::from_secs(5)).await;
                 continue;
             }
-            let mut heartbeat = interval(Duration::from_secs(240));
+            let mut heartbeat = interval(Duration::from_secs(30));
+            let mut stop_check = interval(Duration::from_secs(1));
             let mut disconnected = false;
             loop {
                 tokio::select! {
                     _ = heartbeat.tick() => {
                         if ws.send(Message::Text(json!({"type":"PING"}).to_string().into())).await.is_err() {
                             disconnected = true;
+                            break;
+                        }
+                    }
+                    _ = stop_check.tick() => {
+                        if !self.inner.lock().await.farm_running {
                             break;
                         }
                     }
@@ -1555,10 +1624,8 @@ impl AppState {
                         }
                     }
                 }
-                if !self.inner.lock().await.farm_running {
-                    break;
-                }
             }
+            drop(ws);
             if !self.inner.lock().await.farm_running {
                 break;
             }
@@ -1655,6 +1722,7 @@ impl AppState {
 
 #[derive(Default)]
 struct WatchRuntime {
+    broadcast_id: String,
     last_minute: u64,
     last_spade_lookup: u64,
     last_hls_lookup: u64,
