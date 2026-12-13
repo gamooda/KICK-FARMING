@@ -53,9 +53,10 @@
 </nav>
 <div class="sidebar-bottom">
 <div class="account-footer">
-<div class="account-avatar">T</div>
+<div class="account-avatar" id="sidebarAvatar">T</div>
 <div class="account-details">
-<div class="account-name">АККАУНТ НЕ ПОДКЛЮЧЁН</div>
+<div class="account-name" id="sidebarAccountName">АККАУНТ НЕ ПОДКЛЮЧЁН</div>
+<div class="account-subtitle" id="sidebarAccountSubtitle">Подключи аккаунт Twitch</div>
 </div>
 </div>
 <div class="sidebar-version">v1.0.0</div>
@@ -99,15 +100,15 @@
 <div class="summary-updated"><span data-i18n="lastUpdate">ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ</span><strong id="dropsUpdated">Сегодня, 20:42</strong></div>
 </div>
 <div class="drops-toolbar"><button class="filter-button active" data-drop-filter="active"><span data-icon="inventory"></span><span data-i18n="activeDrops">Активные Drops</span></button><button class="filter-button" data-drop-filter="all" data-i18n="allCampaigns">Все кампании</button><div class="toolbar-spacer"></div><button class="button button-primary" id="refreshDrops"><span data-icon="refresh"></span><span data-i18n="refreshCampaigns">Обновить кампании</span></button></div>
-<div class="status-line" data-i18n="mockDropsStatus">Показаны демонстрационные кампании Twitch и Kick.</div>
+<div class="status-line" id="dropsStatus">Подключи Twitch для загрузки реальных кампаний.</div>
 <div class="drops-grid" id="dropsGrid"></div>
 </div>
 </section>
 <section class="page" id="page-followers" data-page="followers">
-<div class="page-heading"><div><h1 data-i18n="followersTitle">Фолловеры</h1><p data-i18n="followersSubtitle">Подписки Twitch и Kick. Платформа каждого канала отмечена отдельным значком.</p></div></div>
+<div class="page-heading"><div><h1 data-i18n="followersTitle">Фолловеры</h1><p data-i18n="followersSubtitle">Подписки аккаунта Twitch с реальным статусом эфира.</p></div></div>
 <div class="page-body">
-<div class="followers-toolbar"><button class="button button-primary" id="refreshFollowers"><span data-icon="refresh"></span><span data-i18n="refresh">Обновить</span></button><input id="followerInput" class="field follower-input" placeholder="Логин Twitch или Kick" data-i18n-placeholder="followerPlaceholder"><button class="button button-secondary" id="addFollower"><span data-icon="plus"></span><span data-i18n="add">Добавить</span></button></div>
-<div class="status-line"><span data-i18n="followersDemo">Демонстрационный список подписок</span><span class="status-separator">·</span><span id="followerCount">8 каналов</span></div>
+<div class="followers-toolbar"><button class="button button-primary" id="refreshFollowers"><span data-icon="refresh"></span><span data-i18n="refresh">Обновить</span></button><input id="followerInput" class="field follower-input" placeholder="Поиск фолловеров..." data-i18n-placeholder="followerPlaceholder"></div>
+<div class="status-line"><span id="followersStatus">Подключи Twitch для загрузки подписок.</span><span class="status-separator">·</span><span id="followerCount">0 каналов</span></div>
 <div class="followers-grid" id="followersGrid"></div>
 </div>
 </section>
@@ -118,30 +119,29 @@
 <div class="settings-column">
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="twitchAccount">АККАУНТ TWITCH</div><p class="setting-description" data-i18n="accountConnect">Подключение и сохранённая сессия.</p>
-<div class="identity-row"><div class="identity-avatar">T</div><div><strong>gamooda</strong><span class="identity-status"><i></i><span data-i18n="connectedDemo">ДЕМОНСТРАЦИОННЫЙ АККАУНТ</span></span></div></div>
-<div class="inline-fields"><input class="field" placeholder="Логин Twitch" data-i18n-placeholder="twitchLogin"><button class="button button-primary" id="mockLogin"><span data-i18n="connect">Подключить</span></button></div>
-<button class="button button-secondary full-width" id="disconnectTwitch" data-i18n="disconnect">Отключить аккаунт</button>
+<div class="identity-row"><div class="identity-avatar" id="twitchAvatar">T</div><div><strong id="twitchIdentityName">Не подключён</strong><span class="identity-status"><i></i><span id="twitchIdentityStatus">Ожидает подключения</span></span></div></div>
+<div class="inline-fields"><input class="field" id="twitchUsername" placeholder="Логин Twitch" data-i18n-placeholder="twitchLogin"><button class="button button-primary" id="twitchLoginBtn"><span data-i18n="connect">Подключить</span></button></div>
+<div id="twitchAuthCodePanel" class="auth-code-panel" hidden><div class="auth-code-heading">КОД ПОДТВЕРЖДЕНИЯ TWITCH</div><strong id="twitchAuthCode"></strong><a id="twitchAuthLink" href="https://www.twitch.tv/activate" target="_blank" rel="noreferrer">Открыть twitch.tv/activate</a><span id="twitchAuthMessage"></span></div>
+<button class="button button-secondary full-width" id="disconnectTwitch" data-i18n="disconnect" disabled>Отключить аккаунт</button>
 <div class="setting-divider"></div>
-<div class="setting-eyebrow" data-i18n="kickAccount">АККАУНТ KICK</div><p class="setting-description" data-i18n="kickConnect">Подключение демонстрационного профиля Kick.</p>
-<div class="identity-row"><div class="identity-avatar kick-avatar">K</div><div><strong>gamooda_kick</strong><span class="identity-status kick-status"><i></i><span data-i18n="kickConnectedDemo">KICK · ДЕМО</span></span></div></div>
-<button class="button button-secondary full-width" id="disconnectKick" data-i18n="disconnectKick">Отключить Kick</button>
+<div class="setting-eyebrow" data-i18n="kickAccount">АККАУНТ KICK</div><p class="setting-description" data-i18n="kickConnect">Аккаунт Kick не подключён в этой версии.</p>
+<div class="identity-row"><div class="identity-avatar kick-avatar">K</div><div><strong>Kick</strong><span class="identity-status kick-status"><i></i><span data-i18n="kickConnectedDemo">KICK НЕ ПОДКЛЮЧЁН</span></span></div></div>
 </section>
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="farmActions">ДЕЙСТВИЯ ФАРМА</div><p class="setting-description" data-i18n="farmActionsDesc">Включи только нужные автоматические действия.</p>
 <div class="switch-list">
-<label class="switch-row"><span data-i18n="autoDrops">Автоматически собирать Drops</span><input type="checkbox" checked><i></i></label>
-<label class="switch-row"><span data-i18n="autoMoments">Собирать моменты</span><input type="checkbox" checked><i></i></label>
-<label class="switch-row"><span data-i18n="followRaids">Переходить по рейдам</span><input type="checkbox"><i></i></label>
-<label class="switch-row"><span data-i18n="streaks">Собирать серии просмотров</span><input type="checkbox" checked><i></i></label>
+<label class="switch-row"><span data-i18n="autoDrops">Автоматически собирать Drops</span><input type="checkbox" id="optionClaimDrops" checked><i></i></label>
+<label class="switch-row"><span data-i18n="autoMoments">Собирать моменты</span><input type="checkbox" id="optionClaimMoments" checked><i></i></label>
+<label class="switch-row"><span data-i18n="followRaids">Переходить по рейдам</span><input type="checkbox" id="optionFollowRaids" checked><i></i></label>
+<label class="switch-row"><span data-i18n="streaks">Собирать серии просмотров</span><input type="checkbox" id="optionWatchStreaks" checked><i></i></label>
 </div>
 </section>
 </div>
 <div class="settings-column">
 <section class="setting-card">
-<div class="setting-eyebrow" data-i18n="updates">ОБНОВЛЕНИЕ</div><p class="setting-description" data-i18n="updatesDesc">Демонстрационный экран обновления приложения.</p>
-<div class="update-version">Текущая версия: v1.0.0</div><div class="setting-description" id="updateStatus" data-i18n="latestVersion">Установлена последняя версия.</div>
-<div class="button-row"><button class="button button-primary" id="checkUpdates"><span data-icon="refresh"></span><span data-i18n="check">Проверить</span></button><button class="button button-secondary" id="installUpdate" disabled data-i18n="install">Установить</button></div>
-<div class="progress-track"><span></span></div>
+<div class="setting-eyebrow">СОСТОЯНИЕ TWITCH</div><p class="setting-description">Проверка текущего состояния подключения и локального профиля.</p>
+<div class="update-version" id="updateStatus">Состояние будет получено от Twitch.</div>
+<div class="button-row"><button class="button button-primary" id="checkUpdates"><span data-icon="refresh"></span><span>Обновить состояние</span></button></div>
 </section>
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="appOptions">ПРИЛОЖЕНИЕ</div><p class="setting-description" data-i18n="appOptionsDesc">Поведение окна и локальные параметры интерфейса.</p>
@@ -149,8 +149,8 @@
 <label class="switch-row"><span data-i18n="interfaceSounds">Звуки интерфейса</span><input type="checkbox" id="soundToggle" checked><i></i></label>
 <div class="setting-row volume-row"><span data-i18n="soundVolume">Громкость звуков</span><input type="range" id="soundVolume" min="0" max="100" value="15"><strong id="soundVolumeValue">15%</strong></div>
 <div class="setting-divider"></div>
-<label class="switch-row"><span data-i18n="minimizeTray">Сворачивать в трей</span><input type="checkbox" checked><i></i></label>
-<label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox"><i></i></label>
+<label class="switch-row"><span data-i18n="minimizeTray">Сворачивать в трей</span><input type="checkbox" id="settingMinimizeTray"><i></i></label>
+<label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox" id="settingAutoStart"><i></i></label>
 <div class="button-grid"><button class="button button-secondary" id="clearAvatars"><span data-icon="image"></span><span data-i18n="avatarCache">Кэш аватарок</span></button><button class="button button-secondary" id="clearCurrency"><span data-icon="trash"></span><span data-i18n="currencyCache">Кэш валют</span></button><button class="button button-secondary wide" id="refreshBranding"><span data-icon="palette"></span><span data-i18n="refreshCurrency">Обновить валюты</span></button></div>
 </section>
 </div>
@@ -208,7 +208,7 @@
 <div class="about-meta">Автор и дизайн: Gamoda</div>
 <div class="about-meta">AI-ассистенты: ChatGPT & Google Gemini</div>
 <a class="button button-primary about-link" href="https://github.com/gamooda/KICK-FARMING" target="_blank" rel="noreferrer"><span data-icon="github"></span><span data-i18n="openRepository">Открыть репозиторий GitHub</span></a>
-<div class="about-note" data-i18n="mockNotice">Это визуальный прототип. Авторизация, фарм, запросы к API и сохранение серверных данных не подключены.</div>
+<div class="about-note" data-i18n="mockNotice">Twitch OAuth, Channel Points, просмотр эфиров, Drops и локальное сохранение работают через Rust-бэкенд.</div>
 </section>
 <section class="setting-card tutorial-launch">
 <div class="setting-eyebrow" data-i18n="tutorialLabel">ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ</div>

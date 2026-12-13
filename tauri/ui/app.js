@@ -38,10 +38,10 @@ closeCircle: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'
 
 const I18N = {
 ru: {
-searchChannels:"Поиск каналов...",navChannels:"Каналы",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navSettings:"Настройки",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",demoProfile:"Демонстрационный профиль",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",channelsTitle:"Каналы",channelsSubtitle:"Twitch: официальный фарм. Kick: отдельный фармер через веб-плеер. Обе платформы запускаются вместе.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",dropChannelHere:"Перетащи канал сюда",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя перемещать канал во время фарма. Сначала останови фарм.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"• НЕ ПОДКЛЮЧЁН",kickApiError:"• ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Кампании Twitch и Kick с наградами за просмотр. Источник каждой кампании помечен отдельно.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Показаны демонстрационные кампании Twitch и Kick.",followersTitle:"Фолловеры",followersSubtitle:"Подписки Twitch и Kick. Платформа каждого канала отмечена отдельным значком.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Демонстрационный список подписок",settingsTitle:"Настройки",settingsSubtitle:"Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"ДЕМОНСТРАЦИОННЫЙ АККАУНТ",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Подключение демонстрационного профиля Kick.",kickConnectedDemo:"KICK · ДЕМО",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Демонстрационный экран обновления приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",interfaceSounds:"Звуки интерфейса",soundVolume:"Громкость звуков",minimizeTray:"Сворачивать в трей",autoStart:"Запускать фарм автоматически",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",aboutTitle:"О проекте",aboutSubtitle:"Twitch Farming — приложение для сбора Channel Points и Drops.",aboutRuntime:"Визуальная оболочка на Rust + Tauri v2",openRepository:"Открыть репозиторий GitHub",mockNotice:"Это визуальный прототип. Авторизация, фарм, запросы к API и сохранение серверных данных не подключены.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В очереди",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из демонстрационного списка.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи логины по одному на строку. Для Kick используй префикс kick: перед логином.",channelInputHint:"Например: shroud\\nxqc\\nkick:admiralbulldog",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй стримеров кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Одновременно приложение может отслеживать два канала. Перетащи карточку в свободный слот или поменяй каналы местами.","На вкладке Drops выбери кампанию, посмотри награды и включи фокус на нужной кампании.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Теперь ты знаешь основные разделы. Нажми «Запустить фарм» на вкладке «Каналы», чтобы увидеть активные слоты."],toastFarmStarted:"Демонстрационный фарм запущен.",toastFarmStopped:"Демонстрационный фарм остановлен.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Демонстрационные данные обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён.",toastDemo:"Действие доступно только в визуальном прототипе.",toastLogsCleared:"Журнал очищен.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Обновлено только локальное демо-состояние."
+searchChannels:"Поиск каналов...",navChannels:"Каналы",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navSettings:"Настройки",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",demoProfile:"Не подключён",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",channelsTitle:"Каналы",channelsSubtitle:"Twitch: официальный фарм. Kick: отдельный фармер через веб-плеер. Обе платформы запускаются вместе.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",dropChannelHere:"Перетащи канал сюда",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя изменять список каналов во время фарма. Сначала останови фарм.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"• НЕ ПОДКЛЮЧЁН",kickApiError:"• ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Кампании Twitch и Kick с наградами за просмотр. Источник каждой кампании помечен отдельно.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Данные загружаются из инвентаря Twitch.",followersTitle:"Фолловеры",followersSubtitle:"Подписки Twitch и Kick. Платформа каждого канала отмечена отдельным значком.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Подписки аккаунта Twitch",settingsTitle:"Настройки",settingsSubtitle:"Аккаунты Twitch и Kick, поведение фарма и обслуживание приложения.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"АККАУНТ НЕ ПОДКЛЮЧЁН",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Аккаунт Kick не подключён в этой версии.",kickConnectedDemo:"KICK НЕ ПОДКЛЮЧЁН",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Информация о версии приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",interfaceSounds:"Звуки интерфейса",soundVolume:"Громкость звуков",minimizeTray:"Сворачивать в трей",autoStart:"Запускать фарм автоматически",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",aboutTitle:"О проекте",aboutSubtitle:"Twitch Farming — приложение для сбора Channel Points и Drops.",aboutRuntime:"Визуальная оболочка на Rust + Tauri v2",openRepository:"Открыть репозиторий GitHub",mockNotice:"Twitch OAuth, Channel Points, просмотр эфиров, Drops и локальное сохранение работают через Rust-бэкенд.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В очереди",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из списка фарма.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи Twitch-логины или ссылки twitch.tv, по одному на строку.",channelInputHint:"Например: shroud\\nxqc\\nsummit1g",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй стримеров кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Одновременно приложение может отслеживать два канала. Перетащи карточку в свободный слот или поменяй каналы местами.","На вкладке Drops выбери кампанию, посмотри награды и включи фокус на нужной кампании.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Теперь ты знаешь основные разделы. Нажми «Запустить фарм» на вкладке «Каналы», чтобы увидеть активные слоты."],toastFarmStarted:"Twitch-фарм запущен.",toastFarmStopped:"Twitch-фарм остановлен.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Данные Twitch обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён и сохранён.",toastDemo:"Функция недоступна.",toastLogsCleared:"Журнал очищен.",claim:"Забрать",dropClaimed:"Награда получена.",noDrops:"Активных Twitch Drops нет.",connectForDrops:"Подключи Twitch для загрузки Drops.",noFollowers:"Подписок Twitch не найдено.",connectForFollowers:"Подключи Twitch для загрузки фолловеров.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Состояние Twitch обновлено."
 },
 en: {
-searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inventory",navFollowers:"Followers",navSettings:"Settings",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",demoProfile:"Demo profile",notStarted:"NOT STARTED",running:"RUNNING",channelsTitle:"Channels",channelsSubtitle:"Twitch: official farming. Kick: separate web-player farmer. Both platforms run together.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",dropChannelHere:"Drop a channel here",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"Channels cannot be reordered while farming. Stop farming first.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"• NOT CONNECTED",kickApiError:"• API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Twitch and Kick campaigns with watch rewards. Each campaign is marked by platform.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Showing demo campaigns for Twitch and Kick.",followersTitle:"Followers",followersSubtitle:"Twitch and Kick follows. Each channel has a separate platform badge.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Demo follow list",settingsTitle:"Settings",settingsSubtitle:"Twitch and Kick accounts, farming behavior and application options.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"DEMO ACCOUNT",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect the demo Kick profile.",kickConnectedDemo:"KICK · DEMO",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",updates:"UPDATES",updatesDesc:"Demo application update screen.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",interfaceSounds:"Interface sounds",soundVolume:"Sound volume",minimizeTray:"Minimize to tray",autoStart:"Start farming automatically",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",aboutTitle:"About",aboutSubtitle:"Twitch Farming collects Channel Points and Drops.",aboutRuntime:"Visual shell built with Rust + Tauri v2",openRepository:"Open GitHub repository",mockNotice:"This is a visual prototype. Authentication, farming, API requests and server-side data storage are not connected.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"Queued",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the demo list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter one login per line. For Kick, prefix the login with kick:.",channelInputHint:"For example: shroud\\nxqc\\nkick:admiralbulldog",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add streamers with the Add channel button or from your follows on the Followers tab.","The app can track two channels at once. Drag a card into a free slot or swap channels.","On the Drops tab, choose a campaign, review its rewards and focus on the campaign you need.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Channels tab to see the active slots."],toastFarmStarted:"Demo farming started.",toastFarmStopped:"Demo farming stopped.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Demo data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This action is available only in the visual prototype.",toastLogsCleared:"Log cleared.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Only local demo state was refreshed."
+searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inventory",navFollowers:"Followers",navSettings:"Settings",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",demoProfile:"Demo profile",notStarted:"NOT STARTED",running:"RUNNING",channelsTitle:"Channels",channelsSubtitle:"Twitch: official farming. Kick: separate web-player farmer. Both platforms run together.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",dropChannelHere:"Drop a channel here",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"Channels cannot be reordered while farming. Stop farming first.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"• NOT CONNECTED",kickApiError:"• API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Twitch and Kick campaigns with watch rewards. Each campaign is marked by platform.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Showing demo campaigns for Twitch and Kick.",followersTitle:"Followers",followersSubtitle:"Twitch and Kick follows. Each channel has a separate platform badge.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Demo follow list",settingsTitle:"Settings",settingsSubtitle:"Twitch and Kick accounts, farming behavior and application options.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"DEMO ACCOUNT",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect the demo Kick profile.",kickConnectedDemo:"KICK · DEMO",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",updates:"UPDATES",updatesDesc:"Demo application update screen.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",interfaceSounds:"Interface sounds",soundVolume:"Sound volume",minimizeTray:"Minimize to tray",autoStart:"Start farming automatically",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",aboutTitle:"About",aboutSubtitle:"Twitch Farming collects Channel Points and Drops.",aboutRuntime:"Visual shell built with Rust + Tauri v2",openRepository:"Open GitHub repository",mockNotice:"This is a visual prototype. Authentication, farming, API requests and server-side data storage are not connected.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"Queued",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the demo list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter one login per line. For Kick, prefix the login with kick:.",channelInputHint:"For example: shroud\\nxqc\\nkick:admiralbulldog",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add streamers with the Add channel button or from your follows on the Followers tab.","The app can track two channels at once. Drag a card into a free slot or swap channels.","On the Drops tab, choose a campaign, review its rewards and focus on the campaign you need.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Channels tab to see the active slots."],toastFarmStarted:"Demo farming started.",toastFarmStopped:"Demo farming stopped.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Demo data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This action is available only in the visual prototype.",toastLogsCleared:"Log cleared.",claim:"Claim",dropClaimed:"Reward claimed.",noDrops:"No active Twitch Drops.",connectForDrops:"Connect Twitch to load Drops.",noFollowers:"No Twitch follows found.",connectForFollowers:"Connect Twitch to load followers.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Only local demo state was refreshed."
 }
 };
 
@@ -52,86 +52,138 @@ const UI_SOUND_FILES = {tap:"press.ogg",nav:"select.ogg",card:"press.ogg",action
 const UI_SOUND_LEVELS = {tap:.34,nav:.44,card:.28,action:.36,toggle_on:.36,toggle_off:.33,select:.38,notification:.38,success:.42,reward:.46,error:.38,modal_open:.36,modal_close:.33};
 const UI_BUTTON_SOUND_MAP = {navButton:"nav",primaryButton:"action",secondaryButton:"tap",dangerButton:"tap",cardAction:"card",dropAddButton:"action",followerAddButton:"action",followerAddedButton:"tap",softButton:"card",windowControl:"nav",dropsFocusClearButton:"card"};
 const money = value => Number(value || 0).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US");
-const channelSeed = [
-{id:"shroud",name:"shroud",login:"shroud",platform:"twitch",live:true,viewers:18420,game:"VALORANT",balance:128450,tone:0,watch:true},
-{id:"xqc",name:"xQc",login:"xqc",platform:"twitch",live:true,viewers:26781,game:"Just Chatting",balance:89320,tone:1,watch:false},
-{id:"summit1g",name:"summit1g",login:"summit1g",platform:"twitch",live:false,viewers:0,game:"",balance:247800,tone:2,watch:false},
-{id:"moonmoon",name:"moonmoon",login:"moonmoon",platform:"twitch",live:true,viewers:5260,game:"World of Warcraft",balance:64320,tone:3,watch:true},
-{id:"cohhcarnage",name:"CohhCarnage",login:"cohhcarnage",platform:"twitch",live:false,viewers:0,game:"",balance:53210,tone:0,watch:false},
-{id:"pokelawls",name:"poki",login:"pokelawls",platform:"twitch",live:true,viewers:3890,game:"Just Chatting",balance:32110,tone:1,watch:false},
-{id:"admiralbulldog",name:"AdmiralBulldog",login:"admiralbulldog",platform:"kick",live:true,viewers:2140,game:"Dota 2",balance:15870,tone:2,watch:true},
-{id:"plants-on-fire",name:"Plants on Fire",login:"plants-on-fire",platform:"kick",live:false,viewers:0,game:"",balance:9850,tone:3,watch:false}
-];
-
-const followersSeed = [
-{name:"shroud",login:"shroud",platform:"twitch",live:true,tone:0,added:true},
-{name:"xQc",login:"xqc",platform:"twitch",live:true,tone:1,added:true},
-{name:"summit1g",login:"summit1g",platform:"twitch",live:false,tone:2,added:false},
-{name:"moonmoon",login:"moonmoon",platform:"twitch",live:true,tone:3,added:true},
-{name:"CohhCarnage",login:"cohhcarnage",platform:"twitch",live:false,tone:0,added:false},
-{name:"pokelawls",login:"pokelawls",platform:"twitch",live:true,tone:1,added:false},
-{name:"AdmiralBulldog",login:"admiralbulldog",platform:"kick",live:true,tone:2,added:true},
-{name:"Plants on Fire",login:"plants-on-fire",platform:"kick",live:false,tone:3,added:false},
-{name:"Nmplol",login:"nmplol",platform:"twitch",live:false,tone:0,added:false}
-];
-
-const dropsSeed = [
-{id:"marvel",game:"MARVEL RIVALS",title:"Season 3: Midnight Features",description:"Смотри трансляции участников кампании и получай тематические награды.",platform:"twitch",art:"M",watch:true,rewards:[{name:"Спрей · Galacta",progress:100,minutes:"60 мин.",received:true},{name:"Табличка имени",progress:64,minutes:"120 мин.",received:false},{name:"Эмблема события",progress:18,minutes:"180 мин.",received:false}]},
-{id:"poe",game:"PATH OF EXILE 2",title:"Награды за просмотр",description:"Открой награды события за просмотр трансляций Path of Exile 2.",platform:"twitch",art:"P",watch:true,rewards:[{name:"Портал изгнанника",progress:76,minutes:"90 мин.",received:false},{name:"Рамка аватара",progress:35,minutes:"180 мин.",received:false}]},
-{id:"kick-season",game:"KICK CAMPAIGN",title:"Kick Rewards · Winter",description:"Демонстрационная кампания Kick с наградами за активное время просмотра.",platform:"kick",art:"K",watch:true,rewards:[{name:"Зимний значок",progress:48,minutes:"45 мин.",received:false},{name:"Пакет баллов",progress:100,minutes:"90 мин.",received:true}]}
-];
-
-const logsSeed = [
-{time:"20:42:18",level:"INFO",message:"Демонстрационные данные интерфейса загружены."},
-{time:"20:41:52",level:"INFO",message:"Состояние каналов обновлено: 5 эфиров, 3 офлайн."},
-{time:"20:40:16",level:"INFO",message:"Получена награда: Marvel Rivals — Спрей Galacta."},
-{time:"20:38:07",level:"WARNING",message:"Канал summit1g сейчас не в эфире."},
-{time:"20:36:42",level:"INFO",message:"Кампания Path of Exile 2: прогресс награды 76%."},
-{time:"20:34:12",level:"DEBUG",message:"Демонстрационный слот 1: shroud."},
-{time:"20:33:01",level:"INFO",message:"Профиль Kick подключён в демонстрационном режиме."},
-{time:"20:31:40",level:"ERROR",message:"Пример ошибки подключения к тестовому каналу."},
-{time:"20:30:12",level:"INFO",message:"Инвентарь Drops содержит 3 кампании."}
-];
-
-const rewardSeed = [
-{title:"AdmiralBulldog",channel:"KICK · Баллы канала",amount:"+25",currency:"Дюплики",time:"19:58",kind:"success"},
-{title:"xQc",channel:"TWITCH · Channel Points",amount:"+50",currency:"Дюплики",time:"20:20",kind:"success"},
-{title:"shroud",channel:"TWITCH · Channel Points",amount:"+10",currency:"Дюплики",time:"20:40",kind:"success"}
-];
-
-const eventSeed = [
-{message:"summit1g офлайн",time:"20:38",kind:"warning"},
-{message:"Награда Drops получена",time:"20:40",kind:"success"},
-{message:"Канал moonmoon вышел в эфир",time:"20:41",kind:"success"}
-];
-
 const state = {
 language:localStorage.getItem("tf-language") || "ru",
-channels:channelSeed.map(channel => ({...channel})),
-followers:followersSeed.map(follower => ({...follower})),
-drops:dropsSeed.map(drop => ({...drop,rewards:drop.rewards.map(reward => ({...reward}))})),
-slots:[null,null],
-kickSlots:[null,null],
-running:false,
-seconds:0,
-selectedToMove:null,
-channelMoveHint:null,
-dropFilter:"active",
-focusedCampaign:null,
-logs:logsSeed.map(line => ({...line})),
-rewards:rewardSeed.map(item => ({...item})),
-events:eventSeed.map(item => ({...item})),
-soundEnabled:localStorage.getItem("tf-sounds") !== "false",
-soundVolume:Number(localStorage.getItem("tf-volume") || "15"),
-timerId:null,
-toastId:null,
-tutorialStep:0,
-audioContext:null,
-soundBuffers:{}
+channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchSlots:[],
+running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
+dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
+authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},options:{},appSettings:{},
+betSettings:{},backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
+soundVolume:Number(localStorage.getItem("tf-volume") || "15"),timerId:null,toastId:null,tutorialStep:0,
+audioContext:null,soundBuffers:{},authPollId:null,statePollId:null,channelGridObserver:null
 };
 
 const TAURI_WINDOW = window.__TAURI__ && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow ? window.__TAURI__.window.getCurrentWindow() : null;
 
+async function invokeBackend(command,args = {}) {
+const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+if (!invoke) throw new Error("Tauri backend недоступен.");
+return invoke(command,args);
+}
+
+function formatElapsed(startedAt) {
+const seconds = Math.max(0,Math.floor(Date.now() / 1000 - Number(startedAt || 0)));
+return [Math.floor(seconds / 3600),Math.floor((seconds % 3600) / 60),seconds % 60].map(value => String(value).padStart(2,"0")).join(":");
+}
+
+function applyBackendState(snapshot) {
+if (!snapshot || typeof snapshot !== "object") return;
+state.backendReady = true;
+state.authenticated = Boolean(snapshot.authenticated);
+state.authState = snapshot.auth_state || "idle";
+state.authError = snapshot.auth_error || "";
+state.authCode = snapshot.auth_code || "";
+state.authUrl = snapshot.auth_url || "https://www.twitch.tv/activate";
+state.accountProfile = snapshot.account_profile || {};
+state.channels = Array.isArray(snapshot.channel_profiles) ? snapshot.channel_profiles.map(item => ({...item,id:item.login,platform:"twitch",live:Boolean(item.is_live),name:item.display_name || item.login,balance:Number(item.balance || 0),currency_name:item.currency_name || "Channel Points",currency_icon_url:item.currency_icon_url || "",avatar_url:item.avatar_url || ""})) : [];
+state.followers = Array.isArray(snapshot.followers) ? snapshot.followers.map((item,index) => ({...item,name:item.display_name || item.login,platform:"twitch",live:Boolean(item.is_live),tone:index % 4,added:(snapshot.channels || []).includes(item.login)})) : [];
+state.drops = Array.isArray(snapshot.drops) ? snapshot.drops : [];
+state.watchSlots = Array.isArray(snapshot.watch_slots) ? snapshot.watch_slots : [];
+state.slots = [state.watchSlots[0] || null,state.watchSlots[1] || null];
+state.running = Boolean(snapshot.running);
+state.sessionStartedAt = Number(snapshot.session_started_at || 0);
+state.gainedTotal = Number(snapshot.gained_total || 0);
+state.eventTotal = Number(snapshot.event_total || 0);
+state.options = snapshot.options || {};
+state.appSettings = snapshot.app_settings || {};
+state.betSettings = snapshot.bet_settings || {};
+state.logs = Array.isArray(snapshot.logs) ? snapshot.logs : [];
+state.rewards = Array.isArray(snapshot.rewards) ? snapshot.rewards : [];
+state.events = Array.isArray(snapshot.events) ? snapshot.events : [];
+if (snapshot.language) state.language = snapshot.language;
+if (snapshot.sound_enabled !== undefined) state.soundEnabled = Boolean(snapshot.sound_enabled);
+if (snapshot.sound_volume !== undefined) state.soundVolume = Number(snapshot.sound_volume);
+const profile = state.accountProfile || {};
+const username = profile.display_name || profile.login || snapshot.authenticated_username || "АККАУНТ НЕ ПОДКЛЮЧЁН";
+const subtitle = state.authenticated ? "TWITCH · ПОДКЛЮЧЁН" : "Подключи аккаунт Twitch";
+const avatarUrl = profile.avatar_url || "";
+[document.getElementById("sidebarAvatar"),document.getElementById("twitchAvatar")].forEach(element => {
+if (!element) return;
+element.innerHTML = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(username).slice(0,1).toUpperCase() || "T");
+});
+const sidebarName = document.getElementById("sidebarAccountName");
+const sidebarSubtitle = document.getElementById("sidebarAccountSubtitle");
+const identityName = document.getElementById("twitchIdentityName");
+const identityStatus = document.getElementById("twitchIdentityStatus");
+if (sidebarName) sidebarName.textContent = username;
+if (sidebarSubtitle) sidebarSubtitle.textContent = subtitle;
+if (identityName) identityName.textContent = state.authenticated ? "@" + (profile.login || snapshot.authenticated_username || "") : "Не подключён";
+if (identityStatus) identityStatus.textContent = state.authenticated ? "АККАУНТ ПОДКЛЮЧЁН" : (state.authError || "Ожидает подключения");
+const loginInput = document.getElementById("twitchUsername");
+if (loginInput && !loginInput.value && snapshot.username) loginInput.value = snapshot.username;
+const authPanel = document.getElementById("twitchAuthCodePanel");
+const authCodeElement = document.getElementById("twitchAuthCode");
+const authLink = document.getElementById("twitchAuthLink");
+const authMessage = document.getElementById("twitchAuthMessage");
+if (authPanel) authPanel.hidden = !(state.authCode && !state.authenticated);
+if (authCodeElement) authCodeElement.textContent = state.authCode;
+if (authLink) authLink.href = state.authUrl;
+if (authMessage) authMessage.textContent = state.authError || (state.authState === "waiting" ? "Введи код на сайте Twitch и подтверди вход." : "");
+const disconnect = document.getElementById("disconnectTwitch");
+const connect = document.getElementById("twitchLoginBtn");
+if (disconnect) disconnect.disabled = !state.authenticated || state.running;
+if (connect) connect.disabled = state.running || state.authState === "running";
+const dropsUpdated = document.getElementById("dropsUpdated");
+if (dropsUpdated) dropsUpdated.textContent = snapshot.drops_updated_at ? new Date(snapshot.drops_updated_at * 1000).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US") : "—";
+const dropsStatus = document.getElementById("dropsStatus");
+if (dropsStatus) dropsStatus.textContent = state.authenticated ? "Данные загружены из инвентаря Twitch." : "Подключи Twitch для загрузки реальных кампаний.";
+const followersStatus = document.getElementById("followersStatus");
+if (followersStatus) followersStatus.textContent = state.authenticated ? "Список подписок аккаунта Twitch." : "Подключи Twitch для загрузки подписок.";
+const volume = document.getElementById("soundVolume");
+const volumeLabel = document.getElementById("soundVolumeValue");
+const soundToggle = document.getElementById("soundToggle");
+if (volume) volume.value = String(state.soundVolume);
+if (volumeLabel) volumeLabel.textContent = state.soundVolume + "%";
+if (soundToggle) soundToggle.checked = state.soundEnabled;
+const settingLanguage = document.getElementById("settingsLanguage");
+if (settingLanguage) settingLanguage.value = state.language;
+const optionIds = {claim_drops:"optionClaimDrops",claim_moments:"optionClaimMoments",follow_raid:"optionFollowRaids",watch_streak:"optionWatchStreaks"};
+Object.entries(optionIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = state.options[key] !== false;});
+const appIds = {minimize_to_tray:"settingMinimizeTray",auto_start_farm:"settingAutoStart"};
+Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = Boolean(state.appSettings[key]);});
+const pointsTotal = document.getElementById("pointsTotal");
+if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
+syncFarmControls();
+renderChannels();
+renderSlots();
+renderDrops();
+renderFollowers();
+renderLogs();
+renderFeeds();
+}
+
+async function pullBackendState() {
+try {
+const snapshot = await invokeBackend("get_app_state");
+applyBackendState(snapshot);
+} catch (error) {
+if (!state.backendReady) showToast(String(error));
+}
+}
+
+async function initializeBackend() {
+if (!window.__TAURI__ || !window.__TAURI__.core) {
+showToast("Приложение должно запускаться через Twitch Farming.exe.");
+return;
+}
+if (window.__TAURI__.event && window.__TAURI__.event.listen) {
+await window.__TAURI__.event.listen("backend-state",event => applyBackendState(event.payload));
+await window.__TAURI__.event.listen("twitch-event",() => pullBackendState());
+await window.__TAURI__.event.listen("twitch-reward",() => pullBackendState());
+}
+await pullBackendState();
+state.statePollId = window.setInterval(pullBackendState,2500);
+}
 function applyIcons() {
 document.querySelectorAll("[data-icon]").forEach(element => {
 const name = element.dataset.icon;
@@ -156,7 +208,7 @@ document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
 document.getElementById("statusText").textContent = T(state.running ? "running" : "notStarted");
 document.getElementById("statusText").parentElement.classList.toggle("running",state.running);
-document.getElementById("pointsTotal").textContent = state.language === "ru" ? "+1 570 очков" : "+1,570 points";
+document.getElementById("pointsTotal").textContent = state.language === "ru" ? "+" + money(state.gainedTotal || 0) + " очков" : "+" + money(state.gainedTotal || 0) + " points";
 renderChannels();
 renderSlots();
 renderDrops();
@@ -214,34 +266,33 @@ return '<div class="qt-event-row ' + kind + '">' + escapeHTML(message) + '</div>
 function renderChannels() {
 const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
-const list = state.channels.filter(channel => !query || (channel.name + " " + channel.login).toLowerCase().includes(query));
+const list = state.channels.filter(channel => !query || (channel.display_name + " " + channel.login).toLowerCase().includes(query));
 const selectedChannel = state.channels.find(channel => channel.id === state.selectedToMove);
 const hint = document.querySelector("#page-channels .section-hint");
-if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login}",String(selectedChannel.login || selectedChannel.id).replace(/^kick:/i,"")) : state.channelMoveHint ? T(state.channelMoveHint) : T("reorderHint");
+if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login}",String(selectedChannel.login || selectedChannel.id)) : state.running ? T("toastMoveBlocked") : T("reorderHint");
 grid.innerHTML = list.map(channel => {
-const isKick = channel.platform === "kick" || /^kick:/i.test(String(channel.login || ""));
-const slotIndex = (isKick ? state.kickSlots : state.slots).indexOf(channel.id);
+const slotIndex = state.slots.indexOf(channel.id);
 const isLive = Boolean(channel.live !== undefined ? channel.live : channel.is_live);
 const loading = Boolean(channel.loading);
 const watchState = String(state.running ? channel.watchState || channel.watch_state || (slotIndex >= 0 ? "watching" : loading ? "checking" : channel.queued ? "queued" : "") : "").toLowerCase();
-const cardState = watchState === "watching" || watchState === "accepted" || watchState === "checking" || watchState === "error" ? " watch-" + watchState : "";
+const cardState = ["watching","accepted","checking","error"].includes(watchState) ? " watch-" + watchState : "";
 const selected = state.selectedToMove === channel.id ? " selected" : "";
-const authRequired = Boolean(channel.authRequired || channel.auth_required);
 const statusError = channel.error || channel.apiError || channel.api_error || "";
-const statusText = isKick && authRequired ? T("kickNotConnected") : isKick && statusError ? T("kickApiError") : isLive ? "• " + T("live") : "• " + T("offline");
+const statusText = isLive ? "• " + T("live") : "• " + T("offline");
 const statusClass = isLive ? "live-badge" : "offline-badge";
-const statusTitle = statusError ? ' title="' + escapeHTML(statusError) + '"' : authRequired ? ' title="' + T("kickAuthTooltip") + '"' : "";
+const statusTitle = statusError ? ' title="' + escapeHTML(statusError) + '"' : "";
 const topBadge = '<span class="' + statusClass + '"' + statusTitle + '>' + escapeHTML(statusText) + '</span>';
-const kickBadge = isKick ? '<span class="platform-badge kick">KICK</span>' : "";
 const queueBadge = !loading && slotIndex < 0 && channel.queued ? '<span class="queue-badge" title="' + T("queueTooltip") + '">' + T("queued") + '</span>' : "";
-const actions = loading ? '<span class="loading-badge">' + T("loadingChannel") + '</span>' : '<div class="card-actions"><button class="card-action" data-action="visit" data-id="' + escapeHTML(channel.id) + '" title="' + T("openChannel") + '">' + svgIcon("external") + '</button><button class="card-action" data-action="move" data-id="' + escapeHTML(channel.id) + '" title="' + T("moveCard") + '">' + svgIcon("swap") + '</button><button class="card-action" data-action="edit" data-id="' + escapeHTML(channel.id) + '" title="' + T("editChannel") + '">' + svgIcon("settings") + '</button><button class="card-action danger" data-action="remove" data-id="' + escapeHTML(channel.id) + '" title="' + T("remove") + '">' + svgIcon("trash") + '</button></div>';
-const slotBadge = slotIndex >= 0 ? '<span class="slot-badge" title="Активный слот просмотра: ' + (slotIndex + 1) + '">' + T("slotLabel") + ' ' + (slotIndex + 1) + ' · ' + T("slotWatching") + '</span>' : "";
+const visit = '<button class="card-action" data-action="visit" data-id="' + escapeHTML(channel.id) + '" title="' + T("openChannel") + '">' + svgIcon("external") + '</button>';
+const editActions = '<button class="card-action" data-action="move" data-id="' + escapeHTML(channel.id) + '" title="' + T("moveCard") + '">' + svgIcon("swap") + '</button><button class="card-action" data-action="edit" data-id="' + escapeHTML(channel.id) + '" title="' + T("editChannel") + '">' + svgIcon("settings") + '</button><button class="card-action danger" data-action="remove" data-id="' + escapeHTML(channel.id) + '" title="' + T("remove") + '">' + svgIcon("trash") + '</button>';
+const actions = loading ? '<span class="loading-badge">' + T("loadingChannel") + '</span>' : '<div class="card-actions">' + visit + (state.running ? "" : editActions) + '</div>';
+const slotBadge = slotIndex >= 0 ? '<span class="slot-badge">' + T("slotLabel") + ' ' + (slotIndex + 1) + ' · ' + T("slotWatching") + '</span>' : "";
 const dropsBadge = channel.temporary || channel.watch ? '<span class="temporary-badge">DROPS</span>' : "";
-const activityBadge = watchState === "watching" ? '<span class="activity-badge watching-badge" title="Канал назначен в активный слот просмотра.">' + T("watchingBadge") + '</span>' : watchState === "accepted" ? '<span class="activity-badge accepted-badge" title="Twitch подтвердил событие просмотра. Минута засчитана.">' + T("acceptedBadge") + '</span>' : watchState === "error" ? '<span class="activity-badge error-badge" title="' + escapeHTML(channel.watchDetail || "Последняя проверка просмотра завершилась ошибкой.") + '">' + T("errorBadge") + '</span>' : "";
+const activityBadge = watchState === "watching" ? '<span class="activity-badge watching-badge">' + T("watchingBadge") + '</span>' : watchState === "accepted" ? '<span class="activity-badge accepted-badge">' + T("acceptedBadge") + '</span>' : watchState === "error" ? '<span class="activity-badge error-badge" title="' + escapeHTML(channel.watchDetail || channel.watch_detail || "") + '">' + T("errorBadge") + '</span>' : "";
 const badges = slotBadge || dropsBadge || activityBadge ? '<div class="channel-badges">' + slotBadge + dropsBadge + activityBadge + '</div>' : "";
 const name = channel.display_name || channel.name || channel.login || "Канал";
-const login = String(channel.login || "").replace(/^kick:/i,"");
-const avatarText = String(channel.display_name || channel.name || channel.login || "T").replace(/^kick:/i,"").slice(0,1).toUpperCase();
+const login = String(channel.login || "");
+const avatarText = String(name).slice(0,1).toUpperCase();
 const avatarUrl = channel.avatarUrl || channel.avatar_url || "";
 const avatar = '<div class="channel-avatar"><span>' + escapeHTML(avatarText) + '</span>' + (avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="" draggable="false" loading="lazy">' : "") + '</div>';
 const currency = channel.currency && typeof channel.currency === "object" ? channel.currency : {};
@@ -254,44 +305,40 @@ const viewerCount = channel.viewers !== undefined ? channel.viewers : channel.vi
 const viewersText = [gameName ? String(gameName).slice(0,42) : "",money(viewerCount) + " " + T("viewers")].filter(Boolean).join(" · ");
 const streamTitle = channel.streamTitle || channel.stream_title || gameName;
 const viewers = isLive ? '<div class="channel-viewers" title="' + escapeHTML(streamTitle) + '">' + escapeHTML(viewersText) + '</div>' : "";
-return '<article class="channel-card' + (isLive ? " live" : " offline") + selected + cardState + (loading ? " loading" : "") + '" draggable="true" data-channel="' + escapeHTML(channel.id) + '"><div class="channel-top">' + topBadge + kickBadge + queueBadge + actions + '</div>' + badges + '<div class="channel-middle">' + avatar + '</div><div class="channel-name">' + escapeHTML(name) + '</div><div class="channel-login">@' + escapeHTML(login) + '</div>' + balance + viewers + '</article>';
+return '<article class="channel-card' + (isLive ? " live" : " offline") + selected + cardState + (loading ? " loading" : "") + '" draggable="false" data-channel="' + escapeHTML(channel.id) + '"><div class="channel-top">' + topBadge + queueBadge + actions + '</div>' + badges + '<div class="channel-middle">' + avatar + '</div><div class="channel-name">' + escapeHTML(name) + '</div><div class="channel-login">@' + escapeHTML(login) + '</div>' + balance + viewers + '</article>';
 }).join("");
 if (!list.length) grid.innerHTML = '<div class="empty-state">' + T("noChannelsFound") + '</div>';
 grid.querySelectorAll(".channel-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
 }
 function renderSlotGroup(platform,gridId,panelId,slots) {
-const channels = state.channels.filter(channel => channel.platform === platform);
+const channels = state.channels.filter(channel => channel.platform === platform || (platform === "twitch" && !channel.platform));
 const panel = document.getElementById(panelId);
 panel.classList.toggle("visible",state.running && channels.length > 0);
-if (platform === "kick") document.getElementById("kickStatus").textContent = state.running ? "РАБОТАЕТ" : "ОЖИДАНИЕ ЭФИРОВ KICK";
+if (platform === "kick") {
+const kickStatus = document.getElementById("kickStatus");
+if (kickStatus) kickStatus.textContent = "KICK НЕ ПОДКЛЮЧЁН";
+}
 const grid = document.getElementById(gridId);
 grid.innerHTML = [0,1].map(index => {
-const channel = state.channels.find(item => item.id === slots[index] && item.platform === platform);
-if (!channel) return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div><span class="slot-empty-status">ОЖИДАНИЕ</span></div>';
+const channel = state.channels.find(item => item.id === slots[index] && (item.platform || "twitch") === platform);
+if (!channel) return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div><span class="slot-empty-status">' + T("slotEmpty") + '</span></div>';
 const platformLabel = platform === "kick" ? "KICK" : "TWITCH";
-return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-content"><div class="slot-avatar">' + escapeHTML(channel.name.slice(0,1).toUpperCase()) + '</div><div class="slot-info"><div class="slot-overline">СЛОТ ' + (index + 1) + ' • СМОТРИМ</div><strong>' + escapeHTML(channel.name) + '</strong><span>' + platformLabel + ' · ' + money(channel.balance) + ' ' + T("points") + '</span><div class="slot-badges"><span class="slot-badge">СМОТРИМ</span><span class="slot-credited">ЗАСЧИТАНО</span></div></div><button class="slot-remove" data-clear-slot="' + index + '" data-clear-slot-platform="' + platform + '" aria-label="Remove">×</button></div></div>';
+const avatarUrl = channel.avatar_url || channel.avatarUrl || "";
+const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(channel.display_name || channel.name || channel.login).slice(0,1).toUpperCase());
+return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-content"><div class="slot-avatar">' + avatar + '</div><div class="slot-info"><div class="slot-overline">СЛОТ ' + (index + 1) + ' • СМОТРИМ</div><strong>' + escapeHTML(channel.display_name || channel.name || channel.login) + '</strong><span>' + platformLabel + ' · ' + money(channel.balance || 0) + ' ' + T("points") + '</span><div class="slot-badges"><span class="slot-badge">СМОТРИМ</span>' + (channel.watch_state === "accepted" ? '<span class="slot-credited">ЗАСЧИТАНО</span>' : '') + '</div></div></div></div>';
 }).join("");
+grid.querySelectorAll(".slot-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
 }
+
 function renderSlots() {
 renderSlotGroup("twitch","slotsGrid","activePanel",state.slots);
 renderSlotGroup("kick","kickSlotsGrid","kickActivePanel",state.kickSlots);
 }
 
-function assignSlot(channelId,slotIndex,platform) {
-const channel = state.channels.find(item => item.id === channelId);
-if (!channel || channel.platform !== platform) return;
-const slots = platform === "kick" ? state.kickSlots : state.slots;
-const other = slots.indexOf(channelId);
-if (other >= 0 && other !== slotIndex) slots[other] = slots[slotIndex];
-slots[slotIndex] = channelId;
-state.running = true;
-syncFarmControls();
-renderChannels();
-renderSlots();
-showToast(T("toastMoved"));
+function assignSlot() {
+showToast(T("toastMoveBlocked"));
 }
-
-function moveChannel(channelId) {
+async function moveChannel(channelId) {
 if (state.running) {
 showToast(T("toastMoveBlocked"));
 return;
@@ -312,10 +359,15 @@ const first = state.channels.findIndex(channel => channel.id === state.selectedT
 const second = state.channels.findIndex(channel => channel.id === channelId);
 if (first >= 0 && second >= 0) {
 [state.channels[first],state.channels[second]] = [state.channels[second],state.channels[first]];
+try {
+await invokeBackend("reorder_channels",{order:state.channels.map(channel => channel.login)});
+} catch (error) {
+showToast(String(error));
+}
 }
 state.selectedToMove = null;
 state.channelMoveHint = null;
-renderChannels();
+await pullBackendState();
 showToast(T("toastMoved"));
 }
 function syncFarmControls() {
@@ -323,84 +375,75 @@ document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop"
 const status = document.getElementById("titleStatus");
 status.classList.toggle("running",state.running);
 document.getElementById("statusText").textContent = T(state.running ? "running" : "notStarted");
-document.getElementById("activePanel").classList.toggle("visible",state.running);
+document.getElementById("activePanel").classList.toggle("visible",state.running && state.channels.length > 0);
+document.getElementById("addChannelBtn").disabled = state.running;
+document.getElementById("saveSettings").disabled = state.running;
 if (state.running) {
 if (!state.timerId) state.timerId = setInterval(() => {
-state.seconds += 1;
-const hours = String(Math.floor(state.seconds / 3600)).padStart(2,"0");
-const minutes = String(Math.floor((state.seconds % 3600) / 60)).padStart(2,"0");
-const seconds = String(state.seconds % 60).padStart(2,"0");
-document.getElementById("sessionTimer").textContent = hours + ":" + minutes + ":" + seconds;
+document.getElementById("sessionTimer").textContent = formatElapsed(state.sessionStartedAt);
 },1000);
+document.getElementById("sessionTimer").textContent = formatElapsed(state.sessionStartedAt);
+state.selectedToMove = null;
 } else {
 clearInterval(state.timerId);
 state.timerId = null;
-state.seconds = 0;
 document.getElementById("sessionTimer").textContent = "00:00:00";
-state.slots = [null,null];
-state.kickSlots = [null,null];
 }
 renderChannels();
 renderSlots();
 }
 
-function toggleFarm() {
-state.running = !state.running;
+async function toggleFarm() {
+try {
 if (state.running) {
-const twitchLive = state.channels.filter(channel => channel.platform === "twitch" && channel.live);
-const kickLive = state.channels.filter(channel => channel.platform === "kick" && channel.live);
-state.slots = [twitchLive[0]?.id || null,twitchLive[1]?.id || null];
-state.kickSlots = [kickLive[0]?.id || null,kickLive[1]?.id || null];
-syncFarmControls();
-addLog("INFO",T("toastFarmStarted"));
-showToast(T("toastFarmStarted"));
-} else {
-syncFarmControls();
-addLog("INFO",T("toastFarmStopped"));
+await invokeBackend("stop_farm");
 showToast(T("toastFarmStopped"));
+} else {
+await invokeBackend("start_farm");
+showToast(T("toastFarmStarted"));
+}
+await pullBackendState();
+} catch (error) {
+showToast(String(error));
 }
 }
-
 function renderDrops() {
 const active = state.drops.filter(drop => state.dropFilter === "all" || drop.rewards.some(reward => !reward.received));
 document.getElementById("activeCampaignCount").textContent = String(state.drops.filter(drop => drop.rewards.some(reward => !reward.received)).length);
 document.getElementById("progressRewardCount").textContent = String(state.drops.reduce((total,drop) => total + drop.rewards.filter(reward => !reward.received).length,0));
 const grid = document.getElementById("dropsGrid");
 grid.innerHTML = active.map(drop => {
-const platformClass = drop.platform === "kick" ? "kick" : "twitch";
-const platformText = T(platformClass);
 const rewardRows = drop.rewards.map(reward => {
-const badge = reward.received ? '<span class="reward-received">' + T("received") + '</span>' : '<span class="reward-percent">' + reward.progress + '%</span>';
-const progress = reward.received ? "" : '<div class="reward-progress"><span style="width:' + reward.progress + '%"></span></div>';
-return '<div class="reward-row"><div class="reward-art">' + (reward.received ? svgIcon("check") : svgIcon("gift")) + '</div><div class="reward-info"><strong>' + escapeHTML(reward.name) + '</strong><span>' + escapeHTML(reward.minutes) + '</span>' + progress + '</div>' + badge + '</div>';
+const badge = reward.received ? '<span class="reward-received">' + T("received") + '</span>' : '<span class="reward-percent">' + Number(reward.progress || 0) + '%</span>';
+const progress = reward.received ? "" : '<div class="reward-progress"><span style="width:' + Number(reward.progress || 0) + '%"></span></div>';
+const claim = reward.claimable && reward.drop_instance_id ? '<button class="button button-secondary drop-claim" data-claim-drop="' + escapeHTML(reward.drop_instance_id) + '">' + T("claim") + '</button>' : "";
+const minutes = Number(reward.minutes_watched || 0) + " / " + Number(reward.minutes_required || 0) + " мин.";
+const art = reward.image_url ? '<img src="' + escapeHTML(reward.image_url) + '" alt="">' : svgIcon(reward.received ? "check" : "gift");
+return '<div class="reward-row"><div class="reward-art">' + art + '</div><div class="reward-info"><strong>' + escapeHTML(reward.name) + '</strong><span>' + escapeHTML(minutes) + '</span>' + progress + '</div>' + badge + claim + '</div>';
 }).join("");
-const focused = state.focusedCampaign === drop.id;
-return '<article class="campaign-card"><div class="campaign-head"><div class="campaign-game-art">' + escapeHTML(drop.art) + '</div><div class="campaign-info"><div class="campaign-game">' + escapeHTML(drop.game) + '</div><h3 class="campaign-title">' + escapeHTML(drop.title) + '</h3><p class="campaign-desc">' + escapeHTML(drop.description) + '</p><div class="campaign-badges"><span class="platform-badge ' + platformClass + '">' + platformText + '</span>' + (drop.watch ? '<span class="watch-drop">' + T("watchDrop") + '</span>' : "") + '</div></div></div><div class="reward-list">' + rewardRows + '</div><div class="campaign-actions"><button class="button ' + (focused ? "button-secondary" : "button-primary") + '" data-focus-campaign="' + escapeHTML(drop.id) + '">' + T(focused ? "focusOn" : "dropFocus") + '</button></div></article>';
+const art = drop.image_url ? '<img src="' + escapeHTML(drop.image_url) + '" alt="">' : escapeHTML(String(drop.game || "T").slice(0,1));
+return '<article class="campaign-card"><div class="campaign-head"><div class="campaign-game-art">' + art + '</div><div class="campaign-info"><div class="campaign-game">' + escapeHTML(drop.game) + '</div><h3 class="campaign-title">' + escapeHTML(drop.title) + '</h3><p class="campaign-desc">' + escapeHTML(drop.description || "") + '</p><div class="campaign-badges"><span class="platform-badge twitch">TWITCH</span>' + (drop.watch ? '<span class="watch-drop">' + T("watchDrop") + '</span>' : "") + '</div></div></div><div class="reward-list">' + rewardRows + '</div></article>';
 }).join("");
-if (!active.length) grid.innerHTML = '<div class="empty-state">Нет активных кампаний.</div>';
+if (!active.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated ? T("noDrops") : T("connectForDrops")) + '</div>';
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.classList.toggle("active",button.dataset.dropFilter === state.dropFilter));
 }
-
 function renderFollowers() {
 const grid = document.getElementById("followersGrid");
-grid.innerHTML = state.followers.filter(follower => {
 const q = document.getElementById("followerInput").value.trim().toLowerCase();
-return !q || (follower.name + " " + follower.login).toLowerCase().includes(q);
-}).map(follower => {
-const platform = follower.platform === "kick" ? "kick" : "twitch";
-const platformText = platform.toUpperCase();
-const login = follower.login.replace(/^kick:/i,"");
-const channel = state.channels.find(item => item.login === follower.login && item.platform === platform);
-const meta = [platformText,"@" + login];
-if (follower.live && channel && channel.game) meta.push(channel.game.slice(0,28));
-const liveBadge = follower.live ? '<span class="follower-live">● ' + T("live") + '</span>' : "";
-const buttonIcon = svgIcon(follower.added ? "check" : "plus");
-const button = '<button class="follower-add ' + (follower.added ? "added" : "") + '" data-follow-add="' + escapeHTML(follower.login) + '" aria-label="' + escapeHTML(T(follower.added ? "addedLabel" : "add")) + '"' + (follower.added ? " disabled" : "") + '>' + buttonIcon + '<span>' + T(follower.added ? "addedLabel" : "add") + '</span></button>';
-return '<article class="follower-card ' + (follower.added ? "added " : "") + (follower.live ? "live" : "") + '"><div class="follower-avatar tone-' + follower.tone + '">' + escapeHTML(follower.name.slice(0,1).toUpperCase()) + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.name) + '</strong><span class="follower-platform-badge ' + platform + '">' + platformText + '</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
+grid.innerHTML = state.followers.filter(follower => !q || (follower.display_name + " " + follower.login).toLowerCase().includes(q)).map((follower,index) => {
+const login = follower.login;
+const added = state.channels.some(item => item.login === login);
+const meta = ["TWITCH","@" + login];
+if (follower.is_live && follower.game_name) meta.push(String(follower.game_name).slice(0,28));
+const liveBadge = follower.is_live ? '<span class="follower-live">● ' + T("live") + '</span>' : "";
+const button = '<button class="follower-add ' + (added ? "added" : "") + '" data-follow-add="' + escapeHTML(login) + '" aria-label="' + escapeHTML(T(added ? "addedLabel" : "add")) + '"' + (added || state.running ? " disabled" : "") + '>' + svgIcon(added ? "check" : "plus") + '<span>' + T(added ? "addedLabel" : "add") + '</span></button>';
+const avatarUrl = follower.avatar_url || "";
+const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(follower.display_name || login).slice(0,1).toUpperCase());
+return '<article class="follower-card ' + (added ? "added " : "") + (follower.is_live ? "live" : "") + '"><div class="follower-avatar tone-' + (index % 4) + '">' + avatar + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.display_name || login) + '</strong><span class="follower-platform-badge twitch">TWITCH</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
 }).join("");
+if (!state.followers.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated ? T("noFollowers") : T("connectForFollowers")) + '</div>';
 document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
 }
-
 function renderLogs() {
 const search = document.getElementById("logSearch").value.trim().toLowerCase();
 const level = document.getElementById("logLevel").value;
@@ -429,86 +472,90 @@ if (wasOpen) playSound("modal_close");
 }
 
 function openAddModal() {
-const content = '<textarea class="modal-field" id="addChannelInput" spellcheck="false" placeholder="' + escapeHTML(T("channelInputHint")) + '"></textarea><div class="modal-message" style="margin-bottom:0">Twitch: обычный логин · Kick: kick:login</div>';
+if (state.running) {
+showToast(T("toastMoveBlocked"));
+return;
+}
+const content = '<textarea class="modal-field" id="addChannelInput" spellcheck="false" placeholder="' + escapeHTML(T("channelInputHint")) + '"></textarea>';
 const actions = '<button class="button button-secondary" id="cancelModal">' + T("cancel") + '</button><button class="button button-primary" id="confirmAddChannels">' + T("addSelected") + '</button>';
 openModal(T("addChannelsTitle"),T("addChannelsText"),content,actions);
 document.getElementById("cancelModal").addEventListener("click",closeModal);
-document.getElementById("confirmAddChannels").addEventListener("click",() => {
+document.getElementById("confirmAddChannels").addEventListener("click",async () => {
 const value = document.getElementById("addChannelInput").value;
-addChannelsFromText(value);
 closeModal();
+await addChannelsFromText(value);
 });
 document.getElementById("addChannelInput").focus();
 }
 
-function addChannelsFromText(value) {
+async function addChannelsFromText(value) {
+if (state.running) {
+showToast(T("toastMoveBlocked"));
+return;
+}
 const entries = String(value || "").split(/\r?\n|,/).map(item => item.trim()).filter(Boolean);
 let added = 0;
-entries.forEach(entry => {
-let login = entry.toLowerCase();
-let platform = "twitch";
-if (login.startsWith("kick:")) {
-platform = "kick";
-login = login.slice(5);
-}
-login = login.replace(/^@/,"").replace(/^https?:\/\/(www\.)?(twitch\.tv|kick\.com)\//,"").replace(/\/.*$/,"");
-if (!/^[a-z0-9_]{2,30}(-[a-z0-9]+)*$/.test(login)) return;
-if (state.channels.some(channel => channel.login.toLowerCase() === login && channel.platform === platform)) return;
-state.channels.push({
-id:platform + "-" + login,
-name:login.split(/[-_]/).map(part => part.charAt(0).toUpperCase() + part.slice(1)).join(" "),
-login,
-platform,
-live:added % 2 === 0,
-viewers:added % 2 === 0 ? 1860 + added * 230 : 0,
-game:added % 2 === 0 ? "Just Chatting" : "",
-balance:12500 + added * 4300,
-tone:added % 4,
-watch:false
-});
+for (const entry of entries) {
+const login = entry.toLowerCase().replace(/^@/,"").replace(/^https?:\/\/(www\.)?twitch\.tv\//,"").replace(/\/.*$/,"");
+if (!/^[a-z0-9_]{1,25}$/.test(login)) continue;
+try {
+await invokeBackend("add_channel",{login});
 added += 1;
-});
-renderChannels();
-if (added) {
-addLog("INFO",added + " demo channel(s) added.");
-showToast(T("toastAdded"));
-} else {
-showToast(T("toastNoChannels"));
+} catch (error) {
+showToast(String(error));
 }
+}
+await pullBackendState();
+if (added) showToast(T("toastAdded"));
+else showToast(T("toastNoChannels"));
 }
 
 function openEditChannel(channelId) {
+if (state.running) {
+showToast(T("toastMoveBlocked"));
+return;
+}
 const channel = state.channels.find(item => item.id === channelId);
 if (!channel) return;
-const content = '<input class="field" id="editChannelName" value="' + escapeHTML(channel.name) + '">';
+const content = '<input class="field" id="editChannelName" value="' + escapeHTML(channel.login) + '">';
 const actions = '<button class="button button-secondary" id="cancelModal">' + T("cancel") + '</button><button class="button button-primary" id="saveChannelEdit">' + T("saveChanges") + '</button>';
 openModal(T("editChannel"),T("channelName"),content,actions);
 document.getElementById("cancelModal").addEventListener("click",closeModal);
-document.getElementById("saveChannelEdit").addEventListener("click",() => {
-const newName = document.getElementById("editChannelName").value.trim();
-if (newName) channel.name = newName;
-renderChannels();
+document.getElementById("saveChannelEdit").addEventListener("click",async () => {
+const newLogin = document.getElementById("editChannelName").value.trim();
 closeModal();
+if (!newLogin) return;
+try {
+await invokeBackend("edit_channel",{oldLogin:channel.login,newLogin});
+await pullBackendState();
 showToast(T("toastSaved"));
+} catch (error) {
+showToast(String(error));
+}
 });
 }
 
 function confirmRemoveChannel(channelId) {
+if (state.running) {
+showToast(T("toastMoveBlocked"));
+return;
+}
 const channel = state.channels.find(item => item.id === channelId);
 if (!channel) return;
 const actions = '<button class="button button-secondary" id="cancelModal">' + T("cancel") + '</button><button class="button button-danger" id="confirmRemove">' + T("remove") + '</button>';
 openModal(T("confirmRemove"),T("removeText"),"",actions);
 document.getElementById("cancelModal").addEventListener("click",closeModal);
-document.getElementById("confirmRemove").addEventListener("click",() => {
-state.channels = state.channels.filter(item => item.id !== channelId);
-state.slots = state.slots.map(item => item === channelId ? null : item);
-renderChannels();
-renderSlots();
+document.getElementById("confirmRemove").addEventListener("click",async () => {
 closeModal();
+try {
+await invokeBackend("remove_channel",{login:channel.login});
+await pullBackendState();
 showToast(T("toastRemoved"));
+} catch (error) {
+showToast(String(error));
+}
 });
 }
-
 function showPage(page) {
 document.querySelectorAll(".page").forEach(section => section.classList.toggle("active",section.dataset.page === page));
 document.querySelectorAll(".nav-button").forEach(button => button.classList.toggle("active",button.dataset.page === page));
@@ -873,95 +920,118 @@ document.getElementById("nextTutorial").addEventListener("click",advanceTutorial
 document.getElementById("skipTutorial").addEventListener("click",endTutorial);
 document.getElementById("soundToggle").addEventListener("change",updateSoundSettings);
 document.getElementById("soundVolume").addEventListener("input",updateSoundSettings);
-document.getElementById("refreshDrops").addEventListener("click",() => {
-document.getElementById("dropsUpdated").textContent = new Date().toLocaleTimeString(state.language === "ru" ? "ru-RU" : "en-US",{hour:"2-digit",minute:"2-digit"});
-addLog("INFO","Demo Drops inventory refreshed.");
-showToast(T("toastUpdated"));
+document.getElementById("refreshDrops").addEventListener("click",async () => {
+try { await invokeBackend("refresh_drops"); await pullBackendState(); showToast(T("toastUpdated")); }
+catch (error) { showToast(String(error)); }
 });
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.addEventListener("click",() => {
 state.dropFilter = button.dataset.dropFilter;
 renderDrops();
 }));
-document.getElementById("refreshFollowers").addEventListener("click",() => showToast(T("toastUpdated")));
-document.getElementById("followerInput").addEventListener("input",renderFollowers);
-document.getElementById("addFollower").addEventListener("click",() => {
-const input = document.getElementById("followerInput");
-const login = input.value.trim().replace(/^@/,"");
-if (!login) return;
-const kick = login.toLowerCase().startsWith("kick:");
-const value = kick ? login.slice(5) : login;
-if (!state.followers.some(item => item.login.toLowerCase() === value.toLowerCase())) {
-state.followers.unshift({name:value,login:value,platform:kick ? "kick" : "twitch",live:false,tone:state.followers.length % 4,added:false});
-renderFollowers();
-input.value = "";
-showToast(T("toastAdded"));
-}
+document.getElementById("refreshFollowers").addEventListener("click",async () => {
+try { await invokeBackend("refresh_followers"); await pullBackendState(); showToast(T("toastUpdated")); }
+catch (error) { showToast(String(error)); }
 });
+document.getElementById("followerInput").addEventListener("input",renderFollowers);
 document.getElementById("filterToggle").addEventListener("change",event => document.getElementById("filterFields").classList.toggle("enabled",event.target.checked));
 document.getElementById("logSearch").addEventListener("input",renderLogs);
 document.getElementById("logLevel").addEventListener("change",renderLogs);
-document.getElementById("clearLogs").addEventListener("click",() => {
-state.logs = [];
-renderLogs();
-showToast(T("toastLogsCleared"));
+document.getElementById("clearLogs").addEventListener("click",() => {state.logs = [];renderLogs();});
+document.getElementById("saveSettings").addEventListener("click",async () => {
+const options = {
+claim_drops:document.getElementById("optionClaimDrops").checked,
+claim_moments:document.getElementById("optionClaimMoments").checked,
+follow_raid:document.getElementById("optionFollowRaids").checked,
+watch_streak:document.getElementById("optionWatchStreaks").checked
+};
+const app_settings = {
+minimize_to_tray:document.getElementById("settingMinimizeTray").checked,
+auto_start_farm:document.getElementById("settingAutoStart").checked
+};
+try {
+await invokeBackend("save_settings",{input:{options,appSettings:app_settings,language:state.language,soundEnabled:state.soundEnabled,soundVolume:state.soundVolume}});
+await pullBackendState();
+showToast(T("toastSaved"));
+} catch (error) { showToast(String(error)); }
 });
-document.getElementById("saveSettings").addEventListener("click",() => showToast(T("toastSaved")));
-document.getElementById("saveBets").addEventListener("click",() => showToast(T("toastSaved")));
+document.getElementById("saveBets").addEventListener("click",async () => {
+try { await invokeBackend("save_settings",{input:{betSettings:state.betSettings}});showToast(T("toastSaved")); }
+catch (error) { showToast(String(error)); }
+});
 document.getElementById("savePreset").addEventListener("click",() => showToast(T("toastSaved")));
 document.getElementById("deletePreset").addEventListener("click",() => showToast(T("toastDemo")));
-document.getElementById("checkUpdates").addEventListener("click",() => {
-document.getElementById("updateStatus").textContent = T("latestVersion");
-showToast(T("toastUpdated"));
+document.getElementById("twitchLoginBtn").addEventListener("click",async () => {
+const username = document.getElementById("twitchUsername").value.trim();
+try {
+const result = await invokeBackend("twitch_login_start",{username});
+if (result && result.verification_uri) window.open(result.verification_uri,"_blank","noopener");
+await pullBackendState();
+if (state.authPollId) clearInterval(state.authPollId);
+state.authPollId = setInterval(async () => {
+try {
+await invokeBackend("twitch_login_poll");
+await pullBackendState();
+if (state.authenticated || state.authState === "failed") {
+clearInterval(state.authPollId);
+state.authPollId = null;
+}
+} catch (error) {
+await pullBackendState();
+if (state.authState === "failed") {
+clearInterval(state.authPollId);
+state.authPollId = null;
+showToast(String(error));
+}
+}
+},5000);
+} catch (error) { showToast(String(error));await pullBackendState(); }
 });
-["mockLogin","disconnectTwitch","disconnectKick","clearAvatars","clearCurrency","refreshBranding","installUpdate"].forEach(id => {
-document.getElementById(id).addEventListener("click",() => showToast(T("toastDemo")));
+document.getElementById("disconnectTwitch").addEventListener("click",async () => {
+try { await invokeBackend("twitch_logout");await pullBackendState(); }
+catch (error) { showToast(String(error)); }
 });
-document.querySelectorAll(".switch-row input").forEach(input => {
-input.addEventListener("change",() => playSound(input.checked ? "toggle_on" : "toggle_off"));
+document.getElementById("clearAvatars").addEventListener("click",async () => {
+try { await invokeBackend("clear_cache",{category:"avatars"});await pullBackendState(); }
+catch (error) { showToast(String(error)); }
 });
-document.addEventListener("click",event => {
+document.getElementById("clearCurrency").addEventListener("click",async () => {
+try { await invokeBackend("clear_cache",{category:"currency"});await pullBackendState(); }
+catch (error) { showToast(String(error)); }
+});
+document.getElementById("refreshBranding").addEventListener("click",async () => {
+try { await invokeBackend("refresh_branding");await pullBackendState(); }
+catch (error) { showToast(String(error)); }
+});
+document.getElementById("checkUpdates").addEventListener("click",() => {document.getElementById("updateStatus").textContent = T("latestVersion");});
+["disconnectKick","installUpdate"].forEach(id => {
+const element = document.getElementById(id);
+if (element) element.addEventListener("click",() => showToast(T("toastDemo")));
+});
+document.querySelectorAll(".switch-row input").forEach(input => input.addEventListener("change",() => playSound(input.checked ? "toggle_on" : "toggle_off")));
+document.addEventListener("click",async event => {
 const actionButton = event.target.closest("[data-action]");
 if (actionButton) {
 const id = actionButton.dataset.id;
 const action = actionButton.dataset.action;
 if (action === "visit") {
 const channel = state.channels.find(item => item.id === id);
-if (channel) {
-const kick = channel.platform === "kick" || /^kick:/i.test(String(channel.login || ""));
-const login = String(channel.login || "").replace(/^kick:/i,"");
-window.open((kick ? "https://kick.com/" : "https://twitch.tv/") + encodeURIComponent(login),"_blank","noopener");
+if (channel) window.open("https://twitch.tv/" + encodeURIComponent(channel.login),"_blank","noopener");
 }
-}
-if (action === "move") moveChannel(id);
+if (action === "move") await moveChannel(id);
 if (action === "edit") openEditChannel(id);
 if (action === "remove") confirmRemoveChannel(id);
 }
 const follow = event.target.closest("[data-follow-add]");
 if (follow) {
-const item = state.followers.find(follower => follower.login === follow.dataset.followAdd);
-if (item) {
-item.added = !item.added;
-if (item.added && !state.channels.some(channel => channel.login === item.login && channel.platform === item.platform)) {
-state.channels.push({id:item.platform + "-" + item.login,name:item.name,login:item.login,platform:item.platform,live:item.live,viewers:item.live ? 1200 : 0,game:item.live ? "Just Chatting" : "",balance:12000,tone:item.tone,watch:false});
+if (state.running) {showToast(T("toastMoveBlocked"));return;}
+try {await invokeBackend("add_channel",{login:follow.dataset.followAdd});await pullBackendState();showToast(T("toastAdded"));}
+catch (error) {showToast(String(error));}
 }
-renderFollowers();
-renderChannels();
-showToast(T(item.added ? "toastAdded" : "toastSaved"));
-}
-}
-const focus = event.target.closest("[data-focus-campaign]");
-if (focus) {
-state.focusedCampaign = state.focusedCampaign === focus.dataset.focusCampaign ? null : focus.dataset.focusCampaign;
-renderDrops();
-showToast(T("toastTarget"));
-}
-const clearSlot = event.target.closest("[data-clear-slot]");
-if (clearSlot) {
-const platform = clearSlot.dataset.clearSlotPlatform === "kick" ? "kick" : "twitch";
-const slots = platform === "kick" ? state.kickSlots : state.slots;
-slots[Number(clearSlot.dataset.clearSlot)] = null;
-renderSlots();
-renderChannels();
+const claim = event.target.closest("[data-claim-drop]");
+if (claim) {
+claim.disabled = true;
+try {await invokeBackend("claim_drop",{dropInstanceId:claim.dataset.claimDrop});await pullBackendState();showToast(T("dropClaimed"));}
+catch (error) {showToast(String(error));claim.disabled = false;}
 }
 if (event.target.closest("button,.nav-button,.filter-button,.follower-add,select")) {
 const element = event.target.closest("button,.nav-button,.filter-button,.follower-add,select");
@@ -975,45 +1045,12 @@ playSound(kind);
 }
 }
 });
-document.getElementById("channelsGrid").addEventListener("dragstart",event => {
-const card = event.target.closest(".channel-card");
-if (!card) return;
-event.dataTransfer.setData("text/plain",card.dataset.channel);
-event.dataTransfer.effectAllowed = "move";
-card.classList.add("dragging");
-});
-document.getElementById("channelsGrid").addEventListener("dragend",event => {
-const card = event.target.closest(".channel-card");
-if (card) card.classList.remove("dragging");
-document.querySelectorAll(".drag-over").forEach(item => item.classList.remove("drag-over"));
-});
 document.getElementById("channelsGrid").addEventListener("click",event => {
 const card = event.target.closest(".channel-card");
 if (!card || event.target.closest("button,a,input,select,textarea,[data-action]")) return;
 moveChannel(card.dataset.channel);
 });
-["slotsGrid","kickSlotsGrid"].forEach(gridId => {
-const grid = document.getElementById(gridId);
-grid.addEventListener("dragover",event => {
-const slot = event.target.closest(".slot-card");
-if (!slot) return;
-event.preventDefault();
-slot.classList.add("drag-over");
-});
-grid.addEventListener("dragleave",event => {
-const slot = event.target.closest(".slot-card");
-if (slot && !slot.contains(event.relatedTarget)) slot.classList.remove("drag-over");
-});
-grid.addEventListener("drop",event => {
-const slot = event.target.closest(".slot-card");
-if (!slot) return;
-event.preventDefault();
-slot.classList.remove("drag-over");
-assignSlot(event.dataTransfer.getData("text/plain"),Number(slot.dataset.slot),slot.dataset.slotPlatform);
-});
-});
 }
-
 function init() {
 applyIcons();
 initTwitchLogo();
@@ -1031,6 +1068,7 @@ renderDrops();
 renderFollowers();
 renderLogs();
 renderFeeds();
+initializeBackend();
 if (!localStorage.getItem("tf-tutorial-done")) window.setTimeout(tutorialStart,500);
 }
 init();

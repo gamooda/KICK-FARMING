@@ -1,7 +1,2091 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use base64::{engine::general_purpose::STANDARD, Engine};
+use futures_util::{SinkExt, StreamExt};
+use regex::Regex;
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::Mutex;
+use tokio::time::{interval, sleep};
+use tokio_tungstenite::{connect_async, tungstenite::Message};
+use url::Url;
+use uuid::Uuid;
+
+const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
+const CLIENT_VERSION: &str = "ef928475-9403-42f2-8a34-55784bd08e16";
+const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
+const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
+const GQL_URL: &str = "https://gql.twitch.tv/gql";
+const DEVICE_URL: &str = "https://id.twitch.tv/oauth2/device";
+const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
+const VALIDATE_URL: &str = "https://id.twitch.tv/oauth2/validate";
+const WEBSOCKET_URL: &str = "wss://pubsub-edge.twitch.tv/v1";
+const HASH_POINTS: &str = "374314de591e69925fce3ddc2bcf085796f56ebb8cad67a0daa3165c03adc345";
+const HASH_BONUS: &str = "46aaeebe02c99afdf4fc97c7c0cba964124bf6b0af229395f1f6d1feed05b3d0";
+const HASH_INVENTORY: &str = "d86775d0ef16a63a33ad52e80eaff963b2d5b72fada7c991504a57496e1d8e4b";
+const HASH_DASHBOARD: &str = "5a4da2ab3d5b47c9f9ce864e727b2cb346af1e3ea8b897fe8f704a97ff017619";
+const HASH_DROP_DETAILS: &str = "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca442fc8ead9a53f77c1";
+const HASH_DROP_CLAIM: &str = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930";
+const HASH_MOMENT_CLAIM: &str = "e2d67415aead910f7f9ceb45a77b750a1e1d9622c936d832328a0689e054db62";
+const HASH_PLAYBACK: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
+const HASH_STREAM_LIVE: &str = "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea";
+const DEVICE_SCOPES: &str = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows";
+
+#[derive(Clone, Serialize, Deserialize)]
+struct ChannelProfile {
+    id: String,
+    login: String,
+    platform: String,
+    display_name: String,
+    avatar_url: String,
+    is_live: bool,
+    viewer_count: u64,
+    game_name: String,
+    game_id: String,
+    stream_title: String,
+    channel_id: String,
+    broadcast_id: String,
+    started_at: String,
+    balance: u64,
+    currency_name: String,
+    currency_icon_url: String,
+    #[serde(default)]
+    branding_loaded: bool,
+    watch_state: String,
+    watch_detail: String,
+    error: String,
+}
+
+impl ChannelProfile {
+    fn new(login: &str) -> Self {
+        Self {
+            id: login.to_string(),
+            login: login.to_string(),
+            platform: "twitch".to_string(),
+            display_name: login.to_string(),
+            avatar_url: String::new(),
+            is_live: false,
+            viewer_count: 0,
+            game_name: String::new(),
+            game_id: String::new(),
+            stream_title: String::new(),
+            channel_id: String::new(),
+            broadcast_id: String::new(),
+            started_at: String::new(),
+            balance: 0,
+            currency_name: "Channel Points".to_string(),
+            currency_icon_url: String::new(),
+            branding_loaded: false,
+            watch_state: String::new(),
+            watch_detail: String::new(),
+            error: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Follower {
+    login: String,
+    channel_id: String,
+    display_name: String,
+    avatar_url: String,
+    game_name: String,
+    game_id: String,
+    is_live: bool,
+    viewer_count: u64,
+    started_at: String,
+    followed_at: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DropReward {
+    id: String,
+    name: String,
+    progress: u64,
+    minutes_required: u64,
+    minutes_watched: u64,
+    received: bool,
+    claimable: bool,
+    drop_instance_id: String,
+    image_url: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DropCampaign {
+    id: String,
+    game: String,
+    title: String,
+    description: String,
+    image_url: String,
+    platform: String,
+    watch: bool,
+    status: String,
+    rewards: Vec<DropReward>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DeviceAuth {
+    device_code: String,
+    user_code: String,
+    verification_uri: String,
+    interval: u64,
+    expires_at: u64,
+    username: String,
+    device_id: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct PersistedConfig {
+    username: String,
+    channels: Vec<String>,
+    options: BTreeMap<String, bool>,
+    app_settings: BTreeMap<String, bool>,
+    bet_settings: Value,
+    language: String,
+    sound_enabled: bool,
+    sound_volume: u8,
+    cached_profiles: Vec<ChannelProfile>,
+    cached_followers: Vec<Follower>,
+    cached_drops: Vec<DropCampaign>,
+}
+
+impl Default for PersistedConfig {
+    fn default() -> Self {
+        let mut options = BTreeMap::new();
+        options.insert("claim_drops".to_string(), true);
+        options.insert("watch_streak".to_string(), true);
+        options.insert("claim_moments".to_string(), true);
+        options.insert("follow_raid".to_string(), true);
+        options.insert("make_predictions".to_string(), true);
+        options.insert("chat".to_string(), true);
+        let mut app_settings = BTreeMap::new();
+        app_settings.insert("minimize_to_tray".to_string(), false);
+        app_settings.insert("auto_start_farm".to_string(), false);
+        Self {
+            username: String::new(),
+            channels: Vec::new(),
+            options,
+            app_settings,
+            bet_settings: json!({
+                "strategy":"SMART",
+                "percentage":5,
+                "percentage_gap":20,
+                "max_points":50000,
+                "minimum_points":0,
+                "stealth_mode":false,
+                "delay":6,
+                "delay_mode":"FROM_END",
+                "filter_enabled":false,
+                "filter_by":"TOTAL_USERS",
+                "filter_condition":"GT",
+                "filter_value":200
+            }),
+            language: "ru".to_string(),
+            sound_enabled: true,
+            sound_volume: 15,
+            cached_profiles: Vec::new(),
+            cached_followers: Vec::new(),
+            cached_drops: Vec::new(),
+        }
+    }
+}
+
+struct Inner {
+    config: PersistedConfig,
+    token: String,
+    user_id: String,
+    scopes: Vec<String>,
+    device_id: String,
+    client_session: String,
+    account_profile: Value,
+    profiles: HashMap<String, ChannelProfile>,
+    followers: Vec<Follower>,
+    drops: Vec<DropCampaign>,
+    rewards: Vec<Value>,
+    events: Vec<Value>,
+    logs: Vec<Value>,
+    auth_state: String,
+    auth_code: String,
+    auth_url: String,
+    auth_error: String,
+    auth_device: Option<DeviceAuth>,
+    farm_running: bool,
+    farm_started_at: u64,
+    watch_slots: Vec<String>,
+    gained_total: u64,
+    event_total: u64,
+    status_text: String,
+    drops_updated_at: u64,
+    followers_updated_at: u64,
+    last_profile_update: u64,
+    rotation_cursor: usize,
+    rotation_started_at: u64,
+}
+
+#[derive(Clone)]
+struct AppState {
+    inner: Arc<Mutex<Inner>>,
+    http: Client,
+    app: AppHandle,
+}
+
+impl AppState {
+    fn new(app: AppHandle) -> Self {
+        let config = load_config();
+        let mut profiles = HashMap::new();
+        for item in config.cached_profiles.iter() {
+            profiles.insert(item.login.clone(), item.clone());
+        }
+        let state = Self {
+            inner: Arc::new(Mutex::new(Inner {
+                config: config.clone(),
+                token: String::new(),
+                user_id: String::new(),
+                scopes: Vec::new(),
+                device_id: Uuid::new_v4().simple().to_string(),
+                client_session: Uuid::new_v4().simple().to_string(),
+                account_profile: Value::Null,
+                profiles,
+                followers: config.cached_followers.clone(),
+                drops: config.cached_drops.clone(),
+                rewards: Vec::new(),
+                events: Vec::new(),
+                logs: Vec::new(),
+                auth_state: "idle".to_string(),
+                auth_code: String::new(),
+                auth_url: "https://www.twitch.tv/activate".to_string(),
+                auth_error: String::new(),
+                auth_device: None,
+                farm_running: false,
+                farm_started_at: 0,
+                watch_slots: Vec::new(),
+                gained_total: 0,
+                event_total: 0,
+                status_text: "●  НЕ ЗАПУЩЕН".to_string(),
+                drops_updated_at: 0,
+                followers_updated_at: 0,
+                last_profile_update: 0,
+                rotation_cursor: 0,
+                rotation_started_at: unix_now(),
+            })),
+            http: Client::builder()
+                .user_agent(USER_AGENT)
+                .timeout(Duration::from_secs(20))
+                .build()
+                .unwrap_or_else(|_| Client::new()),
+            app,
+        };
+        state
+    }
+
+    async fn persist(&self) -> Result<(), String> {
+        let mut inner = self.inner.lock().await;
+        let profiles = inner.profiles.values().cloned().collect::<Vec<_>>();
+        inner.config.cached_profiles = profiles;
+        inner.config.cached_followers = inner.followers.clone();
+        inner.config.cached_drops = inner.drops.clone();
+        let data = serde_json::to_vec_pretty(&inner.config).map_err(|e| e.to_string())?;
+        write_atomic(&config_path(), &data)?;
+        Ok(())
+    }
+
+    async fn snapshot(&self) -> Value {
+        let inner = self.inner.lock().await;
+        let mut channels = Vec::new();
+        for login in inner.config.channels.iter() {
+            if let Some(profile) = inner.profiles.get(login) {
+                channels.push(serde_json::to_value(profile).unwrap_or(Value::Null));
+            } else {
+                channels.push(serde_json::to_value(ChannelProfile::new(login)).unwrap_or(Value::Null));
+            }
+        }
+        let username = inner
+            .account_profile
+            .get("display_name")
+            .and_then(Value::as_str)
+            .unwrap_or(&inner.config.username);
+        json!({
+            "username": inner.config.username,
+            "authenticated": !inner.token.is_empty() && !inner.user_id.is_empty(),
+            "authenticated_username": inner.account_profile.get("login").and_then(Value::as_str).unwrap_or(username),
+            "account_profile": inner.account_profile,
+            "auth_status": if inner.token.is_empty() { "АККАУНТ НЕ ПОДКЛЮЧЁН" } else { "АККАУНТ ПОДКЛЮЧЁН" },
+            "auth_state": inner.auth_state,
+            "auth_code": inner.auth_code,
+            "auth_url": inner.auth_url,
+            "auth_error": inner.auth_error,
+            "auth_pending": inner.auth_device.is_some(),
+            "channels": inner.config.channels,
+            "channel_profiles": channels,
+            "followers": inner.followers,
+            "drops": inner.drops,
+            "drops_updated_at": inner.drops_updated_at,
+            "followers_updated_at": inner.followers_updated_at,
+            "watch_slots": inner.watch_slots,
+            "running": inner.farm_running,
+            "twitch_farm_running": inner.farm_running,
+            "session_running": inner.farm_running,
+            "session_started_at": inner.farm_started_at,
+            "status_text": inner.status_text,
+            "gained_total": inner.gained_total,
+            "event_total": inner.event_total,
+            "events": inner.events,
+            "rewards": inner.rewards,
+            "logs": inner.logs,
+            "options": inner.config.options,
+            "app_settings": inner.config.app_settings,
+            "bet_settings": inner.config.bet_settings,
+            "language": inner.config.language,
+            "sound_enabled": inner.config.sound_enabled,
+            "sound_volume": inner.config.sound_volume
+        })
+    }
+
+    async fn emit_state(&self) {
+        let state = self.snapshot().await;
+        let _ = self.app.emit("backend-state", state);
+    }
+
+    async fn log(&self, level: &str, message: impl Into<String>) {
+        let message = message.into();
+        let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
+        {
+            let mut inner = self.inner.lock().await;
+            inner.logs.push(json!({"time":stamp,"level":level,"message":message}));
+            inner.events.push(json!({"message":message,"kind":level.to_lowercase(),"time":stamp}));
+            inner.event_total = inner.events.len() as u64;
+            if inner.logs.len() > 500 {
+                let remove = inner.logs.len() - 500;
+                inner.logs.drain(0..remove);
+            }
+            if inner.events.len() > 100 {
+                let remove = inner.events.len() - 100;
+                inner.events.drain(0..remove);
+            }
+        }
+        let _ = self.app.emit("twitch-event", json!({"level":level,"message":message,"time":stamp}));
+        self.emit_state().await;
+    }
+
+    async fn reward(&self, title: &str, description: &str, icon_url: &str) {
+        let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
+        let item = json!({
+            "title":title,
+            "description":description,
+            "currency_icon":icon_url,
+            "time":stamp,
+            "kind":"success"
+        });
+        {
+            let mut inner = self.inner.lock().await;
+            inner.rewards.push(item.clone());
+            inner.events.push(json!({"message":format!("Получена награда: {} · {}",title,description),"kind":"success","time":stamp}));
+            inner.event_total = inner.events.len() as u64;
+            if inner.rewards.len() > 100 {
+                let remove = inner.rewards.len() - 100;
+                inner.rewards.drain(0..remove);
+            }
+            if inner.events.len() > 100 {
+                let remove = inner.events.len() - 100;
+                inner.events.drain(0..remove);
+            }
+        }
+        let _ = self.app.emit("twitch-reward", item);
+        self.emit_state().await;
+    }
+
+    async fn helix(&self, token: &str, endpoint: &str, params: &[(String, String)]) -> Result<Value, String> {
+        let response = self.http
+            .get(format!("https://api.twitch.tv/helix/{}", endpoint))
+            .header("Client-ID", CLIENT_ID)
+            .bearer_auth(token)
+            .query(params)
+            .send()
+            .await
+            .map_err(|e| format!("Twitch Helix: {}", e))?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err("Сессия Twitch истекла. Переподключи аккаунт.".to_string());
+        }
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().await.unwrap_or_default();
+            return Err(format!("Twitch Helix HTTP {}: {}", status, body.chars().take(400).collect::<String>()));
+        }
+        response.json::<Value>().await.map_err(|e| format!("Некорректный ответ Twitch: {}", e))
+    }
+
+    async fn gql_raw(&self, token: &str, body: Value) -> Result<Value, String> {
+        let (device_id, client_session) = {
+            let inner = self.inner.lock().await;
+            (inner.device_id.clone(), inner.client_session.clone())
+        };
+        let response = self.http
+            .post(GQL_URL)
+            .header("Authorization", format!("OAuth {}", token))
+            .header("Client-Id", CLIENT_ID)
+            .header("Client-Session-Id", client_session)
+            .header("Client-Version", CLIENT_VERSION)
+            .header("User-Agent", USER_AGENT)
+            .header("X-Device-Id", device_id)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("Twitch GQL: {}", e))?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Err("Twitch отклонил GQL-сессию. Переподключи аккаунт.".to_string());
+        }
+        let status = response.status();
+        let value = response.json::<Value>().await.map_err(|e| format!("Twitch GQL вернул некорректный JSON: {}", e))?;
+        if !status.is_success() {
+            return Err(format!("Twitch GQL HTTP {}: {}", status, value));
+        }
+        Ok(value)
+    }
+
+    async fn gql(&self, token: &str, operation: &str, hash: &str, variables: Value) -> Result<Value, String> {
+        self.gql_raw(token, json!({
+            "operationName":operation,
+            "variables":variables,
+            "extensions":{"persistedQuery":{"version":1,"sha256Hash":hash}}
+        })).await
+    }
+
+    async fn validate_token(&self, token: &str) -> Result<Value, String> {
+        let response = self.http
+            .get(VALIDATE_URL)
+            .header("Authorization", format!("OAuth {}", token))
+            .send()
+            .await
+            .map_err(|e| format!("Не удалось проверить токен Twitch: {}", e))?;
+        if !response.status().is_success() {
+            return Err(format!("Twitch не подтвердил токен: HTTP {}", response.status()));
+        }
+        let value = response.json::<Value>().await.map_err(|e| e.to_string())?;
+        if value.get("client_id").and_then(Value::as_str) != Some(CLIENT_ID) {
+            return Err("Токен Twitch относится к другому Client ID.".to_string());
+        }
+        if value.get("user_id").and_then(Value::as_str).is_none() {
+            return Err("В ответе Twitch отсутствует ID аккаунта.".to_string());
+        }
+        Ok(value)
+    }
+
+    async fn restore_auth(&self) {
+        let path = token_path();
+        if !path.exists() {
+            self.emit_state().await;
+            return;
+        }
+        let loaded = tokio::task::spawn_blocking(move || {
+            let data = fs::read(path).map_err(|e| e.to_string())?;
+            unprotect_data(&data)
+        }).await;
+        let token = match loaded {
+            Ok(Ok(data)) => String::from_utf8(data).unwrap_or_default(),
+            _ => String::new(),
+        };
+        if token.is_empty() {
+            self.log("WARNING", "Сохранённая сессия Twitch не прочитана. Подключи аккаунт заново.").await;
+            return;
+        }
+        match self.validate_token(&token).await {
+            Ok(profile) => {
+                {
+                    let mut inner = self.inner.lock().await;
+                    inner.token = token;
+                    inner.user_id = profile.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    inner.scopes = profile.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+                    inner.config.username = profile.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
+                    inner.auth_state = "completed".to_string();
+                    inner.auth_error.clear();
+                }
+                self.fetch_account_profile().await;
+                self.log("SUCCESS", "Сохранённая сессия Twitch восстановлена.").await;
+                self.refresh_profiles().await;
+                let auto_start = {
+                    let inner = self.inner.lock().await;
+                    inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
+                };
+                if auto_start {
+                    let _ = self.start_farm().await;
+                }
+            }
+            Err(error) => {
+                {
+                    let mut inner = self.inner.lock().await;
+                    inner.auth_state = "failed".to_string();
+                    inner.auth_error = error.clone();
+                }
+                self.log("WARNING", format!("Сохранённая сессия Twitch не восстановлена: {}", error)).await;
+            }
+        }
+    }
+
+    async fn fetch_account_profile(&self) {
+        let (token, user_id) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.user_id.clone())
+        };
+        if token.is_empty() || user_id.is_empty() {
+            return;
+        }
+        if let Ok(payload) = self.helix(&token, "users", &[("id".to_string(), user_id)]).await {
+            if let Some(user) = payload.get("data").and_then(Value::as_array).and_then(|items| items.first()) {
+                let profile = json!({
+                    "login":user.get("login").and_then(Value::as_str).unwrap_or_default(),
+                    "display_name":user.get("display_name").and_then(Value::as_str).unwrap_or_default(),
+                    "avatar_url":user.get("profile_image_url").and_then(Value::as_str).unwrap_or_default(),
+                    "id":user.get("id").and_then(Value::as_str).unwrap_or_default()
+                });
+                let mut inner = self.inner.lock().await;
+                inner.account_profile = profile;
+                inner.config.username = user.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
+            }
+        }
+        let _ = self.persist().await;
+        self.emit_state().await;
+    }
+
+    async fn refresh_profiles(&self) -> Result<(), String> {
+        let (token, channels) = {
+            let inner = self.inner.lock().await;
+            if inner.token.is_empty() {
+                return Err("Подключи аккаунт Twitch.".to_string());
+            }
+            (inner.token.clone(), inner.config.channels.clone())
+        };
+        if channels.is_empty() {
+            return Ok(());
+        }
+        for batch in channels.chunks(100) {
+            let mut params = Vec::new();
+            for login in batch {
+                params.push(("login".to_string(), login.clone()));
+            }
+            let users = self.helix(&token, "users", &params).await?;
+            let mut stream_params = Vec::new();
+            for login in batch {
+                stream_params.push(("user_login".to_string(), login.clone()));
+            }
+            let streams = self.helix(&token, "streams", &stream_params).await?;
+            let mut users_by_login = HashMap::new();
+            for user in users.get("data").and_then(Value::as_array).cloned().unwrap_or_default() {
+                if let Some(login) = user.get("login").and_then(Value::as_str) {
+                    users_by_login.insert(login.to_lowercase(), user);
+                }
+            }
+            let mut streams_by_login = HashMap::new();
+            for stream in streams.get("data").and_then(Value::as_array).cloned().unwrap_or_default() {
+                if let Some(login) = stream.get("user_login").and_then(Value::as_str) {
+                    streams_by_login.insert(login.to_lowercase(), stream);
+                }
+            }
+            let mut inner = self.inner.lock().await;
+            for login in batch {
+                let Some(user) = users_by_login.get(login) else {
+                    let mut profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+                    profile.error = "Канал не найден".to_string();
+                    profile.is_live = false;
+                    inner.profiles.insert(login.clone(), profile);
+                    continue;
+                };
+                let mut profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+                profile.display_name = user.get("display_name").and_then(Value::as_str).unwrap_or(login).to_string();
+                profile.avatar_url = user.get("profile_image_url").and_then(Value::as_str).unwrap_or_default().to_string();
+                profile.channel_id = user.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                profile.error.clear();
+                if let Some(stream) = streams_by_login.get(login) {
+                    profile.is_live = true;
+                    profile.broadcast_id = stream.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    profile.game_name = stream.get("game_name").and_then(Value::as_str).unwrap_or_default().to_string();
+                    profile.game_id = stream.get("game_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    profile.stream_title = stream.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+                    profile.viewer_count = stream.get("viewer_count").and_then(Value::as_u64).unwrap_or(0);
+                    profile.started_at = stream.get("started_at").and_then(Value::as_str).unwrap_or_default().to_string();
+                } else {
+                    profile.is_live = false;
+                    profile.broadcast_id.clear();
+                    profile.game_name.clear();
+                    profile.game_id.clear();
+                    profile.stream_title.clear();
+                    profile.viewer_count = 0;
+                    profile.started_at.clear();
+                    profile.watch_state.clear();
+                }
+                inner.profiles.insert(login.clone(), profile);
+            }
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.last_profile_update = unix_now();
+        }
+        let _ = self.persist().await;
+        self.emit_state().await;
+        Ok(())
+    }
+
+    async fn refresh_followers(&self) -> Result<(), String> {
+        let (token, user_id, scopes) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.user_id.clone(), inner.scopes.clone())
+        };
+        if token.is_empty() {
+            return Err("Сначала подключи аккаунт Twitch.".to_string());
+        }
+        if !scopes.iter().any(|scope| scope == "user:read:follows") {
+            return Err("Для списка фолловеров нужно разрешение user:read:follows. Отключи и подключи Twitch заново.".to_string());
+        }
+        let mut followed = Vec::new();
+        let mut cursor = String::new();
+        let mut seen = HashSet::new();
+        loop {
+            let mut params = vec![("user_id".to_string(), user_id.clone()), ("first".to_string(), "100".to_string())];
+            if !cursor.is_empty() {
+                params.push(("after".to_string(), cursor.clone()));
+            }
+            let page = self.helix(&token, "channels/followed", &params).await?;
+            let rows = page.get("data").and_then(Value::as_array).cloned().unwrap_or_default();
+            let mut ids = Vec::new();
+            for row in rows {
+                let login = row.get("broadcaster_login").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+                let channel_id = row.get("broadcaster_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                if login.is_empty() || channel_id.is_empty() {
+                    continue;
+                }
+                ids.push(channel_id.clone());
+                followed.push(Follower {
+                    login,
+                    channel_id,
+                    display_name: row.get("broadcaster_name").and_then(Value::as_str).unwrap_or_default().to_string(),
+                    avatar_url: String::new(),
+                    game_name: String::new(),
+                    game_id: String::new(),
+                    is_live: false,
+                    viewer_count: 0,
+                    started_at: String::new(),
+                    followed_at: row.get("followed_at").and_then(Value::as_str).unwrap_or_default().to_string()
+                });
+            }
+            cursor = page.get("pagination").and_then(|p| p.get("cursor")).and_then(Value::as_str).unwrap_or_default().to_string();
+            if cursor.is_empty() || !seen.insert(cursor.clone()) || rows_is_empty(&page) {
+                break;
+            }
+        }
+        for batch in followed.chunks_mut(100) {
+            let mut user_params = Vec::new();
+            let mut stream_params = Vec::new();
+            for item in batch.iter() {
+                user_params.push(("id".to_string(), item.channel_id.clone()));
+                stream_params.push(("user_id".to_string(), item.channel_id.clone()));
+            }
+            let users = self.helix(&token, "users", &user_params).await.unwrap_or(Value::Null);
+            let streams = self.helix(&token, "streams", &stream_params).await.unwrap_or(Value::Null);
+            let mut users_by_id = HashMap::new();
+            for user in users.get("data").and_then(Value::as_array).cloned().unwrap_or_default() {
+                if let Some(id) = user.get("id").and_then(Value::as_str) {
+                    users_by_id.insert(id.to_string(), user);
+                }
+            }
+            let mut streams_by_id = HashMap::new();
+            for stream in streams.get("data").and_then(Value::as_array).cloned().unwrap_or_default() {
+                if let Some(id) = stream.get("user_id").and_then(Value::as_str) {
+                    streams_by_id.insert(id.to_string(), stream);
+                }
+            }
+            for item in batch.iter_mut() {
+                if let Some(user) = users_by_id.get(&item.channel_id) {
+                    item.display_name = user.get("display_name").and_then(Value::as_str).unwrap_or(&item.login).to_string();
+                    item.avatar_url = user.get("profile_image_url").and_then(Value::as_str).unwrap_or_default().to_string();
+                }
+                if let Some(stream) = streams_by_id.get(&item.channel_id) {
+                    item.is_live = true;
+                    item.game_name = stream.get("game_name").and_then(Value::as_str).unwrap_or_default().to_string();
+                    item.game_id = stream.get("game_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    item.viewer_count = stream.get("viewer_count").and_then(Value::as_u64).unwrap_or(0);
+                    item.started_at = stream.get("started_at").and_then(Value::as_str).unwrap_or_default().to_string();
+                }
+            }
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.followers = followed;
+            inner.followers_updated_at = unix_now();
+        }
+        let _ = self.persist().await;
+        self.log("SUCCESS", format!("Загружено подписок Twitch: {}", self.inner.lock().await.followers.len())).await;
+        Ok(())
+    }
+
+    async fn refresh_drops(&self, auto_claim: bool) -> Result<(), String> {
+        let (token, user_id, username) = {
+            let inner = self.inner.lock().await;
+            if inner.token.is_empty() {
+                return Err("Подключи аккаунт Twitch для загрузки Drops.".to_string());
+            }
+            (inner.token.clone(), inner.user_id.clone(), inner.config.username.clone())
+        };
+        let inventory = self.gql(&token, "Inventory", HASH_INVENTORY, json!({"fetchRewardCampaigns":true})).await?;
+        let dashboard = self.gql(&token, "ViewerDropsDashboard", HASH_DASHBOARD, json!({"fetchRewardCampaigns":true})).await?;
+        let mut inventory_rows = inventory.pointer("/data/currentUser/inventory/dropCampaignsInProgress").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut dashboard_rows = dashboard.pointer("/data/currentUser/dropCampaigns").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut campaign_ids = HashSet::new();
+        let mut campaigns = Vec::new();
+        for row in dashboard_rows.iter_mut() {
+            if let Some(id) = row.get("id").and_then(Value::as_str) {
+                campaign_ids.insert(id.to_string());
+            }
+        }
+        for row in inventory_rows.iter() {
+            if let Some(id) = row.get("id").and_then(Value::as_str) {
+                if campaign_ids.insert(id.to_string()) {
+                    dashboard_rows.push(row.clone());
+                }
+            }
+        }
+        let mut detailed = HashMap::new();
+        for rows in dashboard_rows.chunks(20) {
+            let requests = rows.iter().filter_map(|campaign| campaign.get("id").and_then(Value::as_str).map(|id| json!({
+                "operationName":"DropCampaignDetails",
+                "variables":{"dropID":id,"channelLogin":user_id},
+                "extensions":{"persistedQuery":{"version":1,"sha256Hash":HASH_DROP_DETAILS}}
+            }))).collect::<Vec<_>>();
+            if requests.is_empty() {
+                continue;
+            }
+            if let Ok(response) = self.gql_raw(&token, Value::Array(requests)).await {
+                if let Some(items) = response.as_array() {
+                    for item in items {
+                        if let Some(campaign) = item.pointer("/data/user/dropCampaign").filter(|v| v.is_object()) {
+                            if let Some(id) = campaign.get("id").and_then(Value::as_str) {
+                                detailed.insert(id.to_string(), campaign.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !username.is_empty() && detailed.len() < dashboard_rows.len() {
+            let missing = dashboard_rows.iter().filter(|c| c.get("id").and_then(Value::as_str).map(|id| !detailed.contains_key(id)).unwrap_or(false)).collect::<Vec<_>>();
+            let requests = missing.iter().filter_map(|campaign| campaign.get("id").and_then(Value::as_str).map(|id| json!({
+                "operationName":"DropCampaignDetails",
+                "variables":{"dropID":id,"channelLogin":username},
+                "extensions":{"persistedQuery":{"version":1,"sha256Hash":HASH_DROP_DETAILS}}
+            }))).collect::<Vec<_>>();
+            if !requests.is_empty() {
+                if let Ok(response) = self.gql_raw(&token, Value::Array(requests)).await {
+                    if let Some(items) = response.as_array() {
+                        for item in items {
+                            if let Some(campaign) = item.pointer("/data/user/dropCampaign").filter(|v| v.is_object()) {
+                                if let Some(id) = campaign.get("id").and_then(Value::as_str) {
+                                    detailed.insert(id.to_string(), campaign.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let inventory_by_id = inventory_rows.iter().filter_map(|item| item.get("id").and_then(Value::as_str).map(|id| (id.to_string(), item.clone()))).collect::<HashMap<_,_>>();
+        let mut result = Vec::new();
+        let mut claim_jobs = Vec::new();
+        for base in dashboard_rows {
+            let id = base.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let mut campaign = detailed.get(&id).cloned().unwrap_or(base.clone());
+            if !campaign.is_object() {
+                campaign = base.clone();
+            }
+            if let Some(progress) = inventory_by_id.get(&id) {
+                merge_json(&mut campaign, progress);
+            }
+            let status = campaign.get("status").and_then(Value::as_str).unwrap_or_default().to_uppercase();
+            if ["EXPIRED","ENDED","COMPLETED","CANCELLED","CANCELED","INACTIVE","SCHEDULED"].contains(&status.as_str()) {
+                continue;
+            }
+            let game = campaign.get("game").and_then(|v| v.get("displayName").or_else(|| v.get("name"))).and_then(Value::as_str)
+                .or_else(|| campaign.get("gameName").and_then(Value::as_str))
+                .or_else(|| campaign.get("gameDisplayName").and_then(Value::as_str))
+                .unwrap_or("Twitch").to_string();
+            let title = campaign.get("name").or_else(|| campaign.get("title")).and_then(Value::as_str).unwrap_or(&game).to_string();
+            let description = campaign.get("description").and_then(Value::as_str).unwrap_or_default().to_string();
+            let image_url = campaign.pointer("/game/boxArtURL").or_else(|| campaign.pointer("/game/boxArtUrl")).or_else(|| campaign.get("imageURL")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let drops = campaign.get("timeBasedDrops").and_then(Value::as_array)
+                .or_else(|| campaign.get("drops").and_then(Value::as_array))
+                .cloned().unwrap_or_default();
+            let mut rewards = Vec::new();
+            for drop in drops {
+                let source_type = drop.get("source_type").or_else(|| drop.get("dropType")).or_else(|| drop.get("type")).and_then(Value::as_str).unwrap_or_default().to_uppercase();
+                if source_type.contains("SUB") || drop.get("subsGoal").is_some() || drop.get("requiredSubscriptionTier").is_some() {
+                    continue;
+                }
+                let progress = drop.get("self").or_else(|| drop.get("progress")).unwrap_or(&Value::Null);
+                let required = drop.get("requiredMinutesWatched").and_then(Value::as_u64).unwrap_or(0);
+                let watched = progress.get("currentMinutesWatched").and_then(Value::as_u64).unwrap_or_else(|| drop.get("currentMinutesWatched").and_then(Value::as_u64).unwrap_or(0));
+                let claimed = progress.get("isClaimed").and_then(Value::as_bool).unwrap_or(false);
+                let instance = progress.get("dropInstanceID").and_then(Value::as_str).or_else(|| progress.get("dropInstanceId").and_then(Value::as_str)).unwrap_or_default().to_string();
+                let claimable = !claimed && !instance.is_empty();
+                let percentage = if required == 0 { if claimed { 100 } else { 0 } } else { ((watched.saturating_mul(100) / required).min(100)) };
+                let reward_id = drop.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let reward_name = drop.get("name").and_then(Value::as_str).unwrap_or("Награда").to_string();
+                let benefit_image = drop.pointer("/benefitEdges/0/benefit/imageAssetURL").or_else(|| drop.pointer("/benefitEdges/0/benefit/imageURL")).and_then(Value::as_str).unwrap_or_default().to_string();
+                if claimable {
+                    claim_jobs.push((instance.clone(), reward_name.clone(), title.clone()));
+                }
+                rewards.push(DropReward {
+                    id: reward_id,
+                    name: reward_name,
+                    progress: percentage,
+                    minutes_required: required,
+                    minutes_watched: watched,
+                    received: claimed,
+                    claimable,
+                    drop_instance_id: instance,
+                    image_url: benefit_image,
+                });
+            }
+            if rewards.is_empty() {
+                continue;
+            }
+            result.push(DropCampaign {
+                id,
+                game,
+                title,
+                description,
+                image_url,
+                platform: "twitch".to_string(),
+                watch: true,
+                status,
+                rewards,
+            });
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.drops = result;
+            inner.drops_updated_at = unix_now();
+        }
+        let _ = self.persist().await;
+        self.log("INFO", format!("Twitch Drops: загружено кампаний {}", self.inner.lock().await.drops.len())).await;
+        if auto_claim {
+            for (instance, reward_name, campaign_name) in claim_jobs {
+                if self.claim_drop_internal(&instance).await.unwrap_or(false) {
+                    self.log("SUCCESS", format!("Twitch Drop получен: {} · {}", campaign_name, reward_name)).await;
+                }
+            }
+        }
+        self.emit_state().await;
+        Ok(())
+    }
+
+    async fn claim_drop_internal(&self, instance_id: &str) -> Result<bool, String> {
+        let token = self.inner.lock().await.token.clone();
+        if token.is_empty() {
+            return Err("Аккаунт Twitch не подключён.".to_string());
+        }
+        let result = self.gql(&token, "DropsPage_ClaimDropRewards", HASH_DROP_CLAIM, json!({"input":{"dropInstanceID":instance_id}})).await?;
+        let status = result.pointer("/data/claimDropRewards/status").and_then(Value::as_str).unwrap_or_default();
+        let claimed = status == "ELIGIBLE_FOR_ALL" || status == "DROP_INSTANCE_ALREADY_CLAIMED";
+        if claimed {
+            let mut inner = self.inner.lock().await;
+            for campaign in inner.drops.iter_mut() {
+                for reward in campaign.rewards.iter_mut() {
+                    if reward.drop_instance_id == instance_id {
+                        reward.received = true;
+                        reward.claimable = false;
+                        reward.progress = 100;
+                    }
+                }
+            }
+        }
+        Ok(claimed)
+    }
+
+    async fn start_farm(&self) -> Result<(), String> {
+        {
+            let mut inner = self.inner.lock().await;
+            if inner.farm_running {
+                return Err("Фарм уже запущен.".to_string());
+            }
+            if inner.token.is_empty() || inner.user_id.is_empty() {
+                return Err("Сначала подключи аккаунт Twitch.".to_string());
+            }
+            if inner.config.channels.is_empty() {
+                return Err("Добавь хотя бы один Twitch-канал.".to_string());
+            }
+            inner.farm_running = true;
+            inner.farm_started_at = unix_now();
+            inner.status_text = "●  TWITCH ФАРМ РАБОТАЕТ".to_string();
+            inner.gained_total = 0;
+            inner.watch_slots.clear();
+            inner.rotation_cursor = 0;
+            inner.rotation_started_at = unix_now();
+        }
+        self.log("SUCCESS", "Запущен Twitch-фарм.").await;
+        let state = self.clone();
+        tauri::async_runtime::spawn(async move {
+            state.farm_loop().await;
+        });
+        Ok(())
+    }
+
+    async fn stop_farm(&self) -> Result<(), String> {
+        {
+            let mut inner = self.inner.lock().await;
+            if !inner.farm_running {
+                return Err("Фарм не запущен.".to_string());
+            }
+            inner.farm_running = false;
+            inner.farm_started_at = 0;
+            inner.watch_slots.clear();
+            inner.status_text = "●  НЕ ЗАПУЩЕН".to_string();
+            for profile in inner.profiles.values_mut() {
+                profile.watch_state.clear();
+            }
+        }
+        self.log("INFO", "Остановка Twitch-фарма запрошена.").await;
+        self.emit_state().await;
+        Ok(())
+    }
+
+    async fn farm_loop(&self) {
+        let _ = self.refresh_profiles().await;
+        let mut last_profile = unix_now();
+        let mut last_points = 0u64;
+        let mut last_drops = 0u64;
+        let mut watch_runtime: HashMap<String, WatchRuntime> = HashMap::new();
+        let (token, user_id, channels) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.user_id.clone(), inner.config.channels.clone())
+        };
+        let pubsub_state = self.clone();
+        let pubsub_token = token.clone();
+        let pubsub_user_id = user_id.clone();
+        let pubsub_channels = channels.clone();
+        tauri::async_runtime::spawn(async move {
+            pubsub_state.pubsub_loop(pubsub_token, pubsub_user_id, pubsub_channels).await;
+        });
+        let _ = self.refresh_drops(true).await;
+        loop {
+            let (running, channels, options) = {
+                let inner = self.inner.lock().await;
+                (inner.farm_running, inner.config.channels.clone(), inner.config.options.clone())
+            };
+            if !running {
+                break;
+            }
+            let now = unix_now();
+            if now.saturating_sub(last_profile) >= 30 {
+                if let Err(error) = self.refresh_profiles().await {
+                    self.log("WARNING", error).await;
+                }
+                last_profile = now;
+            }
+            let profiles = {
+                let inner = self.inner.lock().await;
+                channels.iter().filter_map(|login| inner.profiles.get(login).cloned()).collect::<Vec<_>>()
+            };
+            let online = profiles.iter().filter(|profile| profile.is_live).cloned().collect::<Vec<_>>();
+            let selected = {
+                let mut inner = self.inner.lock().await;
+                let mut selected = Vec::new();
+                if online.len() <= 2 {
+                    selected = online.iter().take(2).map(|p| p.login.clone()).collect();
+                    inner.rotation_cursor = 0;
+                    inner.rotation_started_at = now;
+                } else {
+                    if now.saturating_sub(inner.rotation_started_at) >= 330 {
+                        inner.rotation_cursor = (inner.rotation_cursor + 2) % online.len();
+                        inner.rotation_started_at = now;
+                    }
+                    for offset in 0..2 {
+                        selected.push(online[(inner.rotation_cursor + offset) % online.len()].login.clone());
+                    }
+                }
+                inner.watch_slots = selected.clone();
+                for profile in inner.profiles.values_mut() {
+                    if selected.contains(&profile.login) {
+                        if profile.watch_state.is_empty() || profile.watch_state == "queued" {
+                            profile.watch_state = "watching".to_string();
+                        }
+                    } else if profile.is_live {
+                        profile.watch_state = "queued".to_string();
+                    }
+                }
+                selected
+            };
+            if now.saturating_sub(last_points) >= 180 {
+                for login in channels.iter() {
+                    if !running {
+                        break;
+                    }
+                    if let Err(error) = self.refresh_channel_points(login).await {
+                        self.log("WARNING", format!("@{}: {}", login, error)).await;
+                    }
+                }
+                last_points = now;
+            }
+            if now.saturating_sub(last_drops) >= 90 {
+                if options.get("claim_drops").copied().unwrap_or(true) {
+                    if let Err(error) = self.refresh_drops(true).await {
+                        self.log("WARNING", format!("Не удалось обновить Twitch Drops: {}", error)).await;
+                    }
+                }
+                last_drops = now;
+            }
+            for login in selected.iter() {
+                let profile = {
+                    let inner = self.inner.lock().await;
+                    inner.profiles.get(login).cloned()
+                };
+                if let Some(profile) = profile {
+                    let runtime = watch_runtime.entry(login.clone()).or_default();
+                    if now.saturating_sub(runtime.last_minute) >= 59 {
+                        match self.send_minute_watched(&profile, runtime).await {
+                            Ok(true) => {
+                                self.log("SUCCESS", format!("WATCH_STATUS: @{} · minute-watched принят Twitch.", login)).await;
+                                let mut inner = self.inner.lock().await;
+                                if let Some(entry) = inner.profiles.get_mut(login) {
+                                    entry.watch_state = "accepted".to_string();
+                                    entry.watch_detail = "Twitch принял minute-watched.".to_string();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(error) => {
+                                self.log("WARNING", format!("WATCH_STATUS: @{} · {}", login, error)).await;
+                                let mut inner = self.inner.lock().await;
+                                if let Some(entry) = inner.profiles.get_mut(login) {
+                                    entry.watch_state = "error".to_string();
+                                    entry.watch_detail = error;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            self.emit_state().await;
+            sleep(Duration::from_secs(10)).await;
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.watch_slots.clear();
+            inner.farm_running = false;
+            inner.farm_started_at = 0;
+            inner.status_text = "●  НЕ ЗАПУЩЕН".to_string();
+            for profile in inner.profiles.values_mut() {
+                profile.watch_state.clear();
+            }
+        }
+        self.log("INFO", "Twitch-фарм остановлен.").await;
+    }
+
+    async fn refresh_channel_points(&self, login: &str) -> Result<(), String> {
+        let (token, channel_id, previous, cached_name, icon, branding_loaded) = {
+            let inner = self.inner.lock().await;
+            let profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+            (inner.token.clone(), profile.channel_id, profile.balance, profile.currency_name, profile.currency_icon_url, profile.branding_loaded)
+        };
+        if token.is_empty() || channel_id.is_empty() {
+            return Err("Отсутствует Twitch channel ID или авторизация.".to_string());
+        }
+        let response = self.gql(&token, "ChannelPointsContext", HASH_POINTS, json!({"channelLogin":login})).await?;
+        let points = response.pointer("/data/community/channel/self/communityPoints").cloned().ok_or_else(|| format!("Twitch не вернул Channel Points для @{}.",login))?;
+        let balance = points.get("balance").and_then(Value::as_u64).unwrap_or(previous);
+        let claim_id = points.pointer("/availableClaim/id").and_then(Value::as_str).unwrap_or_default().to_string();
+        let (display_name, currency_name, currency_icon, branding_loaded) = if branding_loaded {
+            (String::new(),cached_name,icon,true)
+        } else {
+            match self.fetch_currency_branding(&token, login).await {
+                Ok((display,name,url)) => (display,name,url,true),
+                Err(_) => (String::new(),cached_name,icon,false)
+            }
+        };
+        let gained = balance.saturating_sub(previous);
+        {
+            let mut inner = self.inner.lock().await;
+            let profile = inner.profiles.entry(login.to_string()).or_insert_with(|| ChannelProfile::new(login));
+            profile.balance = balance;
+            profile.currency_name = currency_name.clone();
+            profile.currency_icon_url = currency_icon.clone();
+            profile.branding_loaded = branding_loaded;
+            if !display_name.is_empty() {
+                profile.display_name = display_name;
+            }
+            if gained > 0 {
+                inner.gained_total = inner.gained_total.saturating_add(gained);
+            }
+        }
+        if gained > 0 {
+            self.reward(&format!("@{}", login), format!("+{} {}", gained, currency_name), &currency_icon).await;
+            self.log("SUCCESS", format!("+{} {} · @{}", gained, currency_name, login)).await;
+        }
+        if !claim_id.is_empty() {
+            let claim = self.gql(&token, "ClaimCommunityPoints", HASH_BONUS, json!({"input":{"channelID":channel_id,"claimID":claim_id}})).await?;
+            if claim.get("errors").and_then(Value::as_array).map(|e| !e.is_empty()).unwrap_or(false) {
+                self.log("WARNING", format!("Не удалось забрать бонус Channel Points · @{}", login)).await;
+            } else {
+                self.log("SUCCESS", format!("Бонусный сундук Channel Points собран · @{}", login)).await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn fetch_currency_branding(&self, token: &str, login: &str) -> Result<(String,String,String), String> {
+        let body = json!({
+            "operationName":"ChannelPointsBranding",
+            "variables":{"channelName":login},
+            "query":"query ChannelPointsBranding($channelName: String!) { channel(name: $channelName) { communityPointsSettings { isEnabled name image { url url2x url4x } defaultImage { url url2x url4x } } } }"
+        });
+        let result = self.gql_raw(token, body).await?;
+        let settings = result.pointer("/data/channel/communityPointsSettings").ok_or("Настройки валюты не найдены.")?;
+        let image = settings.get("image").filter(|v| !v.is_null()).or_else(|| settings.get("defaultImage"));
+        let url = image.and_then(|v| v.get("url2x").or_else(|| v.get("url")).or_else(|| v.get("url4x"))).and_then(Value::as_str).unwrap_or_default().to_string();
+        let name = settings.get("name").and_then(Value::as_str).filter(|v| !v.is_empty()).unwrap_or("Channel Points").to_string();
+        Ok((login.to_string(),name,url))
+    }
+
+    async fn send_minute_watched(&self, profile: &ChannelProfile, runtime: &mut WatchRuntime) -> Result<bool, String> {
+        let (token, user_id) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.user_id.clone())
+        };
+        if token.is_empty() || !profile.is_live || profile.channel_id.is_empty() || profile.broadcast_id.is_empty() || profile.game_id.is_empty() || profile.game_name.is_empty() {
+            return Ok(false);
+        }
+        let now = unix_now();
+        if runtime.spade_url.is_empty() || now.saturating_sub(runtime.last_spade_lookup) >= 600 {
+            runtime.last_spade_lookup = now;
+            runtime.spade_url = self.find_spade_url(&profile.login).await.unwrap_or_default();
+        }
+        if runtime.hls_url.is_empty() || now.saturating_sub(runtime.last_hls_lookup) >= 300 {
+            runtime.last_hls_lookup = now;
+            runtime.hls_url = self.fetch_hls_url(&token, &profile.login).await.unwrap_or_default();
+        }
+        if !runtime.hls_url.is_empty() {
+            let segments = self.fetch_hls_segments(&runtime.hls_url).await.unwrap_or_default();
+            for segment in segments {
+                if runtime.seen_segments.insert(segment.clone()) {
+                    let _ = self.http.head(segment).timeout(Duration::from_secs(5)).send().await;
+                }
+                if runtime.seen_segments.len() > 256 {
+                    runtime.seen_segments.clear();
+                }
+            }
+        }
+        if runtime.spade_url.is_empty() {
+            return Ok(false);
+        }
+        let event = json!([{
+            "event":"minute-watched",
+            "properties":{
+                "channel_id":profile.channel_id,
+                "broadcast_id":profile.broadcast_id,
+                "channel":profile.login,
+                "client_time":chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+                "game":profile.game_name,
+                "game_id":profile.game_id,
+                "hidden":false,
+                "is_live":true,
+                "live":true,
+                "location":"channel",
+                "logged_in":true,
+                "minutes_logged":1,
+                "muted":false,
+                "player":"site",
+                "user_id":user_id.parse::<u64>().unwrap_or(0)
+            }
+        }]);
+        let encoded = STANDARD.encode(serde_json::to_vec(&event).map_err(|e| e.to_string())?);
+        let response = self.http.post(&runtime.spade_url)
+            .header("User-Agent",USER_AGENT)
+            .form(&[("data",encoded)])
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .map_err(|e| format!("Ошибка отправки minute-watched: {}",e))?;
+        runtime.last_minute = now;
+        if response.status() == reqwest::StatusCode::NO_CONTENT {
+            Ok(true)
+        } else {
+            Err(format!("minute-watched HTTP {}",response.status()))
+        }
+    }
+
+    async fn find_spade_url(&self, login: &str) -> Result<String, String> {
+        let page = self.http.get(format!("https://www.twitch.tv/{}",login)).header("User-Agent",USER_AGENT).timeout(Duration::from_secs(8)).send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+        let script_re = Regex::new(r#"https://(?:static\.twitchcdn\.net/config/settings[^"]*?\.js|assets\.twitch\.tv/config/settings[^"]*?\.js)"#).map_err(|e| e.to_string())?;
+        let script = script_re.find(&page).map(|m| m.as_str()).ok_or("Не найден Twitch settings script.")?;
+        let settings = self.http.get(script).header("User-Agent",USER_AGENT).timeout(Duration::from_secs(8)).send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
+        let spade_re = Regex::new(r#""spade_url"\s*:\s*"([^"]+)""#).map_err(|e| e.to_string())?;
+        spade_re.captures(&settings).and_then(|c| c.get(1)).map(|m| m.as_str().to_string()).ok_or_else(|| "Twitch не вернул Spade URL.".to_string())
+    }
+
+    async fn fetch_hls_url(&self, token: &str, login: &str) -> Result<String, String> {
+        let response = self.gql(token,"PlaybackAccessToken",HASH_PLAYBACK,json!({
+            "login":login,
+            "isLive":true,
+            "isVod":false,
+            "vodID":"",
+            "playerType":"site",
+            "platform":"web"
+        })).await?;
+        let access = response.pointer("/data/streamPlaybackAccessToken").ok_or("Twitch не вернул PlaybackAccessToken.")?;
+        let signature = access.get("signature").and_then(Value::as_str).ok_or("Нет подписи PlaybackAccessToken.")?;
+        let value = access.get("value").and_then(Value::as_str).ok_or("Нет PlaybackAccessToken.")?;
+        let base = format!("https://usher.ttvnw.net/api/channel/hls/{}.m3u8",login);
+        let playlist = self.http.get(&base)
+            .query(&[("sig",signature),("token",value)])
+            .header("User-Agent",USER_AGENT)
+            .timeout(Duration::from_secs(8))
+            .send().await.map_err(|e| e.to_string())?;
+        if !playlist.status().is_success() {
+            return Err(format!("HLS master HTTP {}",playlist.status()));
+        }
+        let final_url = playlist.url().clone();
+        let body = playlist.text().await.map_err(|e| e.to_string())?;
+        let variants = parse_playlist(&body,&final_url,true);
+        variants.last().cloned().ok_or("HLS master не содержит вариантов качества.".to_string())
+    }
+
+    async fn fetch_hls_segments(&self, playlist_url: &str) -> Result<Vec<String>, String> {
+        let response = self.http.get(playlist_url).header("User-Agent",USER_AGENT).timeout(Duration::from_secs(8)).send().await.map_err(|e| e.to_string())?;
+        if !response.status().is_success() {
+            return Err(format!("HLS playlist HTTP {}",response.status()));
+        }
+        let base = response.url().clone();
+        let body = response.text().await.map_err(|e| e.to_string())?;
+        Ok(parse_playlist(&body,&base,false))
+    }
+
+    async fn pubsub_loop(&self, token: String, user_id: String, channels: Vec<String>) {
+        let (device_id,options,profiles) = {
+            let inner = self.inner.lock().await;
+            (inner.device_id.clone(),inner.config.options.clone(),inner.profiles.clone())
+        };
+        let _ = device_id;
+        let mut topics = vec![format!("community-points-user-v1.{}",user_id)];
+        for login in channels {
+            if let Some(profile) = profiles.get(&login) {
+                if !profile.channel_id.is_empty() {
+                    topics.push(format!("video-playback-by-id.{}",profile.channel_id));
+                    if options.get("claim_moments").copied().unwrap_or(true) {
+                        topics.push(format!("community-moments-channel-v1.{}",profile.channel_id));
+                    }
+                    if options.get("follow_raid").copied().unwrap_or(true) {
+                        topics.push(format!("raid.{}",profile.channel_id));
+                    }
+                    if options.get("make_predictions").copied().unwrap_or(true) {
+                        topics.push(format!("predictions-channel-v1.{}",profile.channel_id));
+                    }
+                }
+            }
+        }
+        loop {
+            if !self.inner.lock().await.farm_running {
+                break;
+            }
+            let socket = connect_async(WEBSOCKET_URL).await;
+            let (mut ws,_) = match socket {
+                Ok(value) => value,
+                Err(error) => {
+                    self.log("WARNING",format!("Twitch PubSub: {}",error)).await;
+                    sleep(Duration::from_secs(8)).await;
+                    continue;
+                }
+            };
+            let listen = json!({
+                "type":"LISTEN",
+                "nonce":Uuid::new_v4().simple().to_string(),
+                "data":{"topics":topics,"auth_token":token}
+            });
+            if ws.send(Message::Text(listen.to_string().into())).await.is_err() {
+                sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+            let mut heartbeat = interval(Duration::from_secs(240));
+            let mut disconnected = false;
+            loop {
+                tokio::select! {
+                    _ = heartbeat.tick() => {
+                        if ws.send(Message::Text(json!({"type":"PING"}).to_string().into())).await.is_err() {
+                            disconnected = true;
+                            break;
+                        }
+                    }
+                    message = ws.next() => {
+                        match message {
+                            Some(Ok(Message::Text(text))) => {
+                                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                                    self.handle_pubsub_message(&value).await;
+                                }
+                            }
+                            Some(Ok(Message::Ping(payload))) => {
+                                if ws.send(Message::Pong(payload)).await.is_err() {
+                                    disconnected = true;
+                                    break;
+                                }
+                            }
+                            Some(Ok(Message::Close(_))) | None | Some(Err(_)) => {
+                                disconnected = true;
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if !self.inner.lock().await.farm_running {
+                    break;
+                }
+            }
+            if !self.inner.lock().await.farm_running {
+                break;
+            }
+            if disconnected {
+                sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
+
+    async fn handle_pubsub_message(&self, outer: &Value) {
+        if outer.get("type").and_then(Value::as_str) != Some("MESSAGE") {
+            return;
+        }
+        let data = outer.get("data").cloned().unwrap_or(Value::Null);
+        let topic = data.get("topic").and_then(Value::as_str).unwrap_or_default();
+        let message = data.get("message").and_then(Value::as_str).unwrap_or_default();
+        let payload = serde_json::from_str::<Value>(message).unwrap_or(Value::Null);
+        if topic.starts_with("community-points-user-v1.") {
+            let kind = payload.get("type").and_then(Value::as_str).unwrap_or_default();
+            if kind == "claim-available" {
+                let claim_id = payload.pointer("/data/claim/id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let channel_id = payload.pointer("/data/claim/channel_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                if !claim_id.is_empty() && !channel_id.is_empty() {
+                    let (token,login) = {
+                        let inner = self.inner.lock().await;
+                        let login = inner.profiles.values().find(|p| p.channel_id == channel_id).map(|p|p.login.clone()).unwrap_or_default();
+                        (inner.token.clone(),login)
+                    };
+                    let _ = self.gql(&token,"ClaimCommunityPoints",HASH_BONUS,json!({"input":{"channelID":channel_id,"claimID":claim_id}})).await;
+                    if !login.is_empty() {
+                        self.log("SUCCESS",format!("Собран бонусный сундук Channel Points · @{}",login)).await;
+                    }
+                }
+            } else if kind == "points-earned" || kind == "points-spent" {
+                let channel_id = payload.pointer("/data/balance/channel_id").and_then(Value::as_str).unwrap_or_default();
+                let balance = payload.pointer("/data/balance/balance").and_then(Value::as_u64).unwrap_or(0);
+                let gained = payload.pointer("/data/point_gain/total_points").and_then(Value::as_u64).unwrap_or(0);
+                let reason = payload.pointer("/data/point_gain/reason_code").and_then(Value::as_str).unwrap_or("CLAIM");
+                let mut login = String::new();
+                {
+                    let mut inner = self.inner.lock().await;
+                    if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
+                        profile.balance = balance;
+                        login = profile.login.clone();
+                    }
+                    if kind == "points-earned" {
+                        inner.gained_total = inner.gained_total.saturating_add(gained);
+                    }
+                }
+                if kind == "points-earned" && gained > 0 {
+                    self.reward(&format!("@{}",login),format!("+{} · {}",gained,reason),"").await;
+                    self.log("SUCCESS",format!("+{} Channel Points · @{}",gained,login)).await;
+                } else {
+                    self.emit_state().await;
+                }
+            }
+        } else if topic.starts_with("video-playback-by-id.") {
+            let kind = payload.get("type").and_then(Value::as_str).unwrap_or_default();
+            if kind == "stream-down" {
+                let channel_id = topic.rsplit('.').next().unwrap_or_default();
+                let mut inner = self.inner.lock().await;
+                if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
+                    profile.is_live = false;
+                    profile.watch_state.clear();
+                }
+                drop(inner);
+                self.log("WARNING",format!("Эфир Twitch завершён · channel ID {}",channel_id)).await;
+            }
+        } else if topic.starts_with("community-moments-channel-v1.") {
+            if payload.get("type").and_then(Value::as_str) == Some("active") {
+                let moment_id = payload.pointer("/data/moment_id").and_then(Value::as_str).unwrap_or_default();
+                if !moment_id.is_empty() {
+                    let token = self.inner.lock().await.token.clone();
+                    let result = self.gql(&token,"CommunityMomentCallout_Claim",HASH_MOMENT_CLAIM,json!({"input":{"momentID":moment_id}})).await;
+                    if result.is_ok() {
+                        self.log("SUCCESS","Момент Twitch собран.").await;
+                    }
+                }
+            }
+        } else if topic.starts_with("predictions-channel-v1.") {
+            if payload.get("type").and_then(Value::as_str) == Some("event-created") {
+                self.log("INFO","Обнаружено новое событие прогноза Twitch.").await;
+            }
+        } else if topic.starts_with("raid.") {
+            if payload.get("type").and_then(Value::as_str) == Some("raid_update_v2") {
+                self.log("INFO","Twitch отправил событие рейда.").await;
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct WatchRuntime {
+    last_minute: u64,
+    last_spade_lookup: u64,
+    last_hls_lookup: u64,
+    spade_url: String,
+    hls_url: String,
+    seen_segments: HashSet<String>,
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn config_path() -> PathBuf {
+    app_dir().join("config.json")
+}
+
+fn token_path() -> PathBuf {
+    app_dir().join("cookies").join("twitch.dat")
+}
+
+fn app_dir() -> PathBuf {
+    if let Some(value) = std::env::var_os("APPDATA") {
+        PathBuf::from(value).join("Twitch Farming")
+    } else {
+        std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Twitch Farming")
+    }
+}
+
+fn load_config() -> PersistedConfig {
+    let path = config_path();
+    match fs::read(path).ok().and_then(|data| serde_json::from_slice::<PersistedConfig>(&data).ok()) {
+        Some(mut config) => {
+            let defaults = PersistedConfig::default();
+            for (key,value) in defaults.options {
+                config.options.entry(key).or_insert(value);
+            }
+            for (key,value) in defaults.app_settings {
+                config.app_settings.entry(key).or_insert(value);
+            }
+            config.channels = config.channels.into_iter().map(|v| normalize_login(&v)).filter(|v| !v.is_empty()).collect::<Vec<_>>();
+            config.channels.dedup();
+            config
+        }
+        None => PersistedConfig::default(),
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().ok_or("Некорректный путь сохранения.")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temp = path.with_extension("tmp");
+    fs::write(&temp,bytes).map_err(|e|e.to_string())?;
+    fs::rename(&temp,path).map_err(|e|e.to_string())?;
+    Ok(())
+}
+
+fn normalize_login(value: &str) -> String {
+    let mut login = value.trim().to_lowercase();
+    login = login.trim_start_matches('@').to_string();
+    if let Some(rest) = login.strip_prefix("https://www.twitch.tv/").or_else(|| login.strip_prefix("https://twitch.tv/")).or_else(|| login.strip_prefix("http://www.twitch.tv/")).or_else(|| login.strip_prefix("http://twitch.tv/")) {
+        login = rest.to_string();
+    }
+    login = login.split(['/', '?', '#']).next().unwrap_or_default().to_string();
+    if login.is_empty() || login.len() > 25 || !login.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+        String::new()
+    } else {
+        login
+    }
+}
+
+fn rows_is_empty(value: &Value) -> bool {
+    value.get("data").and_then(Value::as_array).map(|v|v.is_empty()).unwrap_or(true)
+}
+
+fn merge_json(target: &mut Value, source: &Value) {
+    if let (Some(target),Some(source)) = (target.as_object_mut(),source.as_object()) {
+        for (key,value) in source {
+            if value.is_object() && target.get(key).map(Value::is_object).unwrap_or(false) {
+                merge_json(target.get_mut(key).unwrap(),value);
+            } else {
+                target.insert(key.clone(),value.clone());
+            }
+        }
+    }
+}
+
+fn parse_playlist(body: &str, base: &Url, master: bool) -> Vec<String> {
+    if !body.trim_start().starts_with("#EXTM3U") {
+        return Vec::new();
+    }
+    let expected = if master { "#EXT-X-STREAM-INF:" } else { "#EXTINF:" };
+    let mut pending = false;
+    let mut output = Vec::new();
+    for line in body.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('#') {
+            if line.starts_with(expected) {
+                pending = true;
+            }
+            continue;
+        }
+        if !pending {
+            return Vec::new();
+        }
+        let Ok(url) = base.join(line) else {
+            return Vec::new();
+        };
+        if !["http","https"].contains(&url.scheme()) || (master && !url.path().to_lowercase().ends_with(".m3u8")) {
+            return Vec::new();
+        }
+        output.push(url.to_string());
+        pending = false;
+    }
+    if pending {
+        Vec::new()
+    } else {
+        output
+    }
+}
+
+#[cfg(windows)]
+fn protect_data(data: &[u8]) -> Result<Vec<u8>, String> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+    #[link(name = "Crypt32")]
+    unsafe extern "system" {
+        fn CryptProtectData(
+            input: *const DataBlob,
+            description: *const u16,
+            entropy: *const DataBlob,
+            reserved: *mut c_void,
+            prompt: *mut c_void,
+            flags: u32,
+            output: *mut DataBlob,
+        ) -> i32;
+    }
+    #[link(name = "Kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+    let mut input = DataBlob { cb_data: data.len() as u32, pb_data: data.as_ptr() as *mut u8 };
+    let mut output = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+    let ok = unsafe { CryptProtectData(&mut input,std::ptr::null(),std::ptr::null(),std::ptr::null_mut(),std::ptr::null_mut(),1,&mut output) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let result = unsafe { std::slice::from_raw_parts(output.pb_data,output.cb_data as usize).to_vec() };
+    unsafe { LocalFree(output.pb_data as *mut c_void); }
+    Ok(result)
+}
+
+#[cfg(windows)]
+fn unprotect_data(data: &[u8]) -> Result<Vec<u8>, String> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct DataBlob {
+        cb_data: u32,
+        pb_data: *mut u8,
+    }
+    #[link(name = "Crypt32")]
+    unsafe extern "system" {
+        fn CryptUnprotectData(
+            input: *const DataBlob,
+            description: *mut *mut u16,
+            entropy: *const DataBlob,
+            reserved: *mut c_void,
+            prompt: *mut c_void,
+            flags: u32,
+            output: *mut DataBlob,
+        ) -> i32;
+    }
+    #[link(name = "Kernel32")]
+    unsafe extern "system" {
+        fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+    let mut input = DataBlob { cb_data: data.len() as u32, pb_data: data.as_ptr() as *mut u8 };
+    let mut output = DataBlob { cb_data: 0, pb_data: std::ptr::null_mut() };
+    let ok = unsafe { CryptUnprotectData(&mut input,std::ptr::null_mut(),std::ptr::null(),std::ptr::null_mut(),std::ptr::null_mut(),1,&mut output) };
+    if ok == 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let result = unsafe { std::slice::from_raw_parts(output.pb_data,output.cb_data as usize).to_vec() };
+    unsafe { LocalFree(output.pb_data as *mut c_void); }
+    Ok(result)
+}
+
+#[cfg(not(windows))]
+fn protect_data(data: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(data.to_vec())
+}
+
+#[cfg(not(windows))]
+fn unprotect_data(data: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(data.to_vec())
+}
+
+#[tauri::command]
+async fn get_app_state(state: State<'_, AppState>) -> Value {
+    state.snapshot().await
+}
+
+#[tauri::command]
+async fn twitch_login_start(username: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let username = normalize_login(&username);
+    if username.is_empty() {
+        return Err("Укажи корректный логин Twitch.".to_string());
+    }
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Останови фарм перед сменой аккаунта.".to_string());
+        }
+        if !inner.token.is_empty() && inner.config.username == username {
+            return Ok(json!({"ok":true,"message":"Аккаунт уже подключён."}));
+        }
+        inner.auth_state = "running".to_string();
+        inner.auth_error.clear();
+        inner.auth_code.clear();
+        inner.config.username = username.clone();
+    }
+    let device_id = Uuid::new_v4().simple().to_string();
+    let response = state.http.post(DEVICE_URL)
+        .header("Client-ID",CLIENT_ID)
+        .header("X-Device-Id",&device_id)
+        .header("User-Agent",TV_USER_AGENT)
+        .header("Accept","application/json")
+        .header("Origin","https://android.tv.twitch.tv")
+        .header("Referer","https://android.tv.twitch.tv/")
+        .form(&[("client_id",CLIENT_ID),("scopes",DEVICE_SCOPES)])
+        .timeout(Duration::from_secs(20))
+        .send().await.map_err(|e|format!("Не удалось связаться с Twitch: {}",e))?;
+    if !response.status().is_success() {
+        return Err(format!("Twitch отклонил запрос кода: HTTP {}",response.status()));
+    }
+    let payload = response.json::<Value>().await.map_err(|e|e.to_string())?;
+    let device_code = payload.get("device_code").and_then(Value::as_str).unwrap_or_default().to_string();
+    let user_code = payload.get("user_code").and_then(Value::as_str).unwrap_or_default().to_string();
+    if device_code.is_empty() || user_code.is_empty() {
+        return Err("Twitch не вернул код подтверждения.".to_string());
+    }
+    let expires_in = payload.get("expires_in").and_then(Value::as_u64).unwrap_or(1800);
+    let device = DeviceAuth {
+        device_code,
+        user_code: user_code.clone(),
+        verification_uri: payload.get("verification_uri").and_then(Value::as_str).unwrap_or("https://www.twitch.tv/activate").to_string(),
+        interval: payload.get("interval").and_then(Value::as_u64).unwrap_or(5).max(1),
+        expires_at: unix_now() + expires_in,
+        username,
+        device_id: device_id.clone(),
+    };
+    {
+        let mut inner = state.inner.lock().await;
+        inner.device_id = device_id;
+        inner.auth_url = device.verification_uri.clone();
+        inner.auth_code = user_code.clone();
+        inner.auth_device = Some(device.clone());
+        inner.auth_state = "waiting".to_string();
+    }
+    let _ = state.persist().await;
+    state.log("INFO",format!("Ожидаю подтверждения входа Twitch. Код: {}",user_code)).await;
+    Ok(json!({"ok":true,"user_code":user_code,"verification_uri":device.verification_uri,"expires_in":expires_in,"interval":device.interval}))
+}
+
+#[tauri::command]
+async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
+    let device = {
+        let inner = state.inner.lock().await;
+        inner.auth_device.clone().ok_or("Нет активного запроса авторизации Twitch.")?
+    };
+    if unix_now() >= device.expires_at {
+        let mut inner = state.inner.lock().await;
+        inner.auth_device = None;
+        inner.auth_state = "failed".to_string();
+        inner.auth_error = "Срок действия кода Twitch истёк. Запроси новый код.".to_string();
+        return Err(inner.auth_error.clone());
+    }
+    let response = state.http.post(TOKEN_URL)
+        .header("Client-ID",CLIENT_ID)
+        .header("X-Device-Id",&device.device_id)
+        .header("User-Agent",TV_USER_AGENT)
+        .header("Accept","application/json")
+        .header("Origin","https://android.tv.twitch.tv")
+        .header("Referer","https://android.tv.twitch.tv/")
+        .form(&[
+            ("client_id",CLIENT_ID),
+            ("scopes",DEVICE_SCOPES),
+            ("device_code",device.device_code.as_str()),
+            ("grant_type","urn:ietf:params:oauth:grant-type:device_code")
+        ])
+        .timeout(Duration::from_secs(20))
+        .send().await.map_err(|e|e.to_string())?;
+    let status = response.status();
+    let payload = response.json::<Value>().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        let reason = payload.get("message").and_then(Value::as_str).unwrap_or_default();
+        if reason == "authorization_pending" || reason == "slow_down" {
+            return Ok(json!({"pending":true,"message":"Ожидаю подтверждения в Twitch."}));
+        }
+        if reason == "expired_token" || reason == "invalid device code" {
+            let mut inner = state.inner.lock().await;
+            inner.auth_device = None;
+            inner.auth_state = "failed".to_string();
+            inner.auth_error = "Код Twitch истёк. Запроси новый.".to_string();
+            return Err(inner.auth_error.clone());
+        }
+        if reason == "access_denied" {
+            let mut inner = state.inner.lock().await;
+            inner.auth_device = None;
+            inner.auth_state = "failed".to_string();
+            inner.auth_error = "Вход отклонён в Twitch.".to_string();
+            return Err(inner.auth_error.clone());
+        }
+        return Err(format!("Ошибка авторизации Twitch HTTP {}: {}",status,reason));
+    }
+    let token = payload.get("access_token").and_then(Value::as_str).unwrap_or_default().to_string();
+    if token.is_empty() {
+        return Err("Twitch ответил без токена доступа.".to_string());
+    }
+    let validated = state.validate_token(&token).await?;
+    let user_id = validated.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let login = validated.get("login").and_then(Value::as_str).unwrap_or(&device.username).to_lowercase();
+    let scopes = validated.get("scopes").and_then(Value::as_array).map(|items|items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
+    let stored_token = token.clone();
+    tokio::task::spawn_blocking(move || {
+        let protected = protect_data(stored_token.as_bytes())?;
+        write_atomic(&token_path(),&protected)
+    }).await.map_err(|e|e.to_string())??;
+    {
+        let mut inner = state.inner.lock().await;
+        inner.token = token;
+        inner.user_id = user_id;
+        inner.scopes = scopes;
+        inner.config.username = login.clone();
+        inner.auth_device = None;
+        inner.auth_state = "completed".to_string();
+        inner.auth_error.clear();
+        inner.auth_code.clear();
+        inner.device_id = device.device_id;
+    }
+    state.fetch_account_profile().await;
+    let _ = state.refresh_profiles().await;
+    let _ = state.persist().await;
+    state.log("SUCCESS",format!("Аккаунт Twitch подключён: @{}",login)).await;
+    Ok(json!({"pending":false,"authenticated":true,"username":login}))
+}
+
+#[tauri::command]
+async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Останови фарм перед отключением Twitch.".to_string());
+        }
+        inner.token.clear();
+        inner.user_id.clear();
+        inner.scopes.clear();
+        inner.account_profile = Value::Null;
+        inner.auth_device = None;
+        inner.auth_state = "idle".to_string();
+        inner.auth_code.clear();
+        inner.auth_error.clear();
+        inner.followers.clear();
+        inner.drops.clear();
+    }
+    let _ = fs::remove_file(token_path());
+    let _ = state.persist().await;
+    state.log("INFO","Аккаунт Twitch отключён.").await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn add_channel(login: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let login = normalize_login(&login);
+    if login.is_empty() {
+        return Err("Некорректный логин Twitch.".to_string());
+    }
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Нельзя добавлять каналы во время фарма. Сначала останови фарм.".to_string());
+        }
+        if inner.config.channels.contains(&login) {
+            return Ok(json!({"ok":true,"unchanged":true}));
+        }
+        inner.config.channels.push(login.clone());
+        inner.profiles.entry(login.clone()).or_insert_with(||ChannelProfile::new(&login));
+    }
+    let _ = state.persist().await;
+    let _ = state.refresh_profiles().await;
+    state.log("INFO",format!("Канал добавлен: @{}",login)).await;
+    Ok(json!({"ok":true,"login":login}))
+}
+
+#[tauri::command]
+async fn remove_channel(login: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let login = normalize_login(&login);
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Нельзя удалять каналы во время фарма. Сначала останови фарм.".to_string());
+        }
+        inner.config.channels.retain(|value|value != &login);
+        inner.profiles.remove(&login);
+    }
+    let _ = state.persist().await;
+    state.log("INFO",format!("Канал удалён: @{}",login)).await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn edit_channel(old_login: String, new_login: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let old_login = normalize_login(&old_login);
+    let new_login = normalize_login(&new_login);
+    if new_login.is_empty() {
+        return Err("Некорректный логин Twitch.".to_string());
+    }
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Нельзя редактировать каналы во время фарма. Сначала останови фарм.".to_string());
+        }
+        if inner.config.channels.iter().any(|v|v == &new_login && v != &old_login) {
+            return Err("Этот канал уже добавлен.".to_string());
+        }
+        if let Some(index) = inner.config.channels.iter().position(|v|v == &old_login) {
+            inner.config.channels[index] = new_login.clone();
+        } else {
+            return Err("Канал не найден.".to_string());
+        }
+        if let Some(profile) = inner.profiles.remove(&old_login) {
+            inner.profiles.insert(new_login.clone(),ChannelProfile::new(&new_login));
+            let _ = profile;
+        } else {
+            inner.profiles.insert(new_login.clone(),ChannelProfile::new(&new_login));
+        }
+    }
+    let _ = state.persist().await;
+    let _ = state.refresh_profiles().await;
+    state.log("INFO",format!("Логин канала изменён: @{}",new_login)).await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn reorder_channels(order: Vec<String>, state: State<'_, AppState>) -> Result<Value, String> {
+    let mut normalized = order.iter().map(|v|normalize_login(v)).filter(|v|!v.is_empty()).collect::<Vec<_>>();
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Нельзя перемещать каналы во время фарма. Сначала останови фарм.".to_string());
+        }
+        let existing = inner.config.channels.iter().cloned().collect::<HashSet<_>>();
+        normalized.retain(|v|existing.contains(v));
+        for login in inner.config.channels.iter() {
+            if !normalized.contains(login) {
+                normalized.push(login.clone());
+            }
+        }
+        inner.config.channels = normalized;
+    }
+    let _ = state.persist().await;
+    state.emit_state().await;
+    Ok(json!({"ok":true}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsInput {
+    options: Option<BTreeMap<String,bool>>,
+    app_settings: Option<BTreeMap<String,bool>>,
+    bet_settings: Option<Value>,
+    language: Option<String>,
+    sound_enabled: Option<bool>,
+    sound_volume: Option<u8>,
+}
+
+#[tauri::command]
+async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Result<Value,String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Нельзя менять настройки фарма во время запущенного фарма.".to_string());
+        }
+        if let Some(options) = input.options {
+            for (key,value) in options {
+                inner.config.options.insert(key,value);
+            }
+        }
+        if let Some(settings) = input.app_settings {
+            for (key,value) in settings {
+                inner.config.app_settings.insert(key,value);
+            }
+        }
+        if let Some(bets) = input.bet_settings {
+            inner.config.bet_settings = bets;
+        }
+        if let Some(language) = input.language {
+            inner.config.language = if language == "en" {"en".to_string()} else {"ru".to_string()};
+        }
+        if let Some(enabled) = input.sound_enabled {
+            inner.config.sound_enabled = enabled;
+        }
+        if let Some(volume) = input.sound_volume {
+            inner.config.sound_volume = volume.min(100);
+        }
+    }
+    state.persist().await?;
+    state.log("INFO","Настройки сохранены.").await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn start_farm(state: State<'_, AppState>) -> Result<Value,String> {
+    state.start_farm().await?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn stop_farm(state: State<'_, AppState>) -> Result<Value,String> {
+    state.stop_farm().await?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn refresh_followers(state: State<'_, AppState>) -> Result<Value,String> {
+    state.refresh_followers().await?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn refresh_drops(state: State<'_, AppState>) -> Result<Value,String> {
+    state.refresh_drops(false).await?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn claim_drop(drop_instance_id: String, state: State<'_, AppState>) -> Result<Value,String> {
+    if drop_instance_id.is_empty() {
+        return Err("Награда ещё не готова к сбору.".to_string());
+    }
+    let claimed = state.claim_drop_internal(&drop_instance_id).await?;
+    if claimed {
+        state.log("SUCCESS","Twitch Drop получен.").await;
+        let _ = state.persist().await;
+        Ok(json!({"ok":true}))
+    } else {
+        Err("Twitch пока не подтвердил получение награды.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn claim_all_drops(state: State<'_, AppState>) -> Result<Value,String> {
+    let ids = {
+        let inner = state.inner.lock().await;
+        inner.drops.iter().flat_map(|campaign|campaign.rewards.iter()).filter(|reward|reward.claimable).map(|reward|reward.drop_instance_id.clone()).filter(|id|!id.is_empty()).collect::<Vec<_>>()
+    };
+    let mut claimed = 0usize;
+    for id in ids {
+        if state.claim_drop_internal(&id).await.unwrap_or(false) {
+            claimed += 1;
+        }
+    }
+    let _ = state.persist().await;
+    state.log("INFO",format!("Собрано Drops: {}",claimed)).await;
+    Ok(json!({"ok":true,"claimed":claimed}))
+}
+
+#[tauri::command]
+async fn refresh_branding(state: State<'_, AppState>) -> Result<Value,String> {
+    let logins = {
+        let inner = state.inner.lock().await;
+        inner.config.channels.clone()
+    };
+    let mut refreshed = 0usize;
+    for login in logins {
+        if state.refresh_channel_points(&login).await.is_ok() {
+            refreshed += 1;
+        }
+    }
+    let _ = state.persist().await;
+    Ok(json!({"ok":true,"refreshed":refreshed}))
+}
+
+#[tauri::command]
+async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Value,String> {
+    let mut inner = state.inner.lock().await;
+    match category.as_str() {
+        "avatars" => {
+            for profile in inner.profiles.values_mut() {
+                profile.avatar_url.clear();
+            }
+            inner.account_profile["avatar_url"] = Value::String(String::new());
+            inner.followers.iter_mut().for_each(|f|f.avatar_url.clear());
+        }
+        "currency" => {
+            for profile in inner.profiles.values_mut() {
+                profile.currency_icon_url.clear();
+                profile.currency_name = "Channel Points".to_string();
+                profile.branding_loaded = false;
+            }
+        }
+        _ => return Err("Неизвестная категория кэша.".to_string())
+    }
+    drop(inner);
+    let _ = state.persist().await;
+    state.emit_state().await;
+    Ok(json!({"ok":true}))
+}
+
+async fn restore_auth_task(state: AppState) {
+    state.restore_auth().await;
+}
+
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            let app_handle = app.handle().clone();
+            app.manage(AppState::new(app_handle));
+            let state = app.state::<AppState>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                restore_auth_task(state).await;
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_app_state,
+            twitch_login_start,
+            twitch_login_poll,
+            twitch_logout,
+            add_channel,
+            remove_channel,
+            edit_channel,
+            reorder_channels,
+            save_settings,
+            start_farm,
+            stop_farm,
+            refresh_followers,
+            refresh_drops,
+            claim_drop,
+            claim_all_drops,
+            refresh_branding,
+            clear_cache
+        ])
         .run(tauri::generate_context!())
         .expect("Tauri application failed to start");
 }
