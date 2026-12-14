@@ -713,6 +713,7 @@ impl AppState {
     }
 
     async fn kick_live_channels_for_category(&self, category_id: &str, category_slug: &str, category_name: &str) -> Vec<Value> {
+        let token = self.inner.lock().await.kick_token.clone();
         if category_id.is_empty() {
             self.log("WARNING", format!("Kick Drops: для категории {} отсутствует ID.", category_name)).await;
             return Vec::new();
@@ -727,7 +728,7 @@ impl AppState {
         if !category_id.is_empty() {
             endpoint.query_pairs_mut().append_pair("category_id", category_id);
         }
-        let payload = match self.kick_request("", Method::GET, endpoint.as_str(), None).await {
+        let payload = match self.kick_request(&token, Method::GET, endpoint.as_str(), None).await {
             Ok(value) => value,
             Err(error) => {
                 self.log("WARNING", format!("Kick Drops: не удалось получить эфиры категории {}: {}", category_name, error)).await;
@@ -1076,7 +1077,7 @@ impl AppState {
         if token.is_empty() {
             return Err("Подключи аккаунт Kick для загрузки Drops.".to_string());
         }
-        let campaigns_payload = self.kick_request("", Method::GET, "https://web.kick.com/api/v1/drops/campaigns", None).await?;
+        let campaigns_payload = self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/campaigns", None).await?;
         let progress_payload = match self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/progress", None).await {
             Ok(value) => value,
             Err(error) => {
@@ -1123,7 +1124,7 @@ impl AppState {
             if game_id.is_empty() && !game_slug.is_empty() {
                 let safe_slug: String = url::form_urlencoded::byte_serialize(game_slug.as_bytes()).collect();
                 let category_url = format!("{}/api/v1/subcategories/{}", KICK_MAIN, safe_slug);
-                if let Ok(category_payload) = self.kick_request("", Method::GET, &category_url, None).await {
+                if let Ok(category_payload) = self.kick_request(&token, Method::GET, &category_url, None).await {
                     let category_data = category_payload.get("data").filter(|value| value.is_object()).unwrap_or(&category_payload);
                     game_id = category_data.get("kick_id").or_else(|| category_data.get("id")).or_else(|| category_data.get("category_id")).map(value_to_string).unwrap_or_default();
                     if let Some(slug) = category_data.get("slug").and_then(Value::as_str) {
