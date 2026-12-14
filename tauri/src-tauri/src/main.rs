@@ -2733,8 +2733,11 @@ async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Resu
             let selected = input.selected_preset.clone().unwrap_or_else(|| inner.config.selected_preset.clone());
             if selected == "Оптимальный" {
                 inner.config.selected_preset = selected;
-            } else if let Some(preset) = inner.config.custom_presets.get_mut(&selected) {
-                *preset = inner.config.bet_settings.clone();
+            } else if inner.config.custom_presets.contains_key(&selected) {
+                let saved_settings = inner.config.bet_settings.clone();
+                if let Some(preset) = inner.config.custom_presets.get_mut(&selected) {
+                    *preset = saved_settings;
+                }
                 inner.config.selected_preset = selected;
             } else {
                 inner.config.selected_preset = "Оптимальный".to_string();
