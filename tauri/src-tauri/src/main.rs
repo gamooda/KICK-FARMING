@@ -148,6 +148,12 @@ struct DropReward {
 struct DropCampaign {
     id: String,
     game: String,
+    #[serde(default)]
+    game_slug: String,
+    #[serde(default)]
+    game_id: String,
+    #[serde(default)]
+    game_image_url: String,
     title: String,
     description: String,
     image_url: String,
@@ -155,6 +161,8 @@ struct DropCampaign {
     watch: bool,
     status: String,
     rewards: Vec<DropReward>,
+    #[serde(default)]
+    streamers: Vec<Value>,
 }
 
 #[derive(Clone)]
@@ -288,6 +296,7 @@ struct Inner {
     kick_auth_expires_at: u64,
     kick_followers: Vec<Follower>,
     kick_drops: Vec<DropCampaign>,
+    temporary_kick_channels: HashMap<String, String>,
     kick_farm_running: bool,
     twitch_farm_active: bool,
     kick_watch_slots: Vec<String>,
@@ -372,6 +381,7 @@ impl AppState {
                 kick_auth_expires_at: 0,
                 kick_followers: Vec::new(),
                 kick_drops: Vec::new(),
+                temporary_kick_channels: HashMap::new(),
                 kick_farm_running: false,
                 twitch_farm_active: false,
                 kick_watch_slots: Vec::new(),
@@ -474,6 +484,14 @@ impl AppState {
                         if let Some(object) = reward.as_object_mut() {
                             let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
                             object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
+                        }
+                    }
+                }
+                if let Some(streamers) = value.get_mut("streamers").and_then(Value::as_array_mut) {
+                    for streamer in streamers {
+                        if let Some(object) = streamer.as_object_mut() {
+                            let avatar_url = object.get("avatar_url").and_then(Value::as_str).unwrap_or_default();
+                            object.insert("avatar_data_url".to_string(), Value::String(inner.avatar_cache.get(avatar_url).cloned().unwrap_or_default()));
                         }
                     }
                 }
@@ -660,6 +678,93 @@ impl AppState {
             return Ok(Value::Object(Default::default()));
         }
         serde_json::from_str(&body).map_err(|error| format!("Kick вернул некорректный JSON: {}", error))
+    }
+
+    async fn kick_live_channels_for_category(&self, category_id: &str, category_slug: &str, category_name: &str) -> Vec<Value> {
+        let mut endpoint = match Url::parse("https://kick.com/api/v1/livestreams") {
+            Ok(value) => value,
+            Err(_) => return Vec::new()
+        };
+        endpoint.query_pairs_mut()
+            .append_pair("limit", "100")
+            .append_pair("sort", "viewer_count_desc");
+        if !category_id.is_empty() {
+            endpoint.query_pairs_mut().append_pair("category_id", category_id);
+        }
+        let payload = match self.kick_request("", Method::GET, endpoint.as_str(), None).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.log("WARNING", format!("Kick Drops: не удалось получить эфиры категории {}: {}", category_name, error)).await;
+                return Vec::new();
+            }
+        };
+        let rows = kick_extract_rows(&payload, &["livestreams","channels","data","items","results"]);
+        let mut streamers = Vec::new();
+        let wanted_name = category_name.trim().to_lowercase();
+        let wanted_slug = category_slug.trim().to_lowercase();
+        for row in rows.iter().filter(|value| value.is_object()) {
+            let channel = row.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let user = row.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let livestream = row.get("livestream").filter(|value| value.is_object()).unwrap_or(row);
+            let categories = livestream.get("categories").or_else(|| row.get("categories")).and_then(Value::as_array).cloned().unwrap_or_default();
+            if !categories.is_empty() && (!category_id.is_empty() || !wanted_slug.is_empty() || !wanted_name.is_empty()) {
+                let matches_category = categories.iter().any(|category| {
+                    let id = category.get("id").map(value_to_string).unwrap_or_default();
+                    let slug = category.get("slug").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+                    let name = category.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+                    (!category_id.is_empty() && id == category_id)
+                        || (!wanted_slug.is_empty() && slug == wanted_slug)
+                        || (!wanted_name.is_empty() && name == wanted_name)
+                });
+                if !matches_category {
+                    continue;
+                }
+            }
+            let slug = row.get("slug").or_else(|| row.get("channel_slug")).or_else(|| channel.get("slug"))
+                .or_else(|| user.get("username")).or_else(|| row.get("username"))
+                .and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+            if !valid_kick_slug(&slug) {
+                continue;
+            }
+            let live_value = livestream.get("is_live").or_else(|| row.get("is_live"));
+            let is_live = live_value.map(value_as_bool).unwrap_or(true);
+            if !is_live {
+                continue;
+            }
+            let display_name = user.get("username").or_else(|| row.get("user_username")).or_else(|| channel.get("slug"))
+                .or_else(|| row.get("username")).and_then(Value::as_str).unwrap_or(&slug).to_string();
+            let avatar_url = user.get("profilepic").or_else(|| user.get("profile_picture")).or_else(|| user.get("profile_pic"))
+                .or_else(|| channel.get("profilepic")).or_else(|| channel.get("profile_pic"))
+                .or_else(|| row.get("profilepic")).or_else(|| row.get("avatar"))
+                .and_then(Value::as_str).unwrap_or_default().to_string();
+            let category = categories.first().unwrap_or(&Value::Null);
+            let viewer_count = livestream.get("viewer_count").or_else(|| livestream.get("viewers")).or_else(|| row.get("viewer_count"))
+                .and_then(value_as_u64).unwrap_or(0);
+            let channel_id = row.get("channel_id").or_else(|| channel.get("id")).or_else(|| user.get("id"))
+                .or_else(|| row.get("user_id")).map(value_to_string).unwrap_or_default();
+            let livestream_id = livestream.get("id").or_else(|| row.get("livestream_id")).map(value_to_string).unwrap_or_default();
+            streamers.push(json!({
+                "login":format!("kick:{}",slug),
+                "platform":"kick",
+                "display_name":display_name,
+                "avatar_url":avatar_url,
+                "viewer_count":viewer_count,
+                "is_live":true,
+                "game_name":category.get("name").and_then(Value::as_str).unwrap_or(category_name),
+                "game_id":category.get("id").map(value_to_string).unwrap_or_else(|| category_id.to_string()),
+                "channel_id":channel_id,
+                "broadcast_id":livestream_id,
+                "url":format!("https://kick.com/{}",slug)
+            }));
+        }
+        streamers.sort_by(|left,right| {
+            let left_count = left.get("viewer_count").and_then(Value::as_u64).unwrap_or(0);
+            let right_count = right.get("viewer_count").and_then(Value::as_u64).unwrap_or(0);
+            right_count.cmp(&left_count)
+        });
+        streamers.dedup_by(|left,right| left.get("login") == right.get("login"));
+        streamers.truncate(12);
+        streamers
     }
 
     async fn kick_complete_login(&self, token: &str) -> Result<(), String> {
@@ -934,8 +1039,34 @@ impl AppState {
             }
             let progress = progress_by_id.get(&id).cloned().unwrap_or(Value::Null);
             let name = campaign.get("name").or_else(|| campaign.get("title")).and_then(Value::as_str).unwrap_or("Kick Drops").to_string();
-            let game = campaign.get("game").or_else(|| campaign.get("game_name")).or_else(|| campaign.get("category"))
+            let category = campaign.get("category").or_else(|| campaign.get("game")).filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let game = campaign.get("game_name").or_else(|| category.get("name")).or_else(|| campaign.get("game"))
                 .and_then(|value| value.as_str().or_else(|| value.get("name").and_then(Value::as_str))).unwrap_or("Kick").to_string();
+            let mut game_slug = campaign.get("category_slug").or_else(|| campaign.get("game_slug"))
+                .or_else(|| category.get("slug")).and_then(Value::as_str).unwrap_or_default().to_string();
+            if game_slug.is_empty() {
+                game_slug = normalize_kick_category_slug(&game);
+            }
+            let mut game_id = campaign.get("category_id").or_else(|| campaign.get("game_id"))
+                .or_else(|| category.get("id")).map(value_to_string).unwrap_or_default();
+            let mut game_image_url = kick_image_url(campaign.get("game_image_url").or_else(|| campaign.get("category_image_url"))
+                .or_else(|| category.get("banner_url")).or_else(|| category.get("image_url")).or_else(|| category.get("image"))
+                .and_then(Value::as_str).unwrap_or_default());
+            if game_id.is_empty() && !game_slug.is_empty() {
+                let safe_slug: String = url::form_urlencoded::byte_serialize(game_slug.as_bytes()).collect();
+                let category_url = format!("{}/api/v1/subcategories/{}", KICK_MAIN, safe_slug);
+                if let Ok(category_payload) = self.kick_request("", Method::GET, &category_url, None).await {
+                    let category_data = category_payload.get("data").filter(|value| value.is_object()).unwrap_or(&category_payload);
+                    game_id = category_data.get("id").map(value_to_string).unwrap_or_default();
+                    if let Some(slug) = category_data.get("slug").and_then(Value::as_str) {
+                        game_slug = slug.to_string();
+                    }
+                    if game_image_url.is_empty() {
+                        game_image_url = kick_image_url(category_data.get("banner_url").or_else(|| category_data.get("image_url"))
+                            .or_else(|| category_data.get("image")).and_then(Value::as_str).unwrap_or_default());
+                    }
+                }
+            }
             let image_url = kick_image_url(campaign.get("image_url").or_else(|| campaign.get("imageUrl")).or_else(|| campaign.get("image")).or_else(|| campaign.get("banner_url")).or_else(|| campaign.get("bannerImage")).and_then(Value::as_str).unwrap_or_default());
             let rewards_rows = kick_extract_rows(&campaign, &["rewards","drops","items"]);
             let progress_rewards = kick_extract_rows(&progress, &["rewards","drops","items"]);
@@ -980,20 +1111,62 @@ impl AppState {
             if rewards.is_empty() {
                 continue;
             }
+            let mut streamers = kick_extract_rows(&campaign, &["streamers","channels","live_channels"]);
+            if streamers.is_empty() && (!game_id.is_empty() || !game_slug.is_empty()) {
+                streamers = self.kick_live_channels_for_category(&game_id, &game_slug, &game).await;
+            } else {
+                streamers.retain_mut(|streamer| {
+                    let object = match streamer.as_object_mut() {
+                        Some(value) => value,
+                        None => return false
+                    };
+                    let login = object.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
+                    let raw_slug = object.get("slug").or_else(|| object.get("channel_slug")).or_else(|| object.get("username"))
+                        .or_else(|| object.get("user_username")).and_then(Value::as_str).unwrap_or_default().to_lowercase();
+                    let slug = if login.starts_with("kick:") { login.trim_start_matches("kick:").to_string() } else { raw_slug };
+                    if !valid_kick_slug(&slug) {
+                        return false;
+                    }
+                    object.insert("login".to_string(), Value::String(format!("kick:{}",slug)));
+                    object.insert("platform".to_string(), Value::String("kick".to_string()));
+                    if !object.contains_key("display_name") {
+                        let display = object.get("username").and_then(Value::as_str).unwrap_or(&slug).to_string();
+                        object.insert("display_name".to_string(), Value::String(display));
+                    }
+                    let avatar = object.get("avatar_url").or_else(|| object.get("profilepic")).or_else(|| object.get("profile_picture"))
+                        .and_then(Value::as_str).unwrap_or_default().to_string();
+                    object.insert("avatar_url".to_string(), Value::String(kick_image_url(&avatar)));
+                    true
+                });
+            }
+            streamers.sort_by(|left,right| {
+                let left_count = left.get("viewer_count").and_then(value_as_u64).unwrap_or(0);
+                let right_count = right.get("viewer_count").and_then(value_as_u64).unwrap_or(0);
+                right_count.cmp(&left_count)
+            });
+            streamers.dedup_by(|left,right| left.get("login") == right.get("login"));
+            streamers.truncate(12);
             result.push(DropCampaign {
                 id,
                 game,
+                game_slug,
+                game_id,
+                game_image_url,
                 title: name,
                 description: campaign.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
                 image_url,
                 platform: "kick".to_string(),
                 watch: true,
                 status: campaign.get("status").and_then(Value::as_str).unwrap_or("ACTIVE").to_string(),
-                rewards
+                rewards,
+                streamers
             });
         }
         let image_urls = result.iter().flat_map(|campaign| {
-            std::iter::once(campaign.image_url.clone()).chain(campaign.rewards.iter().map(|reward| reward.image_url.clone()))
+            std::iter::once(campaign.image_url.clone())
+                .chain(std::iter::once(campaign.game_image_url.clone()))
+                .chain(campaign.rewards.iter().map(|reward| reward.image_url.clone()))
+                .chain(campaign.streamers.iter().filter_map(|streamer| streamer.get("avatar_url").and_then(Value::as_str).map(str::to_string)))
         }).filter(|url| !url.is_empty()).collect::<Vec<_>>();
         self.cache_avatars(image_urls).await;
         {
@@ -1707,6 +1880,9 @@ impl AppState {
             result.push(DropCampaign {
                 id,
                 game,
+                game_slug: String::new(),
+                game_id: String::new(),
+                game_image_url: String::new(),
                 title,
                 description,
                 image_url,
@@ -1714,6 +1890,7 @@ impl AppState {
                 watch: true,
                 status,
                 rewards,
+                streamers: Vec::new(),
             });
         }
         let reward_images = result.iter().flat_map(|campaign| std::iter::once(campaign.image_url.clone()).chain(campaign.rewards.iter().map(|reward| reward.image_url.clone()))).filter(|url| !url.is_empty()).collect::<Vec<_>>();
@@ -1847,7 +2024,14 @@ impl AppState {
             for profile in inner.profiles.values_mut() {
                 profile.watch_state.clear();
             }
+            let temporary = inner.temporary_kick_channels.keys().cloned().collect::<Vec<_>>();
+            for login in temporary {
+                inner.config.channels.retain(|configured| configured != &login);
+                inner.profiles.remove(&login);
+            }
+            inner.temporary_kick_channels.clear();
         }
+        self.persist().await?;
         self.log("INFO", "Остановка Twitch- и Kick-фарма запрошена.").await;
         self.emit_state().await;
         Ok(())
@@ -3252,6 +3436,24 @@ fn value_as_f64(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
 }
 
+fn normalize_kick_category_slug(value: &str) -> String {
+    let source = value.trim().to_lowercase();
+    let mut result = String::new();
+    let mut separator = false;
+    for character in source.chars() {
+        if character.is_ascii_alphanumeric() {
+            if separator && !result.is_empty() {
+                result.push('-');
+            }
+            result.push(character);
+            separator = false;
+        } else {
+            separator = true;
+        }
+    }
+    result.trim_matches('-').to_string()
+}
+
 fn kick_image_url(value: &str) -> String {
     let source = value.trim();
     if source.is_empty() {
@@ -3719,6 +3921,12 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
             Url::parse(url).ok().and_then(|parsed| parsed.host_str().map(str::to_string))
                 .map(|host| host != "kick.com" && !host.ends_with(".kick.com")).unwrap_or(true)
         });
+        let temporary = inner.temporary_kick_channels.keys().cloned().collect::<Vec<_>>();
+        for login in temporary {
+            inner.config.channels.retain(|configured| configured != &login);
+            inner.profiles.remove(&login);
+        }
+        inner.temporary_kick_channels.clear();
         let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
         for login in logins {
             inner.profiles.insert(login.clone(), ChannelProfile::new(&login));
@@ -3991,6 +4199,64 @@ async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
     state.persist().await?;
     state.log("INFO", "Аккаунт Twitch отключён.").await;
     Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn add_drop_channel_to_farm(login: String, campaign_id: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let login = normalize_channel(&login);
+    if !login.starts_with("kick:") {
+        return Err("Для Kick Drops нужен канал Kick.".to_string());
+    }
+    let temporary;
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running || inner.kick_farm_running {
+            return Err("Останови фарм перед изменением списка каналов.".to_string());
+        }
+        if inner.kick_token.is_empty() || inner.kick_user_id.is_empty() {
+            return Err("Подключи аккаунт Kick в настройках.".to_string());
+        }
+        let campaign = inner.kick_drops.iter().find(|campaign| campaign.id == campaign_id)
+            .ok_or("Кампания Kick Drops больше не доступна. Обнови инвентарь.")?;
+        let listed = campaign.streamers.iter().any(|streamer| {
+            streamer.get("login").and_then(Value::as_str).map(normalize_channel).as_deref() == Some(login.as_str())
+        });
+        if !listed {
+            return Err("Этот эфир больше не находится в каталоге кампании. Обнови Kick Drops.".to_string());
+        }
+        temporary = !inner.config.channels.contains(&login);
+        if temporary {
+            inner.config.channels.push(login.clone());
+            inner.temporary_kick_channels.insert(login.clone(), campaign_id.clone());
+            inner.profiles.entry(login.clone()).or_insert_with(|| ChannelProfile::new(&login));
+        }
+    }
+    state.persist().await?;
+    if let Err(error) = state.refresh_kick_profiles().await {
+        if temporary {
+            let mut inner = state.inner.lock().await;
+            inner.config.channels.retain(|configured| configured != &login);
+            inner.temporary_kick_channels.remove(&login);
+            inner.profiles.remove(&login);
+            drop(inner);
+            let _ = state.persist().await;
+        }
+        return Err(error);
+    }
+    if let Err(error) = state.start_farm().await {
+        if temporary {
+            let mut inner = state.inner.lock().await;
+            inner.config.channels.retain(|configured| configured != &login);
+            inner.temporary_kick_channels.remove(&login);
+            inner.profiles.remove(&login);
+            drop(inner);
+            let _ = state.persist().await;
+        }
+        return Err(error);
+    }
+    state.log("SUCCESS", format!("Kick Drops: канал @{} добавлен во временный фарм кампании {}.", login.trim_start_matches("kick:"), campaign_id)).await;
+    state.emit_state().await;
+    Ok(json!({"ok":true,"login":login,"temporary":temporary}))
 }
 
 #[tauri::command]
@@ -4367,6 +4633,7 @@ fn main() {
             twitch_login_poll,
             twitch_logout,
             add_channel,
+            add_drop_channel_to_farm,
             remove_channel,
             edit_channel,
             reorder_channels,

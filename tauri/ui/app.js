@@ -628,7 +628,16 @@ return '<div class="reward-row"><div class="reward-art">' + art + '</div><div cl
 const campaignImage = drop.image_data_url || drop.image_url || "";
 const art = campaignImage ? '<img src="' + escapeHTML(campaignImage) + '" alt="">' : escapeHTML(String(drop.game || "T").slice(0,1));
 const platform = drop.platform === "kick" ? "KICK" : "TWITCH";
-return '<article class="campaign-card"><div class="campaign-head"><div class="campaign-game-art">' + art + '</div><div class="campaign-info"><div class="campaign-game">' + escapeHTML(drop.game) + '</div><h3 class="campaign-title">' + escapeHTML(drop.title) + '</h3><p class="campaign-desc">' + escapeHTML(drop.description || "") + '</p><div class="campaign-badges"><span class="platform-badge ' + platform.toLowerCase() + '">' + platform + '</span>' + (drop.watch ? '<span class="watch-drop">' + T("watchDrop") + '</span>' : "") + '</div></div></div><div class="reward-list">' + rewardRows + '</div></article>';
+const streamerRows = Array.isArray(drop.streamers) ? drop.streamers.map(streamer => {
+const login = String(streamer.login || "");
+const slug = login.replace(/^kick:/,"");
+const avatarUrl = streamer.avatar_data_url || streamer.avatar_url || "";
+const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(streamer.display_name || slug).slice(0,1).toUpperCase());
+const viewers = Number(streamer.viewer_count || 0).toLocaleString();
+return '<div class="drop-streamer-row"><div class="drop-streamer-avatar">' + avatar + '</div><div class="drop-streamer-info"><strong>' + escapeHTML(streamer.display_name || slug) + '</strong><span>@' + escapeHTML(slug) + ' · ' + escapeHTML(viewers) + ' зрителей</span></div><button class="button button-secondary drop-streamer-add" data-drop-channel="' + escapeHTML(login) + '" data-drop-campaign="' + escapeHTML(drop.id) + '"' + (state.running || state.kickFarmRunning ? " disabled" : "") + '>Добавить в фарм</button></div>';
+}).join("") : "";
+const streamerSection = streamerRows ? '<div class="drop-streamers"><div class="drop-streamers-heading">Активные эфиры категории</div>' + streamerRows + '</div>' : "";
+return '<article class="campaign-card"><div class="campaign-head"><div class="campaign-game-art">' + art + '</div><div class="campaign-info"><div class="campaign-game">' + escapeHTML(drop.game) + '</div><h3 class="campaign-title">' + escapeHTML(drop.title) + '</h3><p class="campaign-desc">' + escapeHTML(drop.description || "") + '</p><div class="campaign-badges"><span class="platform-badge ' + platform.toLowerCase() + '">' + platform + '</span>' + (drop.watch ? '<span class="watch-drop">' + T("watchDrop") + '</span>' : "") + '</div></div></div>' + streamerSection + '<div class="reward-list">' + rewardRows + '</div></article>';
 }).join("");
 if (!active.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated || state.kickAuthenticated ? T("noDrops") : T("connectForDrops")) + '</div>';
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.classList.toggle("active",button.dataset.dropFilter === state.dropFilter));
@@ -1479,6 +1488,19 @@ if (follow) {
 if (state.running) {showToast(T("toastMoveBlocked"));return;}
 try {await invokeBackend("add_channel",{login:follow.dataset.followAdd});await pullBackendState();showToast(T("toastAdded"));}
 catch (error) {showToast(String(error));}
+}
+const dropChannel = event.target.closest("[data-drop-channel]");
+if (dropChannel) {
+if (state.running || state.kickFarmRunning) {showToast(T("toastMoveBlocked"));return;}
+dropChannel.disabled = true;
+try {
+await invokeBackend("add_drop_channel_to_farm",{login:dropChannel.dataset.dropChannel,campaignId:dropChannel.dataset.dropCampaign});
+await pullBackendState();
+showToast("Канал добавлен во временный Drops-фарм.");
+} catch (error) {
+showToast(String(error));
+dropChannel.disabled = false;
+}
 }
 const claim = event.target.closest("[data-claim-drop]");
 if (claim) {

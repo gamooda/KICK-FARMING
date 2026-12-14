@@ -159,6 +159,18 @@ button{cursor:pointer}
 .reward-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .reward-row{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid #302b40;border-radius:9px;background:#171622}
 .reward-art{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;overflow:hidden;border-radius:8px;background:#242034;color:#e7d6ff;font-size:14px;font-weight:800}
+
+.drop-streamers{display:grid;gap:8px;margin:14px 0;padding:12px;border:1px solid #302b3e;border-radius:12px;background:#17141f}
+.drop-streamers-heading{font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#aaa1bd}
+.drop-streamer-row{display:flex;align-items:center;gap:10px;min-width:0;padding:7px 0;border-top:1px solid #2b2638}
+.drop-streamer-avatar{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:#29243a;color:#c9b8f0;font-weight:800}
+.drop-streamer-avatar img{width:34px;height:34px;display:block;object-fit:cover;border-radius:50%}
+.drop-streamer-info{display:grid;gap:3px;flex:1;min-width:0}
+.drop-streamer-info strong,.drop-streamer-info span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drop-streamer-info strong{font-size:12px;color:#f0edf5}
+.drop-streamer-info span{font-size:10px;color:#9189a0}
+.drop-streamer-add{flex:0 0 auto;min-height:30px;padding:0 10px;font-size:10px}
+
 .reward-art img{width:100%;height:100%;max-width:100%;max-height:100%;display:block;object-fit:contain;border-radius:6px}
 .campaign-game-art img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
 .reward-info{min-width:0;flex:1}
