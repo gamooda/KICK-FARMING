@@ -37,7 +37,7 @@ jobs:
           workspaces: tauri/src-tauri
 
       - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+        run: npm install --global @tauri-apps/cli@^2
 
       - name: Validate frontend sources
         shell: pwsh
@@ -77,7 +77,7 @@ jobs:
         shell: pwsh
         run: |
           Push-Location tauri
-          cargo tauri build --no-bundle
+          tauri build --no-bundle
           if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
           Pop-Location
           $exe = "tauri/src-tauri/target/release/twitch-farming.exe"

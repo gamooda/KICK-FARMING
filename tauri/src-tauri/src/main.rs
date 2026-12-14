@@ -35,6 +35,7 @@ const HASH_DROP_DETAILS: &str = "039277bf98f3130929262cc7c6efd9c141ca3749cb6dca4
 const HASH_DROP_CLAIM: &str = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549bb025bd0f751930";
 const HASH_AVAILABLE_DROPS: &str = "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f";
 const HASH_MOMENT_CLAIM: &str = "e2d67415aead910f7f9ceb45a77b750a1e1d9622c936d832328a0689e054db62";
+const HASH_JOIN_RAID: &str = "c6a332a86d1087fbbb1a8623aa01bd1313d2386e7c63be60fdb2d1901f01a4ae";
 const HASH_PLAYBACK: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
 const HASH_STREAM_LIVE: &str = "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea";
 const DEVICE_SCOPES: &str = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows";
@@ -61,6 +62,8 @@ struct ChannelProfile {
     balance_loaded: bool,
     #[serde(default)]
     branding_loaded: bool,
+    #[serde(default)]
+    last_raid_id: String,
     watch_state: String,
     watch_detail: String,
     error: String,
@@ -87,6 +90,7 @@ impl ChannelProfile {
             currency_icon_url: String::new(),
             balance_loaded: false,
             branding_loaded: false,
+            last_raid_id: String::new(),
             watch_state: String::new(),
             watch_detail: String::new(),
             error: String::new(),
@@ -601,7 +605,8 @@ impl AppState {
     async fn save_session(&self, session: &StoredSession) -> Result<(), String> {
         let data = serde_json::to_vec(session).map_err(|e| e.to_string())?;
         let protected = protect_data(&data)?;
-        let path = token_path();
+        let username = self.inner.lock().await.config.username.clone();
+        let path = token_path_for_username(&username);
         tokio::task::spawn_blocking(move || write_atomic(&path, &protected))
             .await
             .map_err(|e| e.to_string())?
@@ -700,6 +705,12 @@ impl AppState {
                 self.fetch_account_profile().await;
                 self.log("SUCCESS", "Сохранённая сессия Twitch восстановлена.").await;
                 let _ = self.refresh_profiles().await;
+                if let Err(error) = self.refresh_followers().await {
+                    self.log("WARNING", error).await;
+                }
+                if let Err(error) = self.refresh_drops(false).await {
+                    self.log("WARNING", error).await;
+                }
                 let auto_start = {
                     let inner = self.inner.lock().await;
                     inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
@@ -1148,6 +1159,9 @@ impl AppState {
             inner.farm_started_at = unix_now();
             inner.status_text = "●  TWITCH ФАРМ РАБОТАЕТ".to_string();
             inner.gained_total = 0;
+            for profile in inner.profiles.values_mut() {
+                profile.balance_loaded = false;
+            }
             inner.watch_slots.clear();
             inner.rotation_cursor = 0;
             inner.rotation_started_at = unix_now();
@@ -1692,6 +1706,13 @@ impl AppState {
                         inner.gained_total = inner.gained_total.saturating_add(actual_gained);
                     }
                 }
+                if kind == "points-earned" && reason == "WATCH_STREAK" {
+                    let mut inner = self.inner.lock().await;
+                    let streaks_enabled = inner.config.options.get("watch_streak").copied().unwrap_or(true);
+                    if streaks_enabled && inner.watch_slots.iter().any(|slot| slot == &login) {
+                        inner.rotation_started_at = unix_now().saturating_sub(330);
+                    }
+                }
                 if kind == "points-earned" && actual_gained > 0 {
                     self.reward(&format!("@{}",login),format!("+{} · {}",actual_gained,reason),"").await;
                     self.log("SUCCESS",format!("+{} Channel Points · @{}",actual_gained,login)).await;
@@ -1701,7 +1722,11 @@ impl AppState {
             }
         } else if topic.starts_with("video-playback-by-id.") {
             let kind = payload.get("type").and_then(Value::as_str).unwrap_or_default();
-            if kind == "stream-down" {
+            if kind == "stream-up" {
+                if let Err(error) = self.refresh_profiles().await {
+                    self.log("WARNING", format!("Не удалось обновить эфир после stream-up: {}", error)).await;
+                }
+            } else if kind == "stream-down" {
                 let channel_id = topic.rsplit('.').next().unwrap_or_default();
                 let mut inner = self.inner.lock().await;
                 if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
@@ -1728,7 +1753,35 @@ impl AppState {
             }
         } else if topic.starts_with("raid.") {
             if payload.get("type").and_then(Value::as_str) == Some("raid_update_v2") {
-                self.log("INFO","Twitch отправил событие рейда.").await;
+                let raid_id = payload.pointer("/data/raid/id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let target_login = payload.pointer("/data/raid/target_login").and_then(Value::as_str).unwrap_or_default().to_string();
+                let channel_id = topic.rsplit('.').next().unwrap_or_default().to_string();
+                if !raid_id.is_empty() && !target_login.is_empty() {
+                    let (token, source_login, should_follow) = {
+                        let mut inner = self.inner.lock().await;
+                        let token = inner.token.clone();
+                        let enabled = inner.config.options.get("follow_raid").copied().unwrap_or(true);
+                        let mut source_login = String::new();
+                        let mut should_follow = false;
+                        if let Some(profile) = inner.profiles.values_mut().find(|profile| profile.channel_id == channel_id) {
+                            source_login = profile.login.clone();
+                            if enabled && profile.last_raid_id != raid_id {
+                                profile.last_raid_id = raid_id.clone();
+                                should_follow = true;
+                            }
+                        }
+                        (token, source_login, should_follow)
+                    };
+                    if should_follow {
+                        match self.gql(&token, "JoinRaid", HASH_JOIN_RAID, json!({"input":{"raidID":raid_id}})).await {
+                            Ok(_) => self.log("SUCCESS", format!("Переход по рейду от @{} к @{}.", source_login, target_login)).await,
+                            Err(error) => self.log("WARNING", format!("Не удалось перейти по рейду от @{}: {}", source_login, error)).await
+                        }
+                        let _ = self.persist().await;
+                    } else {
+                        self.log("INFO", format!("Обнаружен рейд @{} → @{}.", source_login, target_login)).await;
+                    }
+                }
             }
         }
     }
@@ -1753,14 +1806,18 @@ fn config_path() -> PathBuf {
     app_dir().join("config.json")
 }
 
-fn token_path() -> PathBuf {
-    let username = load_config().username;
-    let filename = if username.is_empty() || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+fn token_path_for_username(username: &str) -> PathBuf {
+    let normalized = username.trim().to_lowercase();
+    let filename = if normalized.is_empty() || !normalized.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         "twitch.dat".to_string()
     } else {
-        format!("{}.dat", username.to_lowercase())
+        format!("{}.dat", normalized)
     };
     app_dir().join("cookies").join(filename)
+}
+
+fn token_path() -> PathBuf {
+    token_path_for_username(&load_config().username)
 }
 
 fn app_dir() -> PathBuf {

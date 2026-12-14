@@ -19,8 +19,8 @@
 
 ```powershell
 cd tauri
-cargo install tauri-cli --version "^2" --locked
-cargo tauri build --no-bundle
+npm install --global @tauri-apps/cli@^2
+tauri build --no-bundle
 ```
 
 Standalone EXE: `src-tauri/target/release/twitch-farming.exe`.
