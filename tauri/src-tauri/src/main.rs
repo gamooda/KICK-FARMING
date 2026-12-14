@@ -3,7 +3,9 @@
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::{SinkExt, StreamExt};
+use qrcode::{render::svg, QrCode};
 use regex::Regex;
+use wreq_util::Emulation;
 use reqwest::{Client, Method};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -292,6 +294,8 @@ struct Inner {
     kick_auth_code: String,
     kick_auth_uuid: String,
     kick_auth_url: String,
+    kick_auth_qr: String,
+    kick_auth_failures: u8,
     kick_auth_state: String,
     kick_auth_error: String,
     kick_auth_expires_at: u64,
@@ -332,6 +336,7 @@ struct Inner {
 struct AppState {
     inner: Arc<Mutex<Inner>>,
     http: Client,
+    kick_http: wreq::Client,
     app: AppHandle,
 }
 
@@ -377,6 +382,8 @@ impl AppState {
                 kick_auth_code: String::new(),
                 kick_auth_uuid: String::new(),
                 kick_auth_url: String::new(),
+                kick_auth_qr: String::new(),
+                kick_auth_failures: 0,
                 kick_auth_state: "idle".to_string(),
                 kick_auth_error: String::new(),
                 kick_auth_expires_at: 0,
@@ -417,6 +424,11 @@ impl AppState {
                 .timeout(Duration::from_secs(20))
                 .build()
                 .unwrap_or_else(|_| Client::new()),
+            kick_http: wreq::Client::builder()
+                .emulation(Emulation::Chrome138)
+                .user_agent(AVATAR_USER_AGENT)
+                .build()
+                .expect("Kick browser client initialization failed"),
             app,
         };
         state
@@ -521,6 +533,7 @@ impl AppState {
             "kick_account_profile": kick_account_profile,
             "kick_auth_code": inner.kick_auth_code,
             "kick_auth_url": inner.kick_auth_url,
+            "kick_auth_qr": inner.kick_auth_qr,
             "kick_auth_state": inner.kick_auth_state,
             "kick_auth_error": inner.kick_auth_error,
             "kick_auth_expires_at": inner.kick_auth_expires_at,
@@ -821,6 +834,32 @@ impl AppState {
         streamers
     }
 
+    async fn kick_auth_failure(&self, message: String, interval_seconds: u64) -> Result<Value, String> {
+        let failed = {
+            let mut inner = self.inner.lock().await;
+            inner.kick_auth_failures = inner.kick_auth_failures.saturating_add(1);
+            if inner.kick_auth_failures >= 3 {
+                inner.kick_auth_state = "failed".to_string();
+                inner.kick_auth_error = message.clone();
+                inner.kick_auth_code.clear();
+                inner.kick_auth_uuid.clear();
+                inner.kick_auth_url.clear();
+                inner.kick_auth_qr.clear();
+                inner.kick_auth_expires_at = 0;
+                true
+            } else {
+                inner.kick_auth_error.clear();
+                false
+            }
+        };
+        if failed {
+            self.log("ERROR", message.clone()).await;
+            Err(message)
+        } else {
+            Ok(json!({"pending":true,"interval":interval_seconds}))
+        }
+    }
+
     async fn kick_complete_login(&self, token: &str) -> Result<(), String> {
         if token.len() < 20 {
             return Err("Kick вернул неполный session_token.".to_string());
@@ -853,6 +892,8 @@ impl AppState {
             inner.kick_auth_code.clear();
             inner.kick_auth_uuid.clear();
             inner.kick_auth_url.clear();
+            inner.kick_auth_qr.clear();
+            inner.kick_auth_failures = 0;
             inner.kick_auth_state = "completed".to_string();
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
@@ -1264,7 +1305,6 @@ impl AppState {
             let mut inner = self.inner.lock().await;
             inner.logs.push(json!({"time":stamp,"level":level,"message":message}));
             inner.events.push(json!({"message":message,"kind":level.to_lowercase(),"time":stamp}));
-            inner.event_total = inner.events.len() as u64;
             if inner.logs.len() > 500 {
                 let remove = inner.logs.len() - 500;
                 inner.logs.drain(0..remove);
@@ -1291,7 +1331,6 @@ impl AppState {
             let mut inner = self.inner.lock().await;
             inner.rewards.push(item.clone());
             inner.events.push(json!({"message":format!("Получена награда: {} · {}",title,description),"kind":"success","time":stamp}));
-            inner.event_total = inner.events.len() as u64;
             if inner.rewards.len() > 100 {
                 let remove = inner.rewards.len() - 100;
                 inner.rewards.drain(0..remove);
@@ -1975,10 +2014,8 @@ impl AppState {
         self.log("INFO", format!("Twitch Drops: загружено кампаний {}", self.inner.lock().await.drops.len())).await;
         let auto_claim = auto_claim && self.inner.lock().await.config.options.get("claim_drops").copied().unwrap_or(true);
         if auto_claim {
-            for (instance, reward_name, campaign_name) in claim_jobs {
-                if self.claim_drop_internal(&instance).await.unwrap_or(false) {
-                    self.log("SUCCESS", format!("Twitch Drop получен: {} · {}", campaign_name, reward_name)).await;
-                }
+            for (instance, _, _) in claim_jobs {
+                let _ = self.claim_drop_internal(&instance).await;
             }
         }
         let _ = self.refresh_kick_drops().await;
@@ -1995,13 +2032,15 @@ impl AppState {
         let status = result.pointer("/data/claimDropRewards/status").and_then(Value::as_str).unwrap_or_default();
         let claimed = status == "ELIGIBLE_FOR_ALL" || status == "DROP_INSTANCE_ALREADY_CLAIMED";
         if claimed {
-            let reward_info = {
+            let (reward_info, newly_received) = {
                 let mut inner = self.inner.lock().await;
                 let mut found = None;
+                let mut was_received = false;
                 for campaign in inner.drops.iter_mut() {
                     let campaign_title = campaign.title.clone();
                     for reward in campaign.rewards.iter_mut() {
                         if reward.drop_instance_id == instance_id {
+                            was_received = reward.received;
                             reward.received = true;
                             reward.claimable = false;
                             reward.progress = 100;
@@ -2009,12 +2048,18 @@ impl AppState {
                         }
                     }
                 }
-                found
+                (found, status == "ELIGIBLE_FOR_ALL" && !was_received)
             };
-            if let Some((campaign, reward_name, image_url)) = reward_info {
-                self.reward(&campaign, &reward_name, &image_url).await;
-            } else {
-                self.reward("Twitch Drops", "Награда получена", "").await;
+            if newly_received {
+                {
+                    let mut inner = self.inner.lock().await;
+                    inner.event_total = inner.event_total.saturating_add(1);
+                }
+                if let Some((campaign, reward_name, image_url)) = reward_info {
+                    self.reward(&campaign, &reward_name, &image_url).await;
+                } else {
+                    self.reward("Twitch Drops", "Награда получена", "").await;
+                }
             }
         }
         Ok(claimed)
@@ -2049,6 +2094,8 @@ impl AppState {
             inner.status_text = if run_twitch && run_kick { "●  TWITCH + KICK ФАРМ РАБОТАЕТ".to_string() } else if run_twitch { "●  TWITCH ФАРМ РАБОТАЕТ".to_string() } else { "●  KICK ФАРМ РАБОТАЕТ".to_string() };
             inner.kick_farm_status = if run_kick { "ПОДКЛЮЧЕНИЕ KICK".to_string() } else { "KICK НЕ ЗАПУЩЕН".to_string() };
             inner.gained_total = 0;
+            inner.event_total = 0;
+            inner.events.clear();
             for profile in inner.profiles.values_mut() {
                 if profile.platform != "kick" {
                     profile.balance_loaded = false;
@@ -2289,7 +2336,7 @@ impl AppState {
                     break;
                 }
             }
-            let (selected, interval_seconds) = {
+            let (selected, mut interval_seconds) = {
                 let mut inner = self.inner.lock().await;
                 let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
                 let candidates = logins.iter().filter_map(|login| inner.profiles.get(login).cloned())
@@ -2463,41 +2510,83 @@ impl AppState {
                 }
                 if now >= next_scan {
                     let _ = self.refresh_kick_profiles().await;
-                    let desired = {
+                    let desired_profiles = {
                         let inner = self.inner.lock().await;
                         inner.config.channels.iter().filter(|login| login.starts_with("kick:"))
                             .filter_map(|login| inner.profiles.get(login).cloned())
                             .filter(|profile| profile.is_live && profile.points_enabled && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
-                            .take(2).map(|profile| (profile.login.clone(),profile)).collect::<HashMap<_,_>>()
+                            .take(2).collect::<Vec<_>>()
                     };
+                    interval_seconds = desired_profiles.iter().map(|profile| profile.watch_interval.max(30)).min().unwrap_or(120);
+                    let desired_logins = desired_profiles.iter().map(|profile| profile.login.clone()).collect::<Vec<_>>();
+                    let desired = desired_profiles.into_iter().map(|profile| (profile.login.clone(), profile)).collect::<HashMap<_,_>>();
+                    {
+                        let mut inner = self.inner.lock().await;
+                        inner.kick_watch_slots = desired_logins.clone();
+                        inner.kick_farm_status = if desired_logins.is_empty() {
+                            "ОЖИДАНИЕ ЭФИРОВ KICK".to_string()
+                        } else {
+                            format!("АКТИВНО: {}", desired_logins.iter().map(|login| login.trim_start_matches("kick:")).collect::<Vec<_>>().join(", "))
+                        };
+                        let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
+                        for login in logins {
+                            if let Some(profile) = inner.profiles.get_mut(&login) {
+                                profile.watch_state = if desired_logins.iter().any(|desired| desired == &login) {
+                                    "watching".to_string()
+                                } else if profile.is_live {
+                                    "queued".to_string()
+                                } else {
+                                    String::new()
+                                };
+                            }
+                        }
+                    }
+                    self.emit_state().await;
                     let removed = active.keys().filter(|login| !desired.contains_key(*login)).cloned().collect::<Vec<_>>();
                     for login in removed {
                         if let Some(profile) = active.remove(&login) {
                             let disconnect = json!({"type":"channel_disconnect","data":{"message":{"channelId":profile.channel_id}}});
-                            let _ = socket.send(Message::Text(disconnect.to_string().into())).await;
-                        }
-                    }
-                    for (login, profile) in desired {
-                        if !active.contains_key(&login) {
-                            let watch = json!({
-                                "type":"user_event",
-                                "data":{"message":{
-                                    "name":"tracking.user.watch.livestream",
-                                    "channel_id":profile.channel_id.parse::<u64>().unwrap_or(0),
-                                    "livestream_id":profile.broadcast_id.parse::<u64>().unwrap_or(0),
-                                    "vod_id":if profile.vod_id.is_empty() { Value::Null } else { json!(profile.vod_id) }
-                                }}
-                            });
-                            let handshake = json!({"type":"channel_handshake","data":{"message":{"channelId":profile.channel_id}}});
-                            if socket.send(Message::Text(watch.to_string().into())).await.is_err()
-                                || socket.send(Message::Text(handshake.to_string().into())).await.is_err() {
+                            if socket.send(Message::Text(disconnect.to_string().into())).await.is_err() {
                                 failed = true;
                                 break;
+                            }
+                        }
+                    }
+                    if !failed {
+                        for (login, profile) in desired {
+                            let needs_watch = active.get(&login).map(|current| {
+                                current.channel_id != profile.channel_id || current.broadcast_id != profile.broadcast_id
+                            }).unwrap_or(true);
+                            if needs_watch {
+                                if let Some(current) = active.get(&login) {
+                                    let disconnect = json!({"type":"channel_disconnect","data":{"message":{"channelId":current.channel_id}}});
+                                    if socket.send(Message::Text(disconnect.to_string().into())).await.is_err() {
+                                        failed = true;
+                                        break;
+                                    }
+                                }
+                                let watch = json!({
+                                    "type":"user_event",
+                                    "data":{"message":{
+                                        "name":"tracking.user.watch.livestream",
+                                        "channel_id":profile.channel_id.parse::<u64>().unwrap_or(0),
+                                        "livestream_id":profile.broadcast_id.parse::<u64>().unwrap_or(0),
+                                        "vod_id":if profile.vod_id.is_empty() { Value::Null } else { json!(profile.vod_id) }
+                                    }}
+                                });
+                                let handshake = json!({"type":"channel_handshake","data":{"message":{"channelId":profile.channel_id}}});
+                                if socket.send(Message::Text(watch.to_string().into())).await.is_err()
+                                    || socket.send(Message::Text(handshake.to_string().into())).await.is_err() {
+                                    failed = true;
+                                    break;
+                                }
                             }
                             active.insert(login, profile);
                         }
                     }
+                    if failed { break; }
                     next_scan = tokio::time::Instant::now() + Duration::from_secs(45);
+                    next_event = std::cmp::min(next_event, tokio::time::Instant::now() + Duration::from_secs(interval_seconds));
                     if active.is_empty() { break; }
                 }
                 if failed { break; }
@@ -3232,7 +3321,7 @@ impl AppState {
                 }
             } else if kind == "points-earned" || kind == "points-spent" {
                 let channel_id = payload.pointer("/data/balance/channel_id").and_then(Value::as_str).unwrap_or_default();
-                let balance = payload.pointer("/data/balance/balance").and_then(Value::as_u64).unwrap_or(0);
+                let balance = payload.pointer("/data/balance/balance").and_then(Value::as_u64);
                 let gained = payload.pointer("/data/point_gain/total_points").and_then(Value::as_u64).unwrap_or(0);
                 let reason = payload.pointer("/data/point_gain/reason_code").and_then(Value::as_str).unwrap_or("CLAIM");
                 let mut login = String::new();
@@ -3241,12 +3330,25 @@ impl AppState {
                     let mut inner = self.inner.lock().await;
                     if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
                         login = profile.login.clone();
-                        actual_gained = if profile.balance_loaded { balance.saturating_sub(profile.balance) } else { 0 };
-                        profile.balance = balance;
-                        profile.balance_loaded = true;
+                        let balance_was_loaded = profile.balance_loaded;
+                        let balance_delta = if balance_was_loaded {
+                            balance.map(|value| value.saturating_sub(profile.balance)).unwrap_or(0)
+                        } else {
+                            gained
+                        };
+                        actual_gained = if kind == "points-earned" {
+                            if balance_was_loaded && balance.is_some() { balance_delta } else { gained }
+                        } else {
+                            0
+                        };
+                        if let Some(current_balance) = balance {
+                            profile.balance = current_balance;
+                            profile.balance_loaded = true;
+                        }
                     }
                     if kind == "points-earned" && actual_gained > 0 {
                         inner.gained_total = inner.gained_total.saturating_add(actual_gained);
+                        inner.event_total = inner.event_total.saturating_add(1);
                     }
                 }
                 if kind == "points-earned" && reason == "WATCH_STREAK" {
@@ -3481,22 +3583,68 @@ fn latest_tauri_asset(release: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-async fn latest_tauri_release(client: &Client) -> Result<Value, String> {
-    let response = client.get("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "Twitch-Farming-Updater")
+async fn latest_tauri_release_page(client: &Client) -> Result<Value, String> {
+    let response = client.get("https://github.com/gamooda/KICK-FARMING/releases/latest")
+        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header("User-Agent", "Twitch-Farming-Updater/1.0")
         .timeout(Duration::from_secs(25))
-        .send().await.map_err(|error| format!("Не удалось проверить GitHub Releases: {}", error))?;
+        .send().await.map_err(|error| format!("Не удалось открыть страницу GitHub Releases: {}", error))?;
     if !response.status().is_success() {
-        return Err(format!("GitHub Releases API вернул HTTP {}.", response.status()));
+        return Err(format!("Страница GitHub Releases вернула HTTP {}.", response.status()));
     }
-    let releases = response.json::<Vec<Value>>().await.map_err(|error| error.to_string())?;
-    releases.into_iter()
-        .find(|release| {
-            let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or_default();
-            tag.starts_with("v1.0.") && latest_tauri_asset(release).is_some()
-        })
-        .ok_or("Не найден опубликованный Tauri-релиз с Twitch.Farming.exe.".to_string())
+    let final_url = response.url().clone();
+    let html = response.text().await.map_err(|error| error.to_string())?;
+    let tag = final_url.path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|value| value.starts_with("v1.0.") && release_number(value) > 0)
+        .ok_or("GitHub не перенаправил на опубликованный Tauri-релиз.")?
+        .to_string();
+    if !html.contains("Twitch.Farming.exe") {
+        return Err("На странице последнего релиза не найден Twitch.Farming.exe.".to_string());
+    }
+    let release_url = format!("https://github.com/gamooda/KICK-FARMING/releases/tag/{}", tag);
+    let asset_url = format!("https://github.com/gamooda/KICK-FARMING/releases/download/{}/Twitch.Farming.exe", tag);
+    Ok(json!({
+        "tag_name":tag,
+        "html_url":release_url,
+        "assets":[{"name":"Twitch.Farming.exe","browser_download_url":asset_url}]
+    }))
+}
+
+async fn latest_tauri_release(client: &Client) -> Result<Value, String> {
+    let api_error;
+    match client.get("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")
+        .header("Accept", "application/vnd.github+json")
+        .header("User-Agent", "Twitch-Farming-Updater/1.0")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .timeout(Duration::from_secs(25))
+        .send().await {
+        Ok(response) if response.status().is_success() => {
+            match response.json::<Vec<Value>>().await {
+                Ok(releases) => {
+                    if let Some(release) = releases.into_iter().find(|release| {
+                        let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or_default();
+                        let draft = release.get("draft").and_then(Value::as_bool).unwrap_or(false);
+                        let prerelease = release.get("prerelease").and_then(Value::as_bool).unwrap_or(false);
+                        tag.starts_with("v1.0.") && release_number(tag) > 0 && !draft && !prerelease && latest_tauri_asset(release).is_some()
+                    }) {
+                        return Ok(release);
+                    }
+                    api_error = "GitHub API не вернул опубликованный стабильный Tauri-релиз с Twitch.Farming.exe.".to_string();
+                }
+                Err(error) => {
+                    api_error = format!("Не удалось разобрать ответ GitHub Releases API: {}", error);
+                }
+            }
+        }
+        Ok(response) => {
+            api_error = format!("GitHub Releases API вернул HTTP {}.", response.status());
+        }
+        Err(error) => {
+            api_error = format!("Не удалось проверить GitHub Releases API: {}", error);
+        }
+    }
+    latest_tauri_release_page(client).await.map_err(|fallback_error| format!("{} Резервная проверка: {}", api_error, fallback_error))
 }
 
 fn value_as_u64(value: &Value) -> Option<u64> {
@@ -3894,7 +4042,7 @@ async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
     let asset_url = latest_tauri_asset(&release).ok_or("В релизе отсутствует Twitch.Farming.exe.")?;
     let response = state.http.get(&asset_url)
         .header("Accept", "application/octet-stream")
-        .header("User-Agent", "Twitch-Farming-Updater")
+        .header("User-Agent", "Twitch-Farming-Updater/1.0")
         .timeout(Duration::from_secs(180))
         .send().await.map_err(|error| format!("Не удалось скачать обновление: {}", error))?;
     if !response.status().is_success() {
@@ -3950,21 +4098,37 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
     let setup_uuid = Uuid::new_v4().to_string().to_uppercase();
     let code = format!("{:06}", (Uuid::new_v4().as_u128() % 900000) + 100000);
     let verification_url = format!("https://kick.com/tv/login?uuid={}&code={}", setup_uuid, code);
+    let qr_svg = QrCode::new(verification_url.as_bytes())
+        .map_err(|error| format!("Не удалось создать QR-код Kick: {}", error))?
+        .render::<svg::Color>()
+        .min_dimensions(256, 256)
+        .dark_color(svg::Color("#17121f"))
+        .light_color(svg::Color("#ffffff"))
+        .build();
+    let qr_data_url = format!("data:image/svg+xml;base64,{}", STANDARD.encode(qr_svg.as_bytes()));
     {
         let mut inner = state.inner.lock().await;
         if inner.farm_running || inner.kick_farm_running {
             return Err("Останови фарм перед подключением Kick.".to_string());
         }
+        if !inner.kick_token.is_empty() {
+            return Err("Сначала отключи текущий аккаунт Kick.".to_string());
+        }
+        if inner.kick_auth_state == "waiting" && unix_now() < inner.kick_auth_expires_at {
+            return Err("Уже выполняется подключение Kick.".to_string());
+        }
         inner.kick_auth_uuid = setup_uuid.clone();
         inner.kick_auth_code = code.clone();
         inner.kick_auth_url = verification_url.clone();
+        inner.kick_auth_qr = qr_data_url.clone();
+        inner.kick_auth_failures = 0;
         inner.kick_auth_state = "waiting".to_string();
         inner.kick_auth_error.clear();
         inner.kick_auth_expires_at = unix_now() + 300;
     }
-    state.log("INFO", format!("Ожидаю подтверждения входа Kick. Код: {}", code)).await;
+    state.log("INFO", "Ожидаю подтверждения входа Kick.").await;
     state.emit_state().await;
-    Ok(json!({"ok":true,"user_code":code,"verification_url":verification_url,"expires_in":300,"interval":5}))
+    Ok(json!({"ok":true,"user_code":code,"verification_url":verification_url,"qr_data_url":qr_data_url,"expires_in":300,"interval":5}))
 }
 
 #[tauri::command]
@@ -3984,12 +4148,16 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
             inner.kick_auth_error = message.clone();
             inner.kick_auth_code.clear();
             inner.kick_auth_uuid.clear();
+            inner.kick_auth_url.clear();
+            inner.kick_auth_qr.clear();
+            inner.kick_auth_failures = 0;
+            inner.kick_auth_expires_at = 0;
         }
         state.log("ERROR", message.clone()).await;
         return Err(message);
     }
     let url = format!("https://kick.com/api/tv/link/authenticate/{}", setup_uuid);
-    let response = state.http.post(&url)
+    let response = match state.kick_http.post(&url)
         .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .header("Origin", KICK_MAIN)
@@ -3998,42 +4166,50 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
         .header("User-Agent", AVATAR_USER_AGENT)
         .json(&json!({"key":code}))
         .timeout(Duration::from_secs(15))
-        .send().await.map_err(|error| format!("Ошибка связи с Kick: {}", error))?;
+        .send().await {
+        Ok(response) => response,
+        Err(error) => return state.kick_auth_failure(format!("Ошибка связи с Kick: {}", error), 5).await
+    };
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
     let payload: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
     let token = payload.get("token").and_then(Value::as_str).unwrap_or_default().trim().to_string();
     if status.as_u16() == 429 {
-        return Ok(json!({"pending":true,"interval":8,"message":"Kick ограничил частоту проверки. Ожидаю повторного запроса."}));
+        return state.kick_auth_failure("Kick временно ограничил запросы на вход. Повторяю проверку.".to_string(), 8).await;
     }
     if status.as_u16() == 403 {
         let lower = body.to_lowercase();
         if lower.contains("invalid setup uuid") {
+            {
+                let mut inner = state.inner.lock().await;
+                inner.kick_auth_failures = 0;
+            }
             return Ok(json!({"pending":true,"interval":5}));
         }
         let message = if lower.contains("cloudflare") || lower.contains("request blocked") || lower.contains("<html") {
-            "Kick отклонил запрос привязки через защиту Cloudflare. Попробуй позже или используй другой интернет.".to_string()
+            "Kick отклонил запрос привязки через защиту Cloudflare после браузерной проверки.".to_string()
         } else {
             format!("Kick отклонил запрос подтверждения: {}", body.chars().take(180).collect::<String>())
         };
-        let mut inner = state.inner.lock().await;
-        inner.kick_auth_state = "failed".to_string();
-        inner.kick_auth_error = message.clone();
-        inner.kick_auth_code.clear();
-        inner.kick_auth_uuid.clear();
-        return Err(message);
+        return state.kick_auth_failure(message, 5).await;
     }
     if status.as_u16() >= 500 || (status.is_success() && token.is_empty()) {
+        {
+            let mut inner = state.inner.lock().await;
+            inner.kick_auth_failures = 0;
+        }
         return Ok(json!({"pending":true,"interval":5}));
     }
     if !status.is_success() {
-        let message = format!("Kick вернул HTTP {}: {}", status, body.chars().take(180).collect::<String>());
-        let mut inner = state.inner.lock().await;
-        inner.kick_auth_state = "failed".to_string();
-        inner.kick_auth_error = message.clone();
-        return Err(message);
+        return state.kick_auth_failure(format!("Kick вернул HTTP {}: {}", status, body.chars().take(180).collect::<String>()), 5).await;
     }
-    state.kick_complete_login(&token).await?;
+    {
+        let mut inner = state.inner.lock().await;
+        inner.kick_auth_failures = 0;
+    }
+    if let Err(error) = state.kick_complete_login(&token).await {
+        return state.kick_auth_failure(error, 5).await;
+    }
     Ok(json!({"pending":false,"authenticated":true}))
 }
 
@@ -4072,6 +4248,8 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         inner.kick_auth_code.clear();
         inner.kick_auth_uuid.clear();
         inner.kick_auth_url.clear();
+        inner.kick_auth_qr.clear();
+        inner.kick_auth_failures = 0;
         inner.kick_auth_state = "idle".to_string();
         inner.kick_auth_error.clear();
         inner.kick_auth_expires_at = 0;
@@ -4689,7 +4867,6 @@ async fn claim_drop(drop_instance_id: String, state: State<'_, AppState>) -> Res
     }
     let claimed = state.claim_drop_internal(&drop_instance_id).await?;
     if claimed {
-        state.log("SUCCESS","Twitch Drop получен.").await;
         let _ = state.persist().await;
         Ok(json!({"ok":true}))
     } else {

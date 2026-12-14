@@ -58,7 +58,7 @@ channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchS
 running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
 dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
 authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},copiedAuthCode:"",copyAttemptedAuthCode:"",authPollInterval:5,
-kickAuthenticated:false,kickAuthState:"idle",kickAuthCode:"",kickAuthUrl:"",kickAuthError:"",kickUsername:"",kickProfile:{},kickFarmRunning:false,kickFarmStatus:"",kickCopiedAuthCode:"",kickAuthPollInterval:5,twitchFarmRunning:false,options:{},appSettings:{},
+kickAuthenticated:false,kickAuthState:"idle",kickAuthCode:"",kickAuthUrl:"",kickAuthQr:"",kickAuthError:"",kickUsername:"",kickProfile:{},kickFarmRunning:false,kickFarmStatus:"",kickCopiedAuthCode:"",kickAuthPollInterval:5,twitchFarmRunning:false,options:{},appSettings:{},
 betSettings:{},customPresets:{},selectedPreset:"Оптимальный",betFormDirty:false,backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
 soundVolume:Number(localStorage.getItem("tf-volume") || "15"),timerId:null,toastId:null,tutorialStep:0,
 audioContext:null,soundBuffers:{},authPollId:null,kickAuthPollId:null,statePollId:null,channelGridObserver:null
@@ -120,6 +120,32 @@ try {
 await invokeBackend("open_kick_activation",{url:String(url || state.kickAuthUrl || "https://kick.com/tv/login")});
 } catch (error) {
 showToast(String(error));
+}
+}
+
+async function copyKickVerificationLink(url,notify = false) {
+const value = String(url || state.kickAuthUrl || "");
+if (!value) return false;
+try {
+const clipboard = window.__TAURI__ && window.__TAURI__.clipboardManager && window.__TAURI__.clipboardManager.writeText;
+if (clipboard) await clipboard(value);
+else if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
+else {
+const field = document.createElement("textarea");
+field.value = value;
+field.style.position = "fixed";
+field.style.opacity = "0";
+document.body.appendChild(field);
+field.select();
+const copied = document.execCommand("copy");
+field.remove();
+if (!copied) throw new Error("Буфер обмена недоступен.");
+}
+if (notify) showToast("Ссылка для входа Kick скопирована.");
+return true;
+} catch (error) {
+if (notify) showToast(String(error));
+return false;
 }
 }
 
@@ -185,6 +211,7 @@ state.kickAuthCode = snapshot.kick_auth_code || "";
 if (!state.kickAuthCode) state.kickCopiedAuthCode = "";
 else if (state.kickCopiedAuthCode !== state.kickAuthCode) void copyKickActivationCode(state.kickAuthCode,false);
 state.kickAuthUrl = snapshot.kick_auth_url || "";
+state.kickAuthQr = snapshot.kick_auth_qr || "";
 state.kickAuthError = snapshot.kick_auth_error || "";
 state.kickFarmRunning = Boolean(snapshot.kick_farm_running);
 state.kickFarmStatus = snapshot.kick_farm_status || "";
@@ -271,10 +298,15 @@ if (kickDisconnect) kickDisconnect.disabled = !state.kickAuthenticated || state.
 const kickPanel = document.getElementById("kickAuthCodePanel");
 const kickCode = document.getElementById("kickAuthCode");
 const kickLink = document.getElementById("kickAuthLink");
+const kickQr = document.getElementById("kickAuthQr");
 const kickMessage = document.getElementById("kickAuthMessage");
 if (kickPanel) kickPanel.hidden = !(state.kickAuthCode && !state.kickAuthenticated);
 if (kickCode) kickCode.textContent = state.kickAuthCode;
 if (kickLink) kickLink.href = state.kickAuthUrl || "https://kick.com/tv/login";
+if (kickQr) {
+if (state.kickAuthQr && !state.kickAuthenticated) { kickQr.src = state.kickAuthQr; kickQr.hidden = false; }
+else { kickQr.removeAttribute("src"); kickQr.hidden = true; }
+}
 if (kickMessage) kickMessage.textContent = state.kickAuthError || (state.kickAuthState === "waiting" ? "Ожидаю подтверждения входа на Kick." : "");
 const kickCopy = document.getElementById("copyKickAuthCode");
 if (kickCopy) kickCopy.textContent = state.kickCopiedAuthCode === state.kickAuthCode && state.kickAuthCode ? "Скопировано" : "Скопировать код";
@@ -1286,6 +1318,7 @@ if (!result || !result.verification_url) {
 showToast("Не удалось начать подключение Kick.");
 return;
 }
+await copyKickVerificationLink(result.verification_url,false);
 await openKickActivation(result.verification_url);
 if (state.kickAuthPollId) clearTimeout(state.kickAuthPollId);
 state.kickAuthPollInterval = Math.max(2,Number(result.interval || 5));
