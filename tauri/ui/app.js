@@ -345,7 +345,7 @@ await window.__TAURI__.event.listen("twitch-event",event => {
 const item = event.payload || {};
 const log = {time:item.time || new Date().toLocaleTimeString("en-GB",{hour12:false}),level:item.level || "INFO",message:String(item.message || "")};
 state.logs = [...state.logs.slice(-499),log];
-renderLogs();
+if (document.getElementById("page-logs").classList.contains("active")) renderLogs();
 if (item.feed) {
 state.events = [...state.events.slice(-99),{message:log.message,kind:String(log.level).toLowerCase(),time:log.time}];
 renderFeeds();
@@ -425,7 +425,7 @@ const signature = JSON.stringify([state.rewards,state.events,state.language]);
 if (signature === state.renderCache.feeds) return;
 state.renderCache.feeds = signature;
 const rewardFeed = document.getElementById("rewardFeed");
-const rewards = state.rewards.filter(item => String(item.title || "").startsWith("@") && /^\\+\\s*\\d/.test(String(item.description || ""))).slice(-5).reverse();
+const rewards = state.rewards.filter(item => String(item.title || "").startsWith("@") && /^\+\s*\d/.test(String(item.description || ""))).slice(-5).reverse();
 rewardFeed.innerHTML = rewards.length ? rewards.map(item => {
 const title = item.title || item.channel || "Награда";
 const amount = item.description || [item.amount || "",item.currency || ""].filter(Boolean).join(" ") || item.channel || "";
@@ -665,7 +665,6 @@ const avatarUrl = follower.avatar_data_url || follower.avatar_url || "";
 const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(follower.display_name || login).slice(0,1).toUpperCase());
 return '<article class="follower-card ' + (added ? "added " : "") + (follower.is_live ? "live" : "") + '"><div class="follower-avatar tone-' + (index % 4) + '">' + avatar + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.display_name || login) + '</strong><span class="follower-platform-badge ' + platform + '">' + platform.toUpperCase() + '</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
 }).join("");
-if (!state.followers.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers")) + '</div>';
 if (!visible.length) grid.innerHTML = '<div class="empty-state">' + (state.followers.length ? T("noChannelsFound") : (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers"))) + '</div>';
 }
 function renderLogs() {

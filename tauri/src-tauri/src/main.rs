@@ -475,13 +475,13 @@ fn is_farming_event(message: &str) -> bool {
     [
         "запуск фарма", "запущен twitch-фарм", "запущен kick-фарм",
         "проверка статуса", "проверен статус", "инициализация channel points",
-        "подготовка channel points", "подключение pubsub", "channel points",
+        "подготовка channel points", "подключение pubsub",
         "бонусный сундук", "в эфире", "не в эфире", "офлайн", "слот просмотра",
-        "слот 1", "minute-watched", "watch_status", "pubsub",
+        "слот 1", "minute-watched", "watch_status",
         "синхронизация drops", "drops: прогресс", "drops progress",
         "drops: claim", "drop claim", "claim подтверждён", "фарм остановлен",
         "ожидание эфиров", "фарм работает", "monitoring started", "loading channel"
-    ].iter().any(|needle| value.contains(needle))
+    ].iter().any(|needle| value.contains(needle)) || (value.trim_start().starts_with('+') && value.contains("channel points")) || (value.contains("drops") && value.contains("прогресс"))
 }
 
 impl AppState {
@@ -2238,7 +2238,7 @@ impl AppState {
             inner.followers = followed;
             inner.followers_updated_at = unix_now();
         }
-        self.cache_avatars(avatar_urls).await;
+        self.cache_avatars_background(avatar_urls);
         let _ = self.refresh_kick_followers().await;
         let _ = self.persist().await;
         self.log("SUCCESS", format!("Загружено подписок Twitch: {}", self.inner.lock().await.followers.len())).await;
@@ -3166,7 +3166,7 @@ impl AppState {
             }
         }
         if currency_icon.starts_with("https://") {
-            self.cache_avatar(&currency_icon).await;
+            self.cache_avatars_background(vec![currency_icon.clone()]);
         }
         if gained > 0 {
             self.reward(&format!("@{}", login), &format!("+{} {}", gained, currency_name), &currency_icon).await;
