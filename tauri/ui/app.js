@@ -57,7 +57,7 @@ language:localStorage.getItem("tf-language") || "ru",
 channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchSlots:[],
 running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
 dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
-authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},options:{},appSettings:{},
+authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},copiedAuthCode:"",copyAttemptedAuthCode:"",authPollInterval:5,options:{},appSettings:{},
 betSettings:{},customPresets:{},selectedPreset:"Оптимальный",betFormDirty:false,backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
 soundVolume:Number(localStorage.getItem("tf-volume") || "15"),timerId:null,toastId:null,tutorialStep:0,
 audioContext:null,soundBuffers:{},authPollId:null,statePollId:null,channelGridObserver:null
@@ -71,6 +71,49 @@ if (!invoke) throw new Error("Tauri backend недоступен.");
 return invoke(command,args);
 }
 
+async function copyActivationCode(code,notify = true) {
+const value = String(code || state.authCode || "");
+if (!value) return false;
+try {
+const clipboard = window.__TAURI__ && window.__TAURI__.clipboardManager && window.__TAURI__.clipboardManager.writeText;
+if (clipboard) {
+await clipboard(value);
+} else if (navigator.clipboard && window.isSecureContext) {
+await navigator.clipboard.writeText(value);
+} else {
+const field = document.createElement("textarea");
+field.value = value;
+field.style.position = "fixed";
+field.style.opacity = "0";
+document.body.appendChild(field);
+field.select();
+const copied = document.execCommand("copy");
+field.remove();
+if (!copied) throw new Error("Буфер обмена недоступен.");
+}
+state.copiedAuthCode = value;
+const message = document.getElementById("twitchAuthMessage");
+if (message) message.textContent = state.language === "ru" ? "Код скопирован. Открой Twitch и подтверди вход." : "Code copied. Open Twitch and approve the sign-in.";
+const button = document.getElementById("copyTwitchAuthCode");
+if (button) button.textContent = state.language === "ru" ? "Скопировано" : "Copied";
+if (notify) showToast(state.language === "ru" ? "Код активации скопирован." : "Activation code copied.");
+return true;
+} catch (error) {
+const message = document.getElementById("twitchAuthMessage");
+if (message) message.textContent = state.language === "ru" ? "Не удалось скопировать код. Нажми «Скопировать код»." : "Could not copy the code. Use the copy button.";
+if (notify) showToast(String(error));
+return false;
+}
+}
+
+async function openTwitchActivation(url) {
+try {
+await invokeBackend("open_twitch_activation",{url:String(url || state.authUrl || "https://www.twitch.tv/activate")});
+} catch (error) {
+showToast(String(error));
+}
+}
+
 function formatElapsed(startedAt) {
 const seconds = Math.max(0,Math.floor(Date.now() / 1000 - Number(startedAt || 0)));
 return [Math.floor(seconds / 3600),Math.floor((seconds % 3600) / 60),seconds % 60].map(value => String(value).padStart(2,"0")).join(":");
@@ -78,6 +121,7 @@ return [Math.floor(seconds / 3600),Math.floor((seconds % 3600) / 60),seconds % 6
 
 function applyBackendState(snapshot) {
 if (!snapshot || typeof snapshot !== "object") return;
+const wasAuthenticated = state.authenticated;
 state.backendReady = true;
 state.authenticated = Boolean(snapshot.authenticated);
 state.authState = snapshot.auth_state || "idle";
@@ -85,8 +129,8 @@ state.authError = snapshot.auth_error || "";
 state.authCode = snapshot.auth_code || "";
 state.authUrl = snapshot.auth_url || "https://www.twitch.tv/activate";
 state.accountProfile = snapshot.account_profile || {};
-state.channels = Array.isArray(snapshot.channel_profiles) ? snapshot.channel_profiles.map(item => ({...item,id:item.login,platform:"twitch",live:Boolean(item.is_live),name:item.display_name || item.login,balance:Number(item.balance || 0),currency_name:item.currency_name || "Channel Points",currency_icon_url:item.currency_icon_url || "",avatar_url:item.avatar_url || ""})) : [];
-state.followers = Array.isArray(snapshot.followers) ? snapshot.followers.map((item,index) => ({...item,name:item.display_name || item.login,platform:"twitch",live:Boolean(item.is_live),tone:index % 4,added:(snapshot.channels || []).includes(item.login)})) : [];
+state.channels = Array.isArray(snapshot.channel_profiles) ? snapshot.channel_profiles.map(item => ({...item,id:item.login,platform:"twitch",live:Boolean(item.is_live),name:item.display_name || item.login,balance:Number(item.balance || 0),currency_name:item.currency_name || "Channel Points",currency_icon_url:item.currency_icon_url || "",avatar_url:item.avatar_url || "",avatar_data_url:item.avatar_data_url || ""})) : [];
+state.followers = Array.isArray(snapshot.followers) ? snapshot.followers.map((item,index) => ({...item,name:item.display_name || item.login,platform:"twitch",live:Boolean(item.is_live),tone:index % 4,added:(snapshot.channels || []).includes(item.login),avatar_data_url:item.avatar_data_url || ""})) : [];
 state.drops = Array.isArray(snapshot.drops) ? snapshot.drops : [];
 state.watchSlots = Array.isArray(snapshot.watch_slots) ? snapshot.watch_slots : [];
 state.slots = [state.watchSlots[0] || null,state.watchSlots[1] || null];
@@ -106,9 +150,9 @@ if (snapshot.language) state.language = snapshot.language;
 if (snapshot.sound_enabled !== undefined) state.soundEnabled = Boolean(snapshot.sound_enabled);
 if (snapshot.sound_volume !== undefined) state.soundVolume = Number(snapshot.sound_volume);
 const profile = state.accountProfile || {};
-const username = profile.display_name || profile.login || snapshot.authenticated_username || "АККАУНТ НЕ ПОДКЛЮЧЁН";
+const username = state.authenticated ? (profile.display_name || profile.login || snapshot.authenticated_username || "АККАУНТ НЕ ПОДКЛЮЧЁН") : "АККАУНТ НЕ ПОДКЛЮЧЁН";
 const subtitle = state.authenticated ? "TWITCH · ПОДКЛЮЧЁН" : "Подключи аккаунт Twitch";
-const avatarUrl = profile.avatar_url || "";
+const avatarUrl = profile.avatar_data_url || profile.avatar_url || "";
 [document.getElementById("sidebarAvatar"),document.getElementById("twitchAvatar")].forEach(element => {
 if (!element) return;
 element.innerHTML = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(username).slice(0,1).toUpperCase() || "T");
@@ -122,15 +166,29 @@ if (sidebarSubtitle) sidebarSubtitle.textContent = subtitle;
 if (identityName) identityName.textContent = state.authenticated ? "@" + (profile.login || snapshot.authenticated_username || "") : "Не подключён";
 if (identityStatus) identityStatus.textContent = state.authenticated ? "АККАУНТ ПОДКЛЮЧЁН" : (state.authError || "Ожидает подключения");
 const loginInput = document.getElementById("twitchUsername");
-if (loginInput && !loginInput.value && snapshot.username) loginInput.value = snapshot.username;
+if (loginInput) {
+if (state.authenticated && (!loginInput.value || !wasAuthenticated)) loginInput.value = snapshot.username || profile.login || "";
+else if (wasAuthenticated && !state.authenticated) loginInput.value = "";
+else if (!loginInput.value && snapshot.username) loginInput.value = snapshot.username;
+}
 const authPanel = document.getElementById("twitchAuthCodePanel");
 const authCodeElement = document.getElementById("twitchAuthCode");
 const authLink = document.getElementById("twitchAuthLink");
 const authMessage = document.getElementById("twitchAuthMessage");
 if (authPanel) authPanel.hidden = !(state.authCode && !state.authenticated);
 if (authCodeElement) authCodeElement.textContent = state.authCode;
-if (authLink) authLink.href = state.authUrl;
-if (authMessage) authMessage.textContent = state.authError || (state.authState === "waiting" ? "Введи код на сайте Twitch и подтверди вход." : "");
+if (authLink) authLink.href = state.authUrl || "https://www.twitch.tv/activate";
+if (authMessage) authMessage.textContent = state.authError || (state.authState === "waiting" ? (state.language === "ru" ? "Ожидаю подтверждения этого кода в Twitch." : "Waiting for Twitch to approve this code.") : state.authState === "running" ? (state.language === "ru" ? "Подключение к Twitch…" : "Connecting to Twitch…") : "");
+const copyButton = document.getElementById("copyTwitchAuthCode");
+if (copyButton) copyButton.textContent = state.copiedAuthCode === state.authCode && state.authCode ? (state.language === "ru" ? "Скопировано" : "Copied") : (state.language === "ru" ? "Скопировать код" : "Copy code");
+if (state.authCode && !state.authenticated && state.authCode !== state.copyAttemptedAuthCode) {
+state.copyAttemptedAuthCode = state.authCode;
+copyActivationCode(state.authCode,false);
+}
+if (!state.authCode) {
+state.copiedAuthCode = "";
+state.copyAttemptedAuthCode = "";
+}
 const disconnect = document.getElementById("disconnectTwitch");
 const connect = document.getElementById("twitchLoginBtn");
 const addChannelButton = document.getElementById("addChannelBtn");
@@ -359,7 +417,7 @@ const badges = slotBadge || dropsBadge || activityBadge ? '<div class="channel-b
 const name = channel.display_name || channel.name || channel.login || "Канал";
 const login = String(channel.login || "");
 const avatarText = String(name).slice(0,1).toUpperCase();
-const avatarUrl = channel.avatarUrl || channel.avatar_url || "";
+const avatarUrl = channel.avatar_data_url || channel.avatarUrl || channel.avatar_url || "";
 const avatar = '<div class="channel-avatar"><span>' + escapeHTML(avatarText) + '</span>' + (avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="" draggable="false" loading="lazy">' : "") + '</div>';
 const currency = channel.currency && typeof channel.currency === "object" ? channel.currency : {};
 const currencyName = channel.currencyName || channel.currency_name || currency.name || "Channel Points";
@@ -389,7 +447,7 @@ grid.innerHTML = [0,1].map(index => {
 const channel = state.channels.find(item => item.id === slots[index] && (item.platform || "twitch") === platform);
 if (!channel) return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div><span class="slot-empty-status">' + T("slotEmpty") + '</span></div>';
 const platformLabel = platform === "kick" ? "KICK" : "TWITCH";
-const avatarUrl = channel.avatar_url || channel.avatarUrl || "";
+const avatarUrl = channel.avatar_data_url || channel.avatar_url || channel.avatarUrl || "";
 const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(channel.display_name || channel.name || channel.login).slice(0,1).toUpperCase());
 return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-content"><div class="slot-avatar">' + avatar + '</div><div class="slot-info"><div class="slot-overline">СЛОТ ' + (index + 1) + ' • СМОТРИМ</div><strong>' + escapeHTML(channel.display_name || channel.name || channel.login) + '</strong><span>' + platformLabel + ' · ' + money(channel.balance || 0) + ' ' + T("points") + '</span><div class="slot-badges"><span class="slot-badge">СМОТРИМ</span>' + (channel.watch_state === "accepted" ? '<span class="slot-credited">ЗАСЧИТАНО</span>' : '') + '</div></div></div></div>';
 }).join("");
@@ -503,7 +561,7 @@ const meta = ["TWITCH","@" + login];
 if (follower.is_live && follower.game_name) meta.push(String(follower.game_name).slice(0,28));
 const liveBadge = follower.is_live ? '<span class="follower-live">● ' + T("live") + '</span>' : "";
 const button = '<button class="follower-add ' + (added ? "added" : "") + '" data-follow-add="' + escapeHTML(login) + '" aria-label="' + escapeHTML(T(added ? "addedLabel" : "add")) + '"' + (added || state.running ? " disabled" : "") + '>' + svgIcon(added ? "check" : "plus") + '<span>' + T(added ? "addedLabel" : "add") + '</span></button>';
-const avatarUrl = follower.avatar_url || "";
+const avatarUrl = follower.avatar_data_url || follower.avatar_url || "";
 const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(follower.display_name || login).slice(0,1).toUpperCase());
 return '<article class="follower-card ' + (added ? "added " : "") + (follower.is_live ? "live" : "") + '"><div class="follower-avatar tone-' + (index % 4) + '">' + avatar + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.display_name || login) + '</strong><span class="follower-platform-badge twitch">TWITCH</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
 }).join("");
@@ -1065,14 +1123,20 @@ document.getElementById("twitchLoginBtn").addEventListener("click",async () => {
 const username = document.getElementById("twitchUsername").value.trim();
 try {
 const result = await invokeBackend("twitch_login_start",{username});
-if (result && result.verification_uri) window.open(result.verification_uri,"_blank","noopener");
 await pullBackendState();
+if (!result || !result.verification_uri) {
+showToast(result && result.message || "Не удалось начать вход в Twitch.");
+return;
+}
+await openTwitchActivation(result.verification_uri);
 if (state.authPollId) clearTimeout(state.authPollId);
+state.authPollInterval = Math.max(1,Number(result.interval || 5));
 const pollAuthorization = async () => {
-let delay = 5000;
+let delay = state.authPollInterval * 1000;
 try {
 const result = await invokeBackend("twitch_login_poll");
-delay = Math.max(1,Number(result && result.interval || 5)) * 1000;
+state.authPollInterval = Math.max(1,Number(result && result.interval || state.authPollInterval || 5));
+delay = state.authPollInterval * 1000;
 await pullBackendState();
 if (state.authenticated || state.authState === "failed") {
 state.authPollId = null;
@@ -1088,12 +1152,24 @@ return;
 }
 state.authPollId = setTimeout(pollAuthorization,delay);
 };
-state.authPollId = setTimeout(pollAuthorization,5000);
+state.authPollId = setTimeout(pollAuthorization,state.authPollInterval * 1000);
 } catch (error) { showToast(String(error));await pullBackendState(); }
 });
+document.getElementById("copyTwitchAuthCode").addEventListener("click",() => copyActivationCode(state.authCode,true));
+document.getElementById("twitchAuthLink").addEventListener("click",event => {
+event.preventDefault();
+openTwitchActivation(state.authUrl);
+});
 document.getElementById("disconnectTwitch").addEventListener("click",async () => {
-try { await invokeBackend("twitch_logout");await pullBackendState(); }
-catch (error) { showToast(String(error)); }
+try {
+await invokeBackend("twitch_logout");
+state.copiedAuthCode = "";
+state.copyAttemptedAuthCode = "";
+if (state.authPollId) clearTimeout(state.authPollId);
+state.authPollId = null;
+document.getElementById("twitchUsername").value = "";
+await pullBackendState();
+} catch (error) { showToast(String(error)); }
 });
 document.getElementById("clearAvatars").addEventListener("click",async () => {
 try { await invokeBackend("clear_cache",{category:"avatars"});await pullBackendState(); }

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 use tokio::time::{interval, sleep};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
@@ -21,6 +22,7 @@ use uuid::Uuid;
 const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
 const CLIENT_VERSION: &str = "ef928475-9403-42f2-8a34-55784bd08e16";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
+const AVATAR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
 const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
 const GQL_URL: &str = "https://gql.twitch.tv/gql";
 const DEVICE_URL: &str = "https://id.twitch.tv/oauth2/device";
@@ -258,6 +260,7 @@ struct Inner {
     device_id: String,
     client_session: String,
     account_profile: Value,
+    avatar_cache: HashMap<String, String>,
     profiles: HashMap<String, ChannelProfile>,
     followers: Vec<Follower>,
     drops: Vec<DropCampaign>,
@@ -325,6 +328,7 @@ impl AppState {
                 device_id: Uuid::new_v4().simple().to_string(),
                 client_session: Uuid::new_v4().simple().to_string(),
                 account_profile: Value::Null,
+                avatar_cache: HashMap::new(),
                 profiles,
                 followers: config.cached_followers.clone(),
                 drops: config.cached_drops.clone(),
@@ -377,31 +381,44 @@ impl AppState {
         let inner = self.inner.lock().await;
         let mut channels = Vec::new();
         for login in inner.config.channels.iter() {
-            if let Some(profile) = inner.profiles.get(login) {
-                channels.push(serde_json::to_value(profile).unwrap_or(Value::Null));
-            } else {
-                channels.push(serde_json::to_value(ChannelProfile::new(login)).unwrap_or(Value::Null));
+            let profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+            let mut value = serde_json::to_value(profile.clone()).unwrap_or(Value::Null);
+            if let Some(object) = value.as_object_mut() {
+                let image = inner.avatar_cache.get(&profile.avatar_url).cloned().unwrap_or_default();
+                object.insert("avatar_data_url".to_string(), Value::String(image));
             }
+            channels.push(value);
         }
-        let username = inner
-            .account_profile
-            .get("display_name")
-            .and_then(Value::as_str)
-            .unwrap_or(&inner.config.username);
+        let followers = inner.followers.iter().map(|follower| {
+            let mut value = serde_json::to_value(follower).unwrap_or(Value::Null);
+            if let Some(object) = value.as_object_mut() {
+                let image = inner.avatar_cache.get(&follower.avatar_url).cloned().unwrap_or_default();
+                object.insert("avatar_data_url".to_string(), Value::String(image));
+            }
+            value
+        }).collect::<Vec<_>>();
+        let mut account_profile = inner.account_profile.clone();
+        if let Some(object) = account_profile.as_object_mut() {
+            let avatar_url = object.get("avatar_url").and_then(Value::as_str).unwrap_or_default();
+            let image = inner.avatar_cache.get(avatar_url).cloned().unwrap_or_default();
+            object.insert("avatar_data_url".to_string(), Value::String(image));
+        }
+        let authenticated_username = account_profile.get("login").and_then(Value::as_str).unwrap_or(&inner.config.username);
         json!({
             "username": inner.config.username,
             "authenticated": !inner.token.is_empty() && !inner.user_id.is_empty(),
-            "authenticated_username": inner.account_profile.get("login").and_then(Value::as_str).unwrap_or(username),
-            "account_profile": inner.account_profile,
+            "authenticated_username": authenticated_username,
+            "account_profile": account_profile,
             "auth_status": if inner.token.is_empty() { "АККАУНТ НЕ ПОДКЛЮЧЁН" } else { "АККАУНТ ПОДКЛЮЧЁН" },
             "auth_state": inner.auth_state,
             "auth_code": inner.auth_code,
             "auth_url": inner.auth_url,
             "auth_error": inner.auth_error,
             "auth_pending": inner.auth_device.is_some(),
+            "auth_expires_at": inner.auth_device.as_ref().map(|device| device.expires_at).unwrap_or(0),
             "channels": inner.config.channels,
             "channel_profiles": channels,
-            "followers": inner.followers,
+            "followers": followers,
             "drops": inner.drops,
             "drops_updated_at": inner.drops_updated_at,
             "followers_updated_at": inner.followers_updated_at,
@@ -430,6 +447,82 @@ impl AppState {
     async fn emit_state(&self) {
         let state = self.snapshot().await;
         let _ = self.app.emit("backend-state", state);
+    }
+
+    async fn cache_avatars(&self, urls: Vec<String>) {
+        let mut unique = Vec::new();
+        let mut seen = HashSet::new();
+        for url in urls {
+            if !url.starts_with("https://") || !seen.insert(url.clone()) {
+                continue;
+            }
+            if self.inner.lock().await.avatar_cache.contains_key(&url) {
+                continue;
+            }
+            unique.push(url);
+        }
+        for batch in unique.chunks(8) {
+            let jobs = batch.iter().map(|url| self.cache_avatar(url));
+            futures_util::future::join_all(jobs).await;
+        }
+    }
+
+    async fn cache_avatar(&self, url: &str) {
+        if self.inner.lock().await.avatar_cache.contains_key(url) {
+            return;
+        }
+        let parsed = match Url::parse(url) {
+            Ok(value) => value,
+            Err(_) => return,
+        };
+        let host = parsed.host_str().unwrap_or_default().to_lowercase();
+        if !host.ends_with("jtvnw.net") && !host.ends_with("twitchcdn.net") {
+            return;
+        }
+        let response = match self.http.get(url)
+            .header("User-Agent", AVATAR_USER_AGENT)
+            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            .header("Referer", "https://www.twitch.tv/")
+            .header("Origin", "https://www.twitch.tv")
+            .header("Sec-Fetch-Dest", "image")
+            .header("Sec-Fetch-Mode", "no-cors")
+            .header("Sec-Fetch-Site", "cross-site")
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+        {
+            Ok(response) if response.status().is_success() => response,
+            _ => return,
+        };
+        if response.content_length().unwrap_or(0) > 4 * 1024 * 1024 {
+            return;
+        }
+        let mut stream = response.bytes_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(value) => value,
+                Err(_) => return,
+            };
+            if bytes.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+                return;
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            "image/png"
+        } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+            "image/jpeg"
+        } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+            "image/gif"
+        } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            "image/webp"
+        } else {
+            return;
+        };
+        let data_url = format!("data:{};base64,{}", mime, STANDARD.encode(bytes));
+        let mut inner = self.inner.lock().await;
+        inner.avatar_cache.entry(url.to_string()).or_insert(data_url);
     }
 
     async fn fail_auth(&self, message: String) {
@@ -782,9 +875,14 @@ impl AppState {
                     "avatar_url":user.get("profile_image_url").and_then(Value::as_str).unwrap_or_default(),
                     "id":user.get("id").and_then(Value::as_str).unwrap_or_default()
                 });
+                let avatar_url = profile.get("avatar_url").and_then(Value::as_str).unwrap_or_default().to_string();
                 let mut inner = self.inner.lock().await;
                 inner.account_profile = profile;
                 inner.config.username = user.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
+                drop(inner);
+                if !avatar_url.is_empty() {
+                    self.cache_avatars(vec![avatar_url]).await;
+                }
             }
         }
         let _ = self.persist().await;
@@ -860,10 +958,12 @@ impl AppState {
                 inner.profiles.insert(login.clone(), profile);
             }
         }
-        {
+        let avatar_urls = {
             let mut inner = self.inner.lock().await;
             inner.last_profile_update = unix_now();
-        }
+            inner.profiles.values().map(|profile| profile.avatar_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>()
+        };
+        self.cache_avatars(avatar_urls).await;
         let _ = self.persist().await;
         self.emit_state().await;
         Ok(())
@@ -951,11 +1051,13 @@ impl AppState {
                 }
             }
         }
+        let avatar_urls = followed.iter().map(|item| item.avatar_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>();
         {
             let mut inner = self.inner.lock().await;
             inner.followers = followed;
             inner.followers_updated_at = unix_now();
         }
+        self.cache_avatars(avatar_urls).await;
         let _ = self.persist().await;
         self.log("SUCCESS", format!("Загружено подписок Twitch: {}", self.inner.lock().await.followers.len())).await;
         Ok(())
@@ -2435,6 +2537,18 @@ fn unprotect_data(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
+async fn open_twitch_activation(url: Option<String>, app: AppHandle) -> Result<Value, String> {
+    let target = url.unwrap_or_else(|| "https://www.twitch.tv/activate".to_string());
+    let parsed = Url::parse(&target).map_err(|_| "Некорректная ссылка активации Twitch.".to_string())?;
+    let host = parsed.host_str().unwrap_or_default();
+    if parsed.scheme() != "https" || !matches!(host, "www.twitch.tv" | "twitch.tv") || parsed.path() != "/activate" {
+        return Err("Разрешено открывать только страницу активации Twitch.".to_string());
+    }
+    app.opener().open_url(&target, None::<&str>).map_err(|error| error.to_string())?;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
 async fn get_app_state(state: State<'_, AppState>) -> Result<Value, String> {
     Ok(state.snapshot().await)
 }
@@ -2643,26 +2757,55 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
 
 #[tauri::command]
 async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
-    {
+    let (username, session_file) = {
         let mut inner = state.inner.lock().await;
         if inner.farm_running {
             return Err("Останови фарм перед отключением Twitch.".to_string());
         }
+        let username = inner.config.username.clone();
+        let session_file = token_path_for_username(&username);
         inner.token.clear();
         inner.refresh_token.clear();
         inner.user_id.clear();
         inner.scopes.clear();
         inner.account_profile = Value::Null;
+        inner.avatar_cache.clear();
+        inner.config.username.clear();
+        inner.config.cached_profiles.clear();
+        inner.config.cached_followers.clear();
+        inner.config.cached_drops.clear();
+        inner.config.channel_points_branding.clear();
+        let channels = inner.config.channels.clone();
+        inner.profiles = channels.into_iter().map(|login| (login.clone(), ChannelProfile::new(&login))).collect();
+        inner.followers.clear();
+        inner.drops.clear();
+        inner.predictions.clear();
+        inner.rewards.clear();
+        inner.events.clear();
+        inner.logs.clear();
         inner.auth_device = None;
         inner.auth_state = "idle".to_string();
         inner.auth_code.clear();
+        inner.auth_url = "https://www.twitch.tv/activate".to_string();
         inner.auth_error.clear();
-        inner.followers.clear();
-        inner.drops.clear();
+        inner.followers_updated_at = 0;
+        inner.drops_updated_at = 0;
+        inner.last_profile_update = 0;
+        inner.gained_total = 0;
+        inner.event_total = 0;
+        inner.watch_slots.clear();
+        inner.farm_started_at = 0;
+        inner.rotation_cursor = 0;
+        inner.device_id = Uuid::new_v4().simple().to_string();
+        inner.client_session = Uuid::new_v4().simple().to_string();
+        (username, session_file)
+    };
+    if !username.is_empty() {
+        let _ = fs::remove_file(session_file);
     }
-    let _ = fs::remove_file(token_path());
-    let _ = state.persist().await;
-    state.log("INFO","Аккаунт Twitch отключён.").await;
+    let _ = fs::remove_file(app_dir().join("cookies").join("twitch.dat"));
+    state.persist().await?;
+    state.log("INFO", "Аккаунт Twitch отключён.").await;
     Ok(json!({"ok":true}))
 }
 
@@ -2984,6 +3127,7 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
     let mut inner = state.inner.lock().await;
     match category.as_str() {
         "avatars" => {
+            inner.avatar_cache.clear();
             for profile in inner.profiles.values_mut() {
                 profile.avatar_url.clear();
             }
@@ -3011,6 +3155,8 @@ async fn restore_auth_task(state: AppState) {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let app_handle = app.handle().clone();
             app.manage(AppState::new(app_handle));
@@ -3022,6 +3168,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            open_twitch_activation,
             twitch_login_start,
             twitch_login_poll,
             twitch_logout,
