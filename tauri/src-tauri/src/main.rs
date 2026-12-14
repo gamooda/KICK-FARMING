@@ -861,7 +861,7 @@ impl AppState {
         let inner = self.inner.lock().await;
         let mut drops = serde_json::to_value(&inner.drops).unwrap_or(Value::Array(Vec::new()));
         if let Some(items) = drops.as_array_mut() {
-            for campaign in items {
+            for campaign in items.iter_mut() {
                 if let Some(object) = campaign.as_object_mut() {
                     let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
                     object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
