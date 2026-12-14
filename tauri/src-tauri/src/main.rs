@@ -2712,7 +2712,11 @@ impl AppState {
             for login in twitch_channels {
                 let needs_branding = {
                     let inner = self.inner.lock().await;
-                    inner.profiles.get(&login).map(|profile| !profile.branding_loaded).unwrap_or(true)
+                    inner.profiles.get(&login).map(|profile| {
+                        !profile.branding_loaded
+                            || profile.currency_name.trim().is_empty()
+                            || profile.currency_icon_url.trim().is_empty()
+                    }).unwrap_or(true)
                 };
                 if !needs_branding {
                     continue;
