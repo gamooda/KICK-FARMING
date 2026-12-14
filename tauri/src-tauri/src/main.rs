@@ -591,47 +591,73 @@ impl AppState {
         }
         let parsed = match Url::parse(url) {
             Ok(value) => value,
-            Err(_) => return,
+            Err(error) => {
+                self.log("DEBUG", format!("Image cache skipped invalid URL {}: {}", url, error)).await;
+                return;
+            }
         };
         let host = parsed.host_str().unwrap_or_default().to_lowercase();
         let is_twitch = host.ends_with("jtvnw.net") || host.ends_with("twitchcdn.net");
         let is_kick = host == "kick.com" || host.ends_with(".kick.com");
         if !is_twitch && !is_kick {
+            self.log("DEBUG", format!("Image cache skipped untrusted host {}.", host)).await;
             return;
         }
         let kick_token = if is_kick { self.inner.lock().await.kick_token.clone() } else { String::new() };
         let mut request = self.http.get(url)
             .header("User-Agent", AVATAR_USER_AGENT)
-            .header("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+            .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
             .header("Referer", if is_kick { "https://kick.com/" } else { "https://www.twitch.tv/" })
             .header("Origin", if is_kick { "https://kick.com" } else { "https://www.twitch.tv" })
             .header("Sec-Fetch-Dest", "image")
             .header("Sec-Fetch-Mode", "no-cors")
             .header("Sec-Fetch-Site", "cross-site")
-            .timeout(Duration::from_secs(12));
+            .timeout(Duration::from_secs(15));
         if is_kick && host == "files.kick.com" && !kick_token.is_empty() {
             request = request.bearer_auth(&kick_token).header("Cookie", format!("session_token={}", kick_token));
         }
-        let response = match request.send().await
-        {
+        let response = match request.send().await {
             Ok(response) if response.status().is_success() => response,
-            _ => return,
+            Ok(response) => {
+                self.log("DEBUG", format!("Image cache HTTP {} for {}.", response.status(), url)).await;
+                return;
+            }
+            Err(error) => {
+                self.log("DEBUG", format!("Image cache request failed for {}: {}", url, error)).await;
+                return;
+            }
         };
         if response.content_length().unwrap_or(0) > 4 * 1024 * 1024 {
+            self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
             return;
         }
+        let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
         let mut stream = response.bytes_stream();
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(value) => value,
-                Err(_) => return,
+                Err(error) => {
+                    self.log("DEBUG", format!("Image cache stream failed for {}: {}", url, error)).await;
+                    return;
+                }
             };
             if bytes.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+                self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
                 return;
             }
             bytes.extend_from_slice(&chunk);
         }
+        let svg_sample = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_lowercase();
+        let is_svg = svg_sample.contains("<svg");
+        let is_avif = bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis");
         let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             "image/png"
         } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
@@ -640,7 +666,12 @@ impl AppState {
             "image/gif"
         } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
             "image/webp"
+        } else if is_avif && content_type == "image/avif" {
+            "image/avif"
+        } else if is_svg && (content_type == "image/svg+xml" || content_type.is_empty() || content_type == "text/xml" || content_type == "application/xml") {
+            "image/svg+xml"
         } else {
+            self.log("DEBUG", format!("Image cache received unsupported format {} ({}) from {}.", content_type, bytes.len(), url)).await;
             return;
         };
         let data_url = format!("data:{};base64,{}", mime, STANDARD.encode(bytes));
@@ -1134,8 +1165,7 @@ impl AppState {
                     .unwrap_or_else(|| if required == 0 { 0 } else { (watched.saturating_mul(100) / required).min(100) });
                 let received = progress_item.get("claimed").or_else(|| progress_item.get("is_claimed")).or_else(|| progress_item.get("isClaimed")).or_else(|| progress_item.get("received"))
                     .and_then(Value::as_bool).or_else(|| reward.get("claimed").and_then(Value::as_bool)).unwrap_or(false);
-                let reward_image = kick_image_url(reward.get("image_url").or_else(|| reward.get("imageUrl")).or_else(|| reward.get("image")).or_else(|| reward.get("asset_url"))
-                    .and_then(Value::as_str).unwrap_or_default());
+                let reward_image = kick_image_url(&find_image_url(&reward));
                 rewards.push(DropReward {
                     id: reward_id,
                     name: reward.get("name").or_else(|| reward.get("title")).and_then(Value::as_str).unwrap_or("Награда").to_string(),
@@ -1879,7 +1909,7 @@ impl AppState {
                 .unwrap_or("Twitch").to_string();
             let title = campaign.get("name").or_else(|| campaign.get("title")).and_then(Value::as_str).unwrap_or(&game).to_string();
             let description = campaign.get("description").and_then(Value::as_str).unwrap_or_default().to_string();
-            let image_url = campaign.pointer("/game/boxArtURL").or_else(|| campaign.pointer("/game/boxArtUrl")).or_else(|| campaign.get("imageURL")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let image_url = normalize_twitch_asset_url(&find_image_url(&campaign));
             let drops = campaign.get("timeBasedDrops").and_then(Value::as_array)
                 .or_else(|| campaign.get("drops").and_then(Value::as_array))
                 .cloned().unwrap_or_default();
@@ -1898,7 +1928,7 @@ impl AppState {
                 let percentage = if required == 0 { if claimed { 100 } else { 0 } } else { (watched.saturating_mul(100) / required).min(100) };
                 let reward_id = drop.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                 let reward_name = drop.get("name").and_then(Value::as_str).unwrap_or("Награда").to_string();
-                let benefit_image = drop.pointer("/benefitEdges/0/benefit/imageAssetURL").or_else(|| drop.pointer("/benefitEdges/0/benefit/imageURL")).and_then(Value::as_str).unwrap_or_default().to_string();
+                let benefit_image = normalize_twitch_asset_url(&find_image_url(&drop));
                 if claimable {
                     claim_jobs.push((instance.clone(), reward_name.clone(), title.clone()));
                 }
@@ -3476,6 +3506,86 @@ fn value_as_f64(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
 }
 
+fn image_url_candidate(value: &Value) -> Option<String> {
+    let source = if let Some(text) = value.as_str() {
+        text.trim().to_string()
+    } else if let Some(object) = value.as_object() {
+        ["url", "url2x", "src", "image_url", "imageURL", "imageUrl", "imageAssetURL", "image_asset_url", "boxArtURL", "boxArtUrl", "box_art_url", "asset_url", "assetUrl"]
+            .iter()
+            .find_map(|key| object.get(*key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string))?
+    } else {
+        return None;
+    };
+    if source.starts_with("https://") || source.starts_with("http://") || source.starts_with("//") {
+        Some(source)
+    } else {
+        None
+    }
+}
+
+fn find_image_url_inner(value: &Value, depth: usize) -> Option<String> {
+    if depth > 10 {
+        return None;
+    }
+    if let Some(object) = value.as_object() {
+        let image_keys = [
+            "imageAssetURL", "image_asset_url", "imageURL", "image_url", "imageUrl",
+            "boxArtURL", "boxArtUrl", "box_art_url", "asset_url", "assetUrl",
+            "thumbnail_url", "thumbnailUrl", "image", "artwork", "icon_url", "iconUrl"
+        ];
+        for key in image_keys {
+            if let Some(candidate) = object.get(key) {
+                if let Some(url) = image_url_candidate(candidate) {
+                    return Some(url);
+                }
+                if let Some(url) = find_image_url_inner(candidate, depth + 1) {
+                    return Some(url);
+                }
+            }
+        }
+        for key in ["benefitEdges", "benefit_edges", "benefit", "benefits", "assets", "asset", "images", "reward", "item", "game", "category", "data"] {
+            if let Some(nested) = object.get(key) {
+                if let Some(url) = find_image_url_inner(nested, depth + 1) {
+                    return Some(url);
+                }
+            }
+        }
+        if depth > 0 {
+            if let Some(url) = image_url_candidate(value) {
+                return Some(url);
+            }
+        }
+    } else if let Some(items) = value.as_array() {
+        for item in items {
+            if let Some(url) = find_image_url_inner(item, depth + 1) {
+                return Some(url);
+            }
+        }
+    }
+    None
+}
+
+fn find_image_url(value: &Value) -> String {
+    find_image_url_inner(value, 0).unwrap_or_default()
+}
+
+fn normalize_twitch_asset_url(value: &str) -> String {
+    let mut result = value.trim().replace("&amp;", "&");
+    if result.starts_with("//") {
+        result = format!("https:{}", result);
+    } else if result.starts_with("http://") {
+        result = format!("https://{}", &result[7..]);
+    }
+    result = result
+        .replace("{width}", "144")
+        .replace("{height}", "192")
+        .replace("%7Bwidth%7D", "144")
+        .replace("%7bwidth%7d", "144")
+        .replace("%7Bheight%7D", "192")
+        .replace("%7bheight%7d", "192");
+    result
+}
+
 fn normalize_kick_category_slug(value: &str) -> String {
     let source = value.trim().to_lowercase();
     let source = source.trim_end_matches("(gta)").trim();
@@ -4627,27 +4737,44 @@ async fn refresh_branding(state: State<'_, AppState>) -> Result<Value,String> {
 
 #[tauri::command]
 async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Value,String> {
-    let mut inner = state.inner.lock().await;
-    match category.as_str() {
-        "avatars" => {
-            inner.avatar_cache.clear();
-            for profile in inner.profiles.values_mut() {
-                profile.avatar_url.clear();
+    let reload_avatars = category == "avatars";
+    let avatar_urls = {
+        let mut inner = state.inner.lock().await;
+        match category.as_str() {
+            "avatars" => {
+                inner.avatar_cache.clear();
+                let mut urls = Vec::new();
+                urls.extend(inner.profiles.values().map(|profile| profile.avatar_url.clone()));
+                urls.extend(inner.followers.iter().chain(inner.kick_followers.iter()).map(|follower| follower.avatar_url.clone()));
+                urls.extend(inner.account_profile.get("avatar_url").and_then(Value::as_str).map(str::to_string));
+                urls.extend(inner.kick_account_profile.get("avatar_url").and_then(Value::as_str).map(str::to_string));
+                for campaign in inner.drops.iter() {
+                    urls.push(campaign.image_url.clone());
+                    urls.extend(campaign.rewards.iter().map(|reward| reward.image_url.clone()));
+                }
+                for campaign in inner.kick_drops.iter() {
+                    urls.push(campaign.image_url.clone());
+                    urls.push(campaign.game_image_url.clone());
+                    urls.extend(campaign.rewards.iter().map(|reward| reward.image_url.clone()));
+                    urls.extend(campaign.streamers.iter().filter_map(|streamer| streamer.get("avatar_url").and_then(Value::as_str).map(str::to_string)));
+                }
+                urls
             }
-            inner.account_profile["avatar_url"] = Value::String(String::new());
-            inner.followers.iter_mut().for_each(|f|f.avatar_url.clear());
-        }
-        "currency" => {
-            for profile in inner.profiles.values_mut() {
-                profile.currency_icon_url.clear();
-                profile.currency_name = "Channel Points".to_string();
-                profile.branding_loaded = false;
+            "currency" => {
+                for profile in inner.profiles.values_mut() {
+                    profile.currency_icon_url.clear();
+                    profile.currency_name = "Channel Points".to_string();
+                    profile.branding_loaded = false;
+                }
+                Vec::new()
             }
+            _ => return Err("Неизвестная категория кэша.".to_string())
         }
-        _ => return Err("Неизвестная категория кэша.".to_string())
+    };
+    if reload_avatars {
+        state.cache_avatars(avatar_urls).await;
     }
-    drop(inner);
-    let _ = state.persist().await;
+    state.persist().await?;
     state.emit_state().await;
     Ok(json!({"ok":true}))
 }
