@@ -472,3 +472,24 @@ button{cursor:pointer}
 
 .auth-code-qr{display:block;width:208px;height:208px;max-width:100%;margin:12px auto;padding:8px;box-sizing:border-box;background:#fff;border-radius:10px;object-fit:contain}
 .auth-code-qr[hidden]{display:none}
+
+
+*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.channel-card:hover,.channel-card.selected,.button-primary:hover,.modal-card,.toast,.tutorial-card,.tutorial-focus{box-shadow:none!important}
+.channel-card.loading{animation:none!important;border-color:#7652b3}
+.auth-code-status i{animation:none!important;box-shadow:none!important;opacity:1}
+.channel-card,.follower-card,.campaign-card,.setting-card{transition:background-color .12s,border-color .12s}
+.follower-card,.log-line{content-visibility:auto;contain-intrinsic-size:auto 48px}
+.follower-card{contain:layout paint style}
+.list-pagination{display:flex;justify-content:center;min-height:0;padding:8px 0 2px}
+.list-pagination:empty{display:none}
+.list-pagination .button{min-width:150px}
+#page-bets .farm-locked{opacity:.45;filter:grayscale(.55);border-style:dashed}
+#page-bets .farm-locked,#page-bets .farm-locked *{cursor:not-allowed!important}
+#page-bets .farm-locked .setting-eyebrow:after{content:"  🔒";font-size:10px;letter-spacing:0}
+#page-bets .farm-locked .switch-row i{background:#393744}
+#page-bets .farm-locked .switch-row input:checked+i{background:#51465f}
+#page-bets .farm-locked .field{background:#191821;color:#888392;border-color:#393544}
+
+#page-bets .farm-locked{position:relative}
+#page-bets .farm-locked:after{content:"";position:absolute;inset:0;z-index:4;background:transparent;cursor:not-allowed}

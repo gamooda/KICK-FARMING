@@ -738,9 +738,185 @@ impl AppState {
         })
     }
 
+    async fn runtime_delta(&self) -> Value {
+        let inner = self.inner.lock().await;
+        let channels = inner.config.channels.iter().map(|login| {
+            let profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+            json!({
+                "id":profile.id,
+                "login":profile.login,
+                "platform":profile.platform,
+                "display_name":profile.display_name,
+                "avatar_url":profile.avatar_url,
+                "is_live":profile.is_live,
+                "viewer_count":profile.viewer_count,
+                "game_name":profile.game_name,
+                "stream_title":profile.stream_title,
+                "balance":profile.balance,
+                "currency_name":profile.currency_name,
+                "currency_icon_url":profile.currency_icon_url,
+                "watch_state":profile.watch_state,
+                "watch_detail":profile.watch_detail,
+                "error":profile.error
+            })
+        }).collect::<Vec<_>>();
+        let mut account_profile = json!({
+            "login":inner.account_profile.get("login").cloned().unwrap_or(Value::Null),
+            "display_name":inner.account_profile.get("display_name").cloned().unwrap_or(Value::Null),
+            "avatar_url":inner.account_profile.get("avatar_url").cloned().unwrap_or(Value::Null)
+        });
+        if inner.account_profile.is_null() {
+            account_profile = Value::Null;
+        }
+        let mut kick_account_profile = json!({
+            "login":inner.kick_account_profile.get("login").cloned().unwrap_or(Value::Null),
+            "display_name":inner.kick_account_profile.get("display_name").cloned().unwrap_or(Value::Null),
+            "avatar_url":inner.kick_account_profile.get("avatar_url").cloned().unwrap_or(Value::Null)
+        });
+        if inner.kick_account_profile.is_null() {
+            kick_account_profile = Value::Null;
+        }
+        json!({
+            "channel_runtime":channels,
+            "running":inner.farm_running,
+            "twitch_farm_running":inner.twitch_farm_active,
+            "kick_farm_running":inner.kick_farm_running,
+            "kick_farm_status":inner.kick_farm_status,
+            "watch_slots":inner.watch_slots,
+            "kick_watch_slots":inner.kick_watch_slots,
+            "session_started_at":inner.farm_started_at,
+            "status_text":inner.status_text,
+            "gained_total":inner.gained_total,
+            "event_total":inner.event_total,
+            "authenticated":!inner.token.is_empty() && !inner.user_id.is_empty(),
+            "authenticated_username":account_profile.get("login").and_then(Value::as_str).unwrap_or(&inner.config.username),
+            "account_profile":account_profile,
+            "kick_authenticated":!inner.kick_token.is_empty() && !inner.kick_user_id.is_empty(),
+            "kick_username":inner.kick_username,
+            "kick_account_profile":kick_account_profile,
+            "kick_auth_code":inner.kick_auth_code,
+            "kick_auth_url":inner.kick_auth_url,
+            "kick_auth_qr":inner.kick_auth_qr,
+            "kick_auth_state":inner.kick_auth_state,
+            "kick_auth_error":inner.kick_auth_error,
+            "kick_auth_expires_at":inner.kick_auth_expires_at,
+            "auth_state":inner.auth_state,
+            "auth_code":inner.auth_code,
+            "auth_url":inner.auth_url,
+            "auth_error":inner.auth_error,
+            "auth_pending":inner.auth_device.is_some(),
+            "auth_expires_at":inner.auth_device.as_ref().map(|device| device.expires_at).unwrap_or(0),
+            "options":inner.config.options,
+            "app_settings":inner.config.app_settings,
+            "bet_settings":inner.config.bet_settings,
+            "custom_presets":inner.config.custom_presets,
+            "selected_preset":inner.config.selected_preset,
+            "language":inner.config.language,
+            "sound_enabled":inner.config.sound_enabled,
+            "sound_volume":inner.config.sound_volume
+        })
+    }
+
     async fn emit_state(&self) {
+        let delta = self.runtime_delta().await;
+        let _ = self.app.emit("backend-delta", delta);
+    }
+
+    async fn emit_full_state(&self) {
         let state = self.snapshot().await;
         let _ = self.app.emit("backend-state", state);
+    }
+
+    async fn emit_channels(&self) {
+        let inner = self.inner.lock().await;
+        let channels = inner.config.channels.iter().map(|login| {
+            let profile = inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login));
+            let mut value = serde_json::to_value(profile.clone()).unwrap_or(Value::Null);
+            if let Some(object) = value.as_object_mut() {
+                object.insert("avatar_data_url".to_string(), Value::String(inner.avatar_cache.get(&profile.avatar_url).cloned().unwrap_or_default()));
+                object.insert("currency_icon_data_url".to_string(), Value::String(inner.avatar_cache.get(&profile.currency_icon_url).cloned().unwrap_or_default()));
+            }
+            value
+        }).collect::<Vec<_>>();
+        let payload = json!({"channels":inner.config.channels,"channel_profiles":channels});
+        drop(inner);
+        let _ = self.app.emit("backend-channels", payload);
+    }
+
+    async fn emit_followers(&self) {
+        let inner = self.inner.lock().await;
+        let followers = inner.followers.iter().chain(inner.kick_followers.iter()).map(|follower| {
+            let mut value = serde_json::to_value(follower).unwrap_or(Value::Null);
+            if let Some(object) = value.as_object_mut() {
+                object.insert("avatar_data_url".to_string(), Value::String(inner.avatar_cache.get(&follower.avatar_url).cloned().unwrap_or_default()));
+            }
+            value
+        }).collect::<Vec<_>>();
+        let payload = json!({"followers":followers,"followers_updated_at":inner.followers_updated_at});
+        drop(inner);
+        let _ = self.app.emit("backend-followers", payload);
+    }
+
+    async fn emit_drops(&self) {
+        let inner = self.inner.lock().await;
+        let mut drops = serde_json::to_value(&inner.drops).unwrap_or(Value::Array(Vec::new()));
+        if let Some(items) = drops.as_array_mut() {
+            for campaign in items {
+                if let Some(object) = campaign.as_object_mut() {
+                    let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
+                    object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
+                }
+                if let Some(rewards) = campaign.get_mut("rewards").and_then(Value::as_array_mut) {
+                    for reward in rewards {
+                        if let Some(object) = reward.as_object_mut() {
+                            let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
+                            object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
+                        }
+                    }
+                }
+            }
+            for campaign in inner.kick_drops.iter() {
+                let mut value = serde_json::to_value(campaign).unwrap_or(Value::Null);
+                if let Some(object) = value.as_object_mut() {
+                    let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
+                    object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
+                }
+                if let Some(rewards) = value.get_mut("rewards").and_then(Value::as_array_mut) {
+                    for reward in rewards {
+                        if let Some(object) = reward.as_object_mut() {
+                            let image_url = object.get("image_url").and_then(Value::as_str).unwrap_or_default();
+                            object.insert("image_data_url".to_string(), Value::String(inner.avatar_cache.get(image_url).cloned().unwrap_or_default()));
+                        }
+                    }
+                }
+                if let Some(streamers) = value.get_mut("streamers").and_then(Value::as_array_mut) {
+                    for streamer in streamers {
+                        if let Some(object) = streamer.as_object_mut() {
+                            let avatar_url = object.get("avatar_url").and_then(Value::as_str).unwrap_or_default();
+                            object.insert("avatar_data_url".to_string(), Value::String(inner.avatar_cache.get(avatar_url).cloned().unwrap_or_default()));
+                        }
+                    }
+                }
+                items.push(value);
+            }
+        }
+        let payload = json!({"drops":drops,"drops_updated_at":inner.drops_updated_at});
+        drop(inner);
+        let _ = self.app.emit("backend-drops", payload);
+    }
+
+    async fn emit_cached_images(&self, urls: Vec<String>) {
+        if urls.is_empty() {
+            return;
+        }
+        let inner = self.inner.lock().await;
+        let images = urls.into_iter().filter_map(|url| {
+            inner.avatar_cache.get(&url).map(|data_url| json!({"url":url,"data_url":data_url}))
+        }).collect::<Vec<_>>();
+        drop(inner);
+        if !images.is_empty() {
+            let _ = self.app.emit("avatar-cache-updated", images);
+        }
     }
 
     async fn cache_avatars(&self, urls: Vec<String>) {
@@ -764,8 +940,12 @@ impl AppState {
     fn cache_avatars_background(&self, urls: Vec<String>) {
         let state = self.clone();
         tauri::async_runtime::spawn(async move {
+            let notify_urls = {
+                let inner = state.inner.lock().await;
+                urls.iter().filter(|url| !inner.avatar_cache.contains_key(url.as_str())).cloned().collect::<Vec<_>>()
+            };
             state.cache_avatars(urls).await;
-            state.emit_state().await;
+            state.emit_cached_images(notify_urls).await;
         });
     }
 
@@ -1203,7 +1383,7 @@ impl AppState {
             inner.kick_farm_status = "KICK ТОКЕН СОХРАНЁН · ПРОФИЛЬ НЕ ПРОВЕРЕН".to_string();
         }
         let _ = self.persist().await;
-        self.emit_state().await;
+        self.emit_full_state().await;
         self.log("WARNING", format!("Kick: токен сохранён в DPAPI/config.json, polling QR остановлен; проверка профиля не завершилась: {}", message)).await;
     }
 
@@ -1228,7 +1408,7 @@ impl AppState {
             inner.kick_auth_expires_at = 0;
         }
         self.persist().await?;
-        self.emit_state().await;
+        self.emit_full_state().await;
         self.log("INFO", "Kick: session_token сохранён через DPAPI; GET /api/v1/user выполняется Chrome TLS-профилем wreq. Authorization: Bearer присутствует; Cookie использует cookie store; X-XSRF-TOKEN не используется по эталону kick_api.py.").await;
         let payload = match self.kick_request(&token, Method::GET, "https://kick.com/api/v1/user", None).await {
             Ok(value) => value,
@@ -1281,7 +1461,7 @@ impl AppState {
             inner.kick_farm_status = "KICK ПОДКЛЮЧЁН".to_string();
         }
         self.persist().await?;
-        self.emit_state().await;
+        self.emit_full_state().await;
         self.cache_avatars_background(vec![avatar_url]);
         self.log("SUCCESS", format!("Kick: профиль подтверждён, аккаунт подключён: @{}", username)).await;
         if let Err(error) = self.refresh_kick_profiles().await {
@@ -1534,7 +1714,7 @@ impl AppState {
         }
         self.cache_avatars_background(avatar_urls);
         self.persist().await?;
-        self.emit_state().await;
+        self.emit_followers().await;
         self.log("INFO", format!("Kick подписки завершены: {} страниц, {} уникальных каналов.", loaded_pages, count)).await;
         Ok(())
     }
@@ -1714,7 +1894,7 @@ impl AppState {
         }
         self.cache_avatars_background(image_urls);
         self.persist().await?;
-        self.emit_state().await;
+        self.emit_drops().await;
         self.log("INFO", format!("Kick Drops: загружено кампаний {}", self.inner.lock().await.kick_drops.len())).await;
         Ok(())
     }
@@ -2264,6 +2444,7 @@ impl AppState {
         self.cache_avatars_background(avatar_urls);
         let _ = self.refresh_kick_followers().await;
         let _ = self.persist().await;
+        self.emit_followers().await;
         self.log("SUCCESS", format!("Загружено подписок Twitch: {}", self.inner.lock().await.followers.len())).await;
         Ok(())
     }
@@ -2455,7 +2636,7 @@ impl AppState {
             }
         }
         let _ = self.refresh_kick_drops().await;
-        self.emit_state().await;
+        self.emit_drops().await;
         Ok(())
     }
 
@@ -2514,7 +2695,7 @@ impl AppState {
             self.log("SUCCESS", format!("Twitch Drops: claim подтверждён · {} · {}", campaign_title, reward_name)).await;
         }
         let _ = self.persist().await;
-        self.emit_state().await;
+        self.emit_drops().await;
         Ok(true)
     }
 
@@ -4877,6 +5058,11 @@ async fn get_app_state(state: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn get_runtime_state(state: State<'_, AppState>) -> Result<Value, String> {
+    Ok(state.runtime_delta().await)
+}
+
+#[tauri::command]
 async fn check_updates(state: State<'_, AppState>) -> Result<Value, String> {
     let release = latest_tauri_release(&state.http).await?;
     let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -5001,7 +5187,7 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
     *state.kick_tv_http.lock().await = build_kick_tv_client();
     state.log("INFO", "Kick TV login: QR сформирован локально, предварительный HTTP-запрос не выполняется; polling использует отдельную Chrome-сессию с cookie store. Метод POST, путь /api/tv/link/authenticate/{uuid}, тело {key: шестизначный код}; Authorization и X-XSRF-TOKEN не используются по эталону kick_api.py.").await;
     state.log("INFO", "Ожидаю подтверждения входа Kick.").await;
-    state.emit_state().await;
+    state.emit_full_state().await;
     Ok(json!({"ok":true,"user_code":code,"verification_url":verification_url,"qr_data_url":qr_data_url,"expires_in":300,"interval":5}))
 }
 
@@ -5088,7 +5274,7 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
         }
-        state.emit_state().await;
+        state.emit_full_state().await;
         state.log("SUCCESS", format!("Kick TV: токен обнаружен в поле {} (HTTP {}). UUID немедленно погашен; polling остановлен до проверки профиля.", token_path, status)).await;
         if let Err(error) = state.kick_complete_login(&token).await {
             state.mark_kick_profile_validation_failed(&error).await;
@@ -5175,7 +5361,7 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
     let _ = fs::remove_file(app_dir().join("kick.session"));
     state.persist().await?;
     state.log("INFO", "Аккаунт Kick отключён.").await;
-    state.emit_state().await;
+    state.emit_full_state().await;
     Ok(json!({"ok":true}))
 }
 
@@ -5526,6 +5712,7 @@ async fn add_channel(login: String, state: State<'_, AppState>) -> Result<Value,
         } else {
             let _ = app_state.refresh_profiles().await;
         }
+        app_state.emit_channels().await;
         app_state.emit_state().await;
     });
     Ok(json!({"ok":true,"login":login}))
@@ -5544,6 +5731,8 @@ async fn remove_channel(login: String, state: State<'_, AppState>) -> Result<Val
     }
     let _ = state.persist().await;
     state.log("INFO",format!("Канал удалён: @{}",login)).await;
+    state.emit_channels().await;
+    state.emit_state().await;
     Ok(json!({"ok":true}))
 }
 
@@ -5578,6 +5767,8 @@ async fn edit_channel(old_login: String, new_login: String, state: State<'_, App
     let _ = state.refresh_profiles().await;
     let _ = state.refresh_kick_profiles().await;
     state.log("INFO",format!("Логин канала изменён: @{}",new_login)).await;
+    state.emit_channels().await;
+    state.emit_state().await;
     Ok(json!({"ok":true}))
 }
 
@@ -5599,6 +5790,7 @@ async fn reorder_channels(order: Vec<String>, state: State<'_, AppState>) -> Res
         inner.config.channels = normalized;
     }
     let _ = state.persist().await;
+    state.emit_channels().await;
     state.emit_state().await;
     Ok(json!({"ok":true}))
 }
@@ -5929,6 +6121,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            get_runtime_state,
             check_updates,
             install_update,
             open_twitch_activation,

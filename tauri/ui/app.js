@@ -38,10 +38,10 @@ closeCircle: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'
 
 const I18N = {
 ru: {
-searchChannels:"Поиск каналов...",navChannels:"Каналы",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navSettings:"Настройки",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",demoProfile:"Не подключён",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",channelsTitle:"Каналы",channelsSubtitle:"Twitch и Kick: реальные эфиры, фарм и Drops через Rust-бэкенд.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",dropChannelHere:"Перетащи канал сюда",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя изменять список каналов во время фарма. Сначала останови фарм.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"• НЕ ПОДКЛЮЧЁН",kickApiError:"• ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Кампании и награды подключённых аккаунтов Twitch и Kick.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Данные загружаются из инвентаря Twitch.",followersTitle:"Фолловеры",followersSubtitle:"Список подписок подключённых аккаунтов Twitch и Kick.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Подписки аккаунтов Twitch и Kick",settingsTitle:"Настройки",settingsSubtitle:"Подключение Twitch и Kick, параметры фарма и приложение.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"АККАУНТ НЕ ПОДКЛЮЧЁН",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Подключи аккаунт Kick для профиля, подписок, фарма и Drops.",kickConnectedDemo:"KICK НЕ ПОДКЛЮЧЁН",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",makePredictions:"Автоматически участвовать в прогнозах",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Информация о версии приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",interfaceSounds:"Звуки интерфейса",soundVolume:"Громкость звуков",minimizeTray:"Сворачивать в трей",autoStart:"Запускать фарм автоматически",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",aboutTitle:"О проекте",aboutSubtitle:"Twitch Farming — приложение для Twitch и Kick, фарма очков и Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Открыть репозиторий GitHub",aboutBackendStatus:"Авторизация, эфиры, Channel Points, Drops, подписки и прогнозы обрабатываются Rust backend.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В очереди",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из списка фарма.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи Twitch-логины, ссылки twitch.tv, Kick-логины kick:slug или ссылки kick.com, по одному на строку.",channelInputHint:"Например: shroud\\nxqc\\nsummit1g",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй Twitch-каналы кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Программа автоматически выбирает до двух каналов в эфире и меняет слоты по приоритету списка.","На вкладке Drops отображаются кампании, награды и реальный прогресс инвентаря Twitch.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Нажми «Запустить фарм» на вкладке «Каналы», чтобы начать просмотр."],toastFarmStarted:"Twitch-фарм запущен.",toastFarmStopped:"Twitch-фарм остановлен.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Данные Twitch обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён и сохранён.",toastDemo:"Функция недоступна.",toastLogsCleared:"Журнал очищен.",claim:"Забрать",dropClaimed:"Награда получена.",noDrops:"Активных Twitch Drops нет.",connectForDrops:"Подключи Twitch для загрузки Drops.",noFollowers:"Подписок Twitch не найдено.",connectForFollowers:"Подключи Twitch для загрузки фолловеров.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Состояние Twitch обновлено."
+searchChannels:"Поиск каналов...",navChannels:"Каналы",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navSettings:"Настройки",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",demoProfile:"Не подключён",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",channelsTitle:"Каналы",channelsSubtitle:"Twitch и Kick: реальные эфиры, фарм и Drops через Rust-бэкенд.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",dropChannelHere:"Перетащи канал сюда",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя изменять список каналов во время фарма. Сначала останови фарм.",farmSettingsBlocked:"Остановите фарм, чтобы изменить этот параметр.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"• НЕ ПОДКЛЮЧЁН",kickApiError:"• ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Кампании и награды подключённых аккаунтов Twitch и Kick.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Данные загружаются из инвентаря Twitch.",followersTitle:"Фолловеры",followersSubtitle:"Список подписок подключённых аккаунтов Twitch и Kick.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Подписки аккаунтов Twitch и Kick",settingsTitle:"Настройки",settingsSubtitle:"Подключение Twitch и Kick, параметры фарма и приложение.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"АККАУНТ НЕ ПОДКЛЮЧЁН",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Подключи аккаунт Kick для профиля, подписок, фарма и Drops.",kickConnectedDemo:"KICK НЕ ПОДКЛЮЧЁН",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",makePredictions:"Автоматически участвовать в прогнозах",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Информация о версии приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",interfaceSounds:"Звуки интерфейса",soundVolume:"Громкость звуков",minimizeTray:"Сворачивать в трей",autoStart:"Запускать фарм автоматически",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",aboutTitle:"О проекте",aboutSubtitle:"Twitch Farming — приложение для Twitch и Kick, фарма очков и Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Открыть репозиторий GitHub",aboutBackendStatus:"Авторизация, эфиры, Channel Points, Drops, подписки и прогнозы обрабатываются Rust backend.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В очереди",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из списка фарма.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи Twitch-логины, ссылки twitch.tv, Kick-логины kick:slug или ссылки kick.com, по одному на строку.",channelInputHint:"Например: shroud\\nxqc\\nsummit1g",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй Twitch-каналы кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Программа автоматически выбирает до двух каналов в эфире и меняет слоты по приоритету списка.","На вкладке Drops отображаются кампании, награды и реальный прогресс инвентаря Twitch.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Нажми «Запустить фарм» на вкладке «Каналы», чтобы начать просмотр."],toastFarmStarted:"Twitch-фарм запущен.",toastFarmStopped:"Twitch-фарм остановлен.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Данные Twitch обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён и сохранён.",toastDemo:"Функция недоступна.",toastLogsCleared:"Журнал очищен.",claim:"Забрать",dropClaimed:"Награда получена.",noDrops:"Активных Twitch Drops нет.",connectForDrops:"Подключи Twitch для загрузки Drops.",noFollowers:"Подписок Twitch не найдено.",connectForFollowers:"Подключи Twitch для загрузки фолловеров.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Состояние Twitch обновлено."
 },
 en: {
-searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inventory",navFollowers:"Followers",navSettings:"Settings",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",demoProfile:"Not connected",notStarted:"NOT STARTED",running:"RUNNING",channelsTitle:"Channels",channelsSubtitle:"Real Twitch and Kick streams, farming and Drops through the Rust backend.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",dropChannelHere:"Drop a channel here",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"The channel list is locked while farming. Stop farming first.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"• NOT CONNECTED",kickApiError:"• API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Campaigns and rewards for connected Twitch and Kick accounts.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Campaign data is loaded from the Twitch inventory.",followersTitle:"Followers",followersSubtitle:"Follows for connected Twitch and Kick accounts.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Twitch and Kick follows",settingsTitle:"Settings",settingsSubtitle:"Twitch and Kick account connections, farming behavior and application options.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"NOT CONNECTED",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect Kick to load your profile, follows, farming status and Drops.",kickConnectedDemo:"KICK NOT CONNECTED",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",makePredictions:"Automatically place prediction bets",updates:"UPDATES",updatesDesc:"Application version information.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",interfaceSounds:"Interface sounds",soundVolume:"Sound volume",minimizeTray:"Minimize to tray",autoStart:"Start farming automatically",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",aboutTitle:"About",aboutSubtitle:"Twitch Farming supports Twitch and Kick point farming and Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Open GitHub repository",aboutBackendStatus:"Account connections, streams, points, Drops, follows and predictions are handled by the Rust backend.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"Queued",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the farming list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter Twitch logins, twitch.tv links, kick:slug values or kick.com links, one per line.",channelInputHint:"For example: shroud\\nxqc\\nsummit1g",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add Twitch channels with the Add channel button or from your follows on the Followers tab.","The app automatically selects up to two live channels for viewing slots and rotates through the priority list.","The Drops tab shows campaign rewards and real progress from your Twitch inventory.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Channels tab to begin."],toastFarmStarted:"Twitch farming started.",toastFarmStopped:"Twitch farming stopped.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Twitch data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This feature is unavailable.",toastLogsCleared:"Log cleared.",claim:"Claim",dropClaimed:"Reward claimed.",noDrops:"No active Twitch Drops.",connectForDrops:"Connect Twitch to load Drops.",noFollowers:"No Twitch follows found.",connectForFollowers:"Connect Twitch to load followers.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Twitch state refreshed."
+searchChannels:"Search channels...",navChannels:"Channels",navDrops:"Drops inventory",navFollowers:"Followers",navSettings:"Settings",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",demoProfile:"Not connected",notStarted:"NOT STARTED",running:"RUNNING",channelsTitle:"Channels",channelsSubtitle:"Real Twitch and Kick streams, farming and Drops through the Rust backend.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",dropChannelHere:"Drop a channel here",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"The channel list is locked while farming. Stop farming first.",farmSettingsBlocked:"Stop farming to change this setting.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"• NOT CONNECTED",kickApiError:"• API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Campaigns and rewards for connected Twitch and Kick accounts.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Campaign data is loaded from the Twitch inventory.",followersTitle:"Followers",followersSubtitle:"Follows for connected Twitch and Kick accounts.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Twitch and Kick follows",settingsTitle:"Settings",settingsSubtitle:"Twitch and Kick account connections, farming behavior and application options.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"NOT CONNECTED",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect Kick to load your profile, follows, farming status and Drops.",kickConnectedDemo:"KICK NOT CONNECTED",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",makePredictions:"Automatically place prediction bets",updates:"UPDATES",updatesDesc:"Application version information.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",interfaceSounds:"Interface sounds",soundVolume:"Sound volume",minimizeTray:"Minimize to tray",autoStart:"Start farming automatically",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",aboutTitle:"About",aboutSubtitle:"Twitch Farming supports Twitch and Kick point farming and Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Open GitHub repository",aboutBackendStatus:"Account connections, streams, points, Drops, follows and predictions are handled by the Rust backend.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"Queued",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the farming list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter Twitch logins, twitch.tv links, kick:slug values or kick.com links, one per line.",channelInputHint:"For example: shroud\\nxqc\\nsummit1g",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add Twitch channels with the Add channel button or from your follows on the Followers tab.","The app automatically selects up to two live channels for viewing slots and rotates through the priority list.","The Drops tab shows campaign rewards and real progress from your Twitch inventory.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Channels tab to begin."],toastFarmStarted:"Twitch farming started.",toastFarmStopped:"Twitch farming stopped.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Twitch data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This feature is unavailable.",toastLogsCleared:"Log cleared.",claim:"Claim",dropClaimed:"Reward claimed.",noDrops:"No active Twitch Drops.",connectForDrops:"Connect Twitch to load Drops.",noFollowers:"No Twitch follows found.",connectForFollowers:"Connect Twitch to load followers.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Twitch state refreshed."
 }
 };
 
@@ -55,7 +55,7 @@ const money = value => Number(value || 0).toLocaleString(state.language === "ru"
 const state = {
 language:localStorage.getItem("tf-language") || "ru",
 statusText:"",
-renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:""},
+renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:""},dataSignatures:{followers:"",drops:"",logs:""},followersRevision:0,sortedFollowersRevision:-1,sortedFollowers:[],followersVisibleCount:60,followerQueryKey:null,logsRevision:0,logsVisibleCount:200,logsFilterKey:null,lockNoticeAt:0,lastRuntimeChannelSignature:"",
 channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchSlots:[],
 running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
 dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
@@ -117,6 +117,10 @@ showToast(String(error));
 }
 }
 
+function isFarmActive() {
+return Boolean(state.running || state.twitchFarmRunning || state.kickFarmRunning);
+}
+
 function isControlInteracting(element) {
 return Boolean(element && (document.activeElement === element || element.matches(":active")));
 }
@@ -137,8 +141,24 @@ state.authCode = snapshot.auth_code || "";
 state.authUrl = snapshot.auth_url || "https://www.twitch.tv/activate";
 state.accountProfile = snapshot.account_profile || {};
 state.channels = Array.isArray(snapshot.channel_profiles) ? snapshot.channel_profiles.map(item => ({...item,id:item.login,platform:item.platform || (String(item.login || "").startsWith("kick:") ? "kick" : "twitch"),live:Boolean(item.is_live),name:item.display_name || item.login,balance:Number(item.balance || 0),currency_name:item.currency_name || (String(item.login || "").startsWith("kick:") ? "KICK POINTS" : "Channel Points"),currency_icon_url:item.currency_icon_url || "",avatar_url:item.avatar_url || "",avatar_data_url:item.avatar_data_url || ""})) : [];
-state.followers = Array.isArray(snapshot.followers) ? snapshot.followers.map((item,index) => ({...item,name:item.display_name || item.login,platform:item.platform || "twitch",live:Boolean(item.is_live),tone:index % 4,added:(snapshot.channels || []).includes(item.login),avatar_data_url:item.avatar_data_url || ""})) : [];
-state.drops = Array.isArray(snapshot.drops) ? snapshot.drops : [];
+const followerData = Array.isArray(snapshot.followers) ? snapshot.followers : [];
+const followerSignature = followerData.map(item => [item.login,item.display_name,item.platform,item.is_live,item.game_name,item.avatar_url,(item.avatar_data_url || "").length].join("|")).join("\u001e");
+if (followerSignature !== state.dataSignatures.followers) {
+state.dataSignatures.followers = followerSignature;
+state.followers = followerData.map((item,index) => ({...item,name:item.display_name || item.login,platform:item.platform || "twitch",live:Boolean(item.is_live),tone:index % 4,added:(snapshot.channels || []).includes(item.login),avatar_data_url:item.avatar_data_url || ""}));
+state.followersRevision += 1;
+state.sortedFollowersRevision = -1;
+state.followersVisibleCount = 60;
+state.followerQueryKey = null;
+state.renderCache.followers = "";
+}
+const dropData = Array.isArray(snapshot.drops) ? snapshot.drops : [];
+const dropSignature = dropData.map(drop => [drop.id,drop.platform,drop.status,(drop.rewards || []).map(reward => [reward.id,reward.progress,reward.received,reward.claimable,reward.drop_instance_id,(reward.image_data_url || "").length].join(":")).join(",")].join("|")).join("\u001e");
+if (dropSignature !== state.dataSignatures.drops) {
+state.dataSignatures.drops = dropSignature;
+state.drops = dropData;
+state.renderCache.drops = "";
+}
 state.watchSlots = Array.isArray(snapshot.watch_slots) ? snapshot.watch_slots : [];
 state.slots = [state.watchSlots[0] || null,state.watchSlots[1] || null];
 state.kickSlots = Array.isArray(snapshot.kick_watch_slots) ? snapshot.kick_watch_slots : [];
@@ -165,7 +185,16 @@ state.appSettings = snapshot.app_settings || {};
 state.betSettings = snapshot.bet_settings || {};
 state.customPresets = snapshot.custom_presets || {};
 state.selectedPreset = snapshot.selected_preset || "Оптимальный";
-state.logs = Array.isArray(snapshot.logs) ? snapshot.logs : [];
+const logData = Array.isArray(snapshot.logs) ? snapshot.logs : [];
+const logSignature = logData.map(line => [line.time,line.level,line.message].join("|")).join("\u001e");
+if (logSignature !== state.dataSignatures.logs) {
+state.dataSignatures.logs = logSignature;
+state.logs = logData;
+state.logsRevision += 1;
+state.logsVisibleCount = 200;
+state.logsFilterKey = null;
+state.renderCache.logs = "";
+}
 state.rewards = Array.isArray(snapshot.rewards) ? snapshot.rewards : [];
 state.events = Array.isArray(snapshot.events) ? snapshot.events : [];
 if (snapshot.language && !state.settingsSavePending && !isControlInteracting(document.getElementById("settingsLanguage")) && !isControlInteracting(document.getElementById("languageSelect"))) state.language = snapshot.language;
@@ -260,7 +289,8 @@ const appIds = {minimize_to_tray:"settingMinimizeTray",auto_start_farm:"settingA
 Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = Boolean(state.appSettings[key]);});
 const pointsTotal = document.getElementById("pointsTotal");
 if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
-renderBetSettings();
+if (document.getElementById("page-bets").classList.contains("active")) renderBetSettings();
+else syncBetLockState();
 syncFarmControls();
 renderChannels();
 renderSlots();
@@ -268,6 +298,108 @@ renderDrops();
 renderFollowers();
 renderLogs();
 renderFeeds();
+}
+
+function applyBackendDelta(delta) {
+if (!delta || typeof delta !== "object") return;
+const wasFarmActive = isFarmActive();
+if (delta.running !== undefined) state.running = Boolean(delta.running);
+if (delta.twitch_farm_running !== undefined) state.twitchFarmRunning = Boolean(delta.twitch_farm_running);
+if (delta.kick_farm_running !== undefined) state.kickFarmRunning = Boolean(delta.kick_farm_running);
+if (delta.kick_farm_status !== undefined) state.kickFarmStatus = String(delta.kick_farm_status || "");
+if (Array.isArray(delta.watch_slots)) {
+state.watchSlots = delta.watch_slots;
+state.slots = [state.watchSlots[0] || null,state.watchSlots[1] || null];
+}
+if (Array.isArray(delta.kick_watch_slots)) state.kickSlots = delta.kick_watch_slots;
+if (delta.session_started_at !== undefined) state.sessionStartedAt = Number(delta.session_started_at || 0);
+if (delta.status_text !== undefined) state.statusText = String(delta.status_text || "");
+if (delta.gained_total !== undefined) state.gainedTotal = Number(delta.gained_total || 0);
+if (delta.event_total !== undefined) state.eventTotal = Number(delta.event_total || 0);
+if (delta.authenticated !== undefined) state.authenticated = Boolean(delta.authenticated);
+if (delta.auth_state !== undefined) state.authState = delta.auth_state || "idle";
+if (delta.auth_error !== undefined) state.authError = delta.auth_error || "";
+if (delta.auth_code !== undefined) state.authCode = delta.auth_code || "";
+if (delta.auth_url !== undefined) state.authUrl = delta.auth_url || "https://www.twitch.tv/activate";
+if (delta.account_profile !== undefined) state.accountProfile = {...state.accountProfile,...(delta.account_profile || {}),avatar_data_url:state.accountProfile.avatar_data_url || ""};
+if (delta.kick_authenticated !== undefined) state.kickAuthenticated = Boolean(delta.kick_authenticated);
+if (delta.kick_username !== undefined) state.kickUsername = delta.kick_username || "";
+if (delta.kick_account_profile !== undefined) state.kickProfile = {...state.kickProfile,...(delta.kick_account_profile || {}),avatar_data_url:state.kickProfile.avatar_data_url || ""};
+if (delta.kick_auth_state !== undefined) state.kickAuthState = delta.kick_auth_state || "idle";
+if (delta.kick_auth_code !== undefined) state.kickAuthCode = delta.kick_auth_code || "";
+if (delta.kick_auth_url !== undefined) state.kickAuthUrl = delta.kick_auth_url || "";
+if (delta.kick_auth_qr !== undefined) state.kickAuthQr = delta.kick_auth_qr || "";
+if (delta.kick_auth_error !== undefined) state.kickAuthError = delta.kick_auth_error || "";
+if (Array.isArray(delta.channel_runtime)) {
+const runtimeSignature = JSON.stringify(delta.channel_runtime.map(item => [item.login,item.display_name,item.avatar_url,item.is_live,item.viewer_count,item.game_name,item.stream_title,item.balance,item.currency_name,item.currency_icon_url,item.watch_state,item.watch_detail,item.error]));
+if (runtimeSignature !== state.lastRuntimeChannelSignature) {
+const previous = new Map(state.channels.map(channel => [String(channel.login || channel.id || "").toLowerCase(),channel]));
+state.channels = delta.channel_runtime.map(runtime => {
+const old = previous.get(String(runtime.login || runtime.id || "").toLowerCase()) || {};
+return {...old,...runtime,id:runtime.login || runtime.id,platform:runtime.platform || old.platform || "twitch",name:runtime.display_name || runtime.login,live:Boolean(runtime.is_live),avatar_data_url:old.avatar_data_url || "",currency_icon_data_url:old.currency_icon_data_url || ""};
+});
+state.lastRuntimeChannelSignature = runtimeSignature;
+state.renderCache.channels = "";
+state.renderCache.slots = "";
+}
+}
+if (!state.settingsSavePending) {
+if (delta.options) state.options = delta.options;
+if (delta.app_settings) state.appSettings = delta.app_settings;
+if (delta.bet_settings) state.betSettings = delta.bet_settings;
+if (delta.custom_presets) state.customPresets = delta.custom_presets;
+if (delta.selected_preset) state.selectedPreset = delta.selected_preset;
+if (delta.language && !isControlInteracting(document.getElementById("settingsLanguage")) && !isControlInteracting(document.getElementById("languageSelect"))) state.language = delta.language;
+if (delta.sound_enabled !== undefined && !isControlInteracting(document.getElementById("soundToggle"))) state.soundEnabled = Boolean(delta.sound_enabled);
+if (delta.sound_volume !== undefined && !isControlInteracting(document.getElementById("soundVolume"))) state.soundVolume = Number(delta.sound_volume);
+}
+const pointsTotal = document.getElementById("pointsTotal");
+if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
+const profile = state.accountProfile || {};
+const username = state.authenticated ? (profile.display_name || profile.login || "АККАУНТ ПОДКЛЮЧЁН") : "АККАУНТ НЕ ПОДКЛЮЧЁН";
+const sidebarName = document.getElementById("sidebarAccountName");
+const sidebarSubtitle = document.getElementById("sidebarAccountSubtitle");
+if (sidebarName) sidebarName.textContent = username;
+if (sidebarSubtitle) sidebarSubtitle.textContent = state.authenticated ? "TWITCH · ПОДКЛЮЧЁН" : "Подключи аккаунт Twitch";
+const twitchIdentityName = document.getElementById("twitchIdentityName");
+const twitchIdentityStatus = document.getElementById("twitchIdentityStatus");
+if (twitchIdentityName) twitchIdentityName.textContent = state.authenticated ? "@" + (profile.login || "") : "Не подключён";
+if (twitchIdentityStatus) twitchIdentityStatus.textContent = state.authenticated ? "АККАУНТ ПОДКЛЮЧЁН" : (state.authError || "Ожидает подключения");
+const kickProfile = state.kickProfile || {};
+const kickIdentityName = document.getElementById("kickIdentityName");
+const kickIdentityStatus = document.getElementById("kickIdentityStatus");
+if (kickIdentityName) kickIdentityName.textContent = state.kickAuthenticated ? "@" + (state.kickUsername || kickProfile.display_name || "") : "Kick";
+if (kickIdentityStatus) kickIdentityStatus.textContent = state.kickAuthenticated ? "ПОДКЛЮЧЁН КАК @" + (state.kickUsername || kickProfile.display_name || "") : (state.kickAuthError || "KICK НЕ ПОДКЛЮЧЁН");
+const disconnectTwitch = document.getElementById("disconnectTwitch");
+const connectTwitch = document.getElementById("twitchLoginBtn");
+const connectKick = document.getElementById("kickLoginBtn");
+const disconnectKick = document.getElementById("disconnectKick");
+if (disconnectTwitch) disconnectTwitch.disabled = !state.authenticated || isFarmActive();
+if (connectTwitch) connectTwitch.disabled = isFarmActive() || state.authState === "running";
+if (connectKick) connectKick.disabled = isFarmActive() || state.kickAuthState === "running" || state.kickAuthState === "waiting";
+if (disconnectKick) disconnectKick.disabled = !state.kickAuthenticated || isFarmActive();
+const twitchAuthPanel = document.getElementById("twitchAuthCodePanel");
+const twitchAuthCode = document.getElementById("twitchAuthCode");
+const twitchAuthLink = document.getElementById("twitchAuthLink");
+const twitchAuthMessage = document.getElementById("twitchAuthMessage");
+if (twitchAuthPanel) twitchAuthPanel.hidden = !(state.authCode && !state.authenticated);
+if (twitchAuthCode) twitchAuthCode.textContent = state.authCode;
+if (twitchAuthLink) twitchAuthLink.href = state.authUrl || "https://www.twitch.tv/activate";
+if (twitchAuthMessage) twitchAuthMessage.textContent = state.authError || (state.authState === "waiting" ? "Ожидаю подтверждения этого кода в Twitch." : state.authState === "running" ? "Подключение к Twitch…" : "");
+const kickPanel = document.getElementById("kickAuthCodePanel");
+const kickCode = document.getElementById("kickAuthCode");
+const kickQr = document.getElementById("kickAuthQr");
+const kickMessage = document.getElementById("kickAuthMessage");
+if (kickPanel) kickPanel.hidden = !(state.kickAuthCode && !state.kickAuthenticated);
+if (kickCode) kickCode.textContent = state.kickAuthCode;
+if (kickQr) {
+if (state.kickAuthQr && !state.kickAuthenticated) {kickQr.src = state.kickAuthQr;kickQr.hidden = false;}
+else {kickQr.removeAttribute("src");kickQr.hidden = true;}
+}
+if (kickMessage) kickMessage.textContent = state.kickAuthError || (state.kickAuthState === "waiting" ? "Ожидаю подтверждения на телефоне в приложении Kick." : state.kickAuthState === "completed" ? "Аккаунт Kick подключён." : "");
+syncFarmControls();
+if (wasFarmActive !== isFarmActive()) renderFollowers();
+if (document.getElementById("page-bets").classList.contains("active") && (delta.bet_settings || delta.custom_presets || delta.selected_preset)) renderBetSettings();
 }
 
 function collectBetSettings() {
@@ -291,12 +423,21 @@ filter_value:numberValue("betFilterValue",200)
 };
 }
 
-function renderBetSettings() {
-const disabled = state.running;
-["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","savePreset","deletePreset"].forEach(id => {
+function syncBetLockState() {
+const disabled = isFarmActive();
+["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","presetName","savePreset","deletePreset"].forEach(id => {
 const element = document.getElementById(id);
 if (element) element.disabled = disabled;
 });
+document.querySelectorAll("#page-bets .preset-card,#page-bets .bet-grid .setting-card").forEach(card => {
+card.classList.toggle("farm-locked",disabled);
+card.setAttribute("aria-disabled",String(disabled));
+card.title = disabled ? T("farmSettingsBlocked") : "";
+});
+}
+
+function renderBetSettings() {
+syncBetLockState();
 if (state.betFormDirty) return;
 const settings = state.betSettings || {};
 const values = {
@@ -340,6 +481,15 @@ if (!state.backendReady) showToast(String(error));
 }
 }
 
+async function pullRuntimeState() {
+try {
+const delta = await invokeBackend("get_runtime_state");
+applyBackendDelta(delta);
+} catch (error) {
+if (!state.backendReady) showToast(String(error));
+}
+}
+
 async function initializeBackend() {
 if (!window.__TAURI__ || !window.__TAURI__.core) {
 showToast("Приложение должно запускаться через Twitch Farming.exe.");
@@ -347,10 +497,93 @@ return;
 }
 if (window.__TAURI__.event && window.__TAURI__.event.listen) {
 await window.__TAURI__.event.listen("backend-state",event => applyBackendState(event.payload));
+await window.__TAURI__.event.listen("backend-delta",event => applyBackendDelta(event.payload));
+await window.__TAURI__.event.listen("backend-channels",event => {
+const payload = event.payload || {};
+const profiles = Array.isArray(payload.channel_profiles) ? payload.channel_profiles : [];
+const old = new Map(state.channels.map(channel => [String(channel.login || channel.id || "").toLowerCase(),channel]));
+state.channels = profiles.map(item => {
+const previous = old.get(String(item.login || "").toLowerCase()) || {};
+return {...previous,...item,id:item.login,platform:item.platform || (String(item.login || "").startsWith("kick:") ? "kick" : "twitch"),live:Boolean(item.is_live),name:item.display_name || item.login,balance:Number(item.balance || 0),currency_name:item.currency_name || (String(item.login || "").startsWith("kick:") ? "KICK POINTS" : "Channel Points"),avatar_data_url:item.avatar_data_url || previous.avatar_data_url || "",currency_icon_data_url:item.currency_icon_data_url || previous.currency_icon_data_url || ""};
+});
+state.lastRuntimeChannelSignature = "";
+state.renderCache.channels = "";
+state.renderCache.slots = "";
+renderChannels();
+renderSlots();
+});
+await window.__TAURI__.event.listen("backend-followers",event => {
+const payload = event.payload || {};
+const data = Array.isArray(payload.followers) ? payload.followers : [];
+state.dataSignatures.followers = data.map(item => [item.login,item.display_name,item.platform,item.is_live,item.game_name,item.avatar_url,(item.avatar_data_url || "").length].join("|")).join("\u001e");
+state.followers = data.map((item,index) => ({...item,name:item.display_name || item.login,platform:item.platform || "twitch",live:Boolean(item.is_live),tone:index % 4,avatar_data_url:item.avatar_data_url || ""}));
+state.followersRevision += 1;
+state.sortedFollowersRevision = -1;
+state.followersVisibleCount = 60;
+state.followerQueryKey = null;
+state.renderCache.followers = "";
+const followersStatus = document.getElementById("followersStatus");
+if (followersStatus) followersStatus.textContent = state.authenticated || state.kickAuthenticated ? "Список подписок подключённых аккаунтов." : "Подключи Twitch или Kick для загрузки подписок.";
+renderFollowers();
+});
+await window.__TAURI__.event.listen("backend-drops",event => {
+const payload = event.payload || {};
+state.drops = Array.isArray(payload.drops) ? payload.drops : [];
+state.dataSignatures.drops = state.drops.map(drop => [drop.id,drop.platform,drop.status,(drop.rewards || []).map(reward => [reward.id,reward.progress,reward.received,reward.claimable,reward.drop_instance_id,(reward.image_data_url || "").length].join(":")).join(",")].join("|")).join("\u001e");
+const dropsUpdated = document.getElementById("dropsUpdated");
+if (dropsUpdated && payload.drops_updated_at) dropsUpdated.textContent = new Date(Number(payload.drops_updated_at) * 1000).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US");
+state.renderCache.drops = "";
+renderDrops();
+});
+await window.__TAURI__.event.listen("avatar-cache-updated",event => {
+const images = Array.isArray(event.payload) ? event.payload : [];
+let channelsChanged = false;
+let followersChanged = false;
+let dropsChanged = false;
+images.forEach(item => {
+const url = String(item.url || "");
+const dataUrl = String(item.data_url || "");
+if (!url || !dataUrl) return;
+state.channels.forEach(channel => {
+if (channel.avatar_url === url) {channel.avatar_data_url = dataUrl;channelsChanged = true;}
+if (channel.currency_icon_url === url) {channel.currency_icon_data_url = dataUrl;channelsChanged = true;}
+});
+state.followers.forEach(follower => {
+if (follower.avatar_url === url) {follower.avatar_data_url = dataUrl;followersChanged = true;}
+});
+state.drops.forEach(drop => {
+if (drop.image_url === url) {drop.image_data_url = dataUrl;dropsChanged = true;}
+(drop.rewards || []).forEach(reward => {if (reward.image_url === url) {reward.image_data_url = dataUrl;dropsChanged = true;}});
+(drop.streamers || []).forEach(streamer => {if (streamer.avatar_url === url) {streamer.avatar_data_url = dataUrl;dropsChanged = true;}});
+});
+state.rewards.forEach(reward => {
+if (reward.currency_icon === url || reward.icon_url === url) reward.icon_data_url = dataUrl;
+});
+if (state.accountProfile.avatar_url === url) state.accountProfile.avatar_data_url = dataUrl;
+if (state.kickProfile.avatar_url === url) state.kickProfile.avatar_data_url = dataUrl;
+});
+if (channelsChanged) {state.renderCache.channels = "";state.renderCache.slots = "";renderChannels();renderSlots();}
+if (followersChanged) {state.followersRevision += 1;state.sortedFollowersRevision = -1;state.renderCache.followers = "";renderFollowers();}
+if (dropsChanged) {state.renderCache.drops = "";renderDrops();}
+if (state.accountProfile.avatar_data_url) {
+const image = '<img src="' + escapeHTML(state.accountProfile.avatar_data_url) + '" alt="">';
+const sidebarAvatar = document.getElementById("sidebarAvatar");
+const twitchAvatar = document.getElementById("twitchAvatar");
+if (sidebarAvatar) sidebarAvatar.innerHTML = image;
+if (twitchAvatar) twitchAvatar.innerHTML = image;
+}
+if (state.kickProfile.avatar_data_url) {
+const kickAvatar = document.getElementById("kickAvatar");
+if (kickAvatar) kickAvatar.innerHTML = '<img src="' + escapeHTML(state.kickProfile.avatar_data_url) + '" alt="">';
+}
+if (images.length) {state.renderCache.feeds = "";renderFeeds();}
+});
+
 await window.__TAURI__.event.listen("twitch-event",event => {
 const item = event.payload || {};
 const log = {time:item.time || new Date().toLocaleTimeString("en-GB",{hour12:false}),level:item.level || "INFO",message:String(item.message || "")};
 state.logs = [...state.logs.slice(-499),log];
+state.logsRevision += 1;
 if (document.getElementById("page-logs").classList.contains("active")) renderLogs();
 if (item.feed) {
 state.events = [...state.events.slice(-99),{message:log.message,kind:String(log.level).toLowerCase(),time:log.time}];
@@ -365,7 +598,7 @@ renderFeeds();
 });
 }
 await pullBackendState();
-state.statePollId = window.setInterval(pullBackendState,12000);
+state.statePollId = window.setInterval(pullRuntimeState,15000);
 }
 function applyIcons() {
 document.querySelectorAll("[data-icon]").forEach(element => {
@@ -412,19 +645,20 @@ scheduleSettingsSave(false);
 playSound("select");
 }
 
-function showToast(message) {
+function showToast(message,sound = "notification") {
 const toast = document.getElementById("toast");
 toast.textContent = message;
 toast.classList.add("show");
 clearTimeout(state.toastId);
 state.toastId = setTimeout(() => toast.classList.remove("show"),2600);
-playSound("notification");
+if (sound) playSound(sound);
 }
 
 function addLog(level,message) {
 const now = new Date();
 const time = now.toLocaleTimeString("en-GB",{hour12:false});
 state.logs.unshift({time,level,message});
+state.logsRevision += 1;
 renderLogs();
 if (level === "ERROR") playSound("error");
 else if (level === "SUCCESS") playSound("success");
@@ -432,6 +666,7 @@ else if (level === "REWARD" || level === "DROP") playSound("reward");
 }
 
 function renderFeeds() {
+if (!document.getElementById("page-channels").classList.contains("active")) return;
 const signature = JSON.stringify([state.rewards.map(item => [item.title,item.description,item.currency_icon,(item.icon_data_url || "").length]),state.events.map(item => typeof item === "string" ? item : [item.message,item.kind,item.time]),state.language]);
 if (signature === state.renderCache.feeds) return;
 state.renderCache.feeds = signature;
@@ -455,6 +690,7 @@ return '<div class="qt-event-row ' + kind + '">' + escapeHTML(message) + '</div>
 }).join("") : '<div class="qt-feed-empty">' + T("noEvents") + '</div>';
 }
 function renderChannels() {
+if (!document.getElementById("page-channels").classList.contains("active")) return;
 const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
 const channelSignature = state.channels.map(channel => [channel.id,channel.login,channel.display_name,channel.platform,channel.is_live,channel.live,channel.balance,channel.points,channel.currency_name,channel.currency_icon_url,(channel.currency_icon_data_url || "").length,channel.avatar_url,(channel.avatar_data_url || "").length,channel.watchState,channel.watch_state,channel.watchDetail,channel.watch_detail,channel.queued,channel.loading,channel.temporary,channel.watch,channel.game_name,channel.game,channel.viewer_count,channel.viewers]);
@@ -532,6 +768,7 @@ grid.querySelectorAll(".slot-avatar img").forEach(image => image.addEventListene
 }
 
 function renderSlots() {
+if (!document.getElementById("page-channels").classList.contains("active")) return;
 const channelSignature = state.channels.map(channel => [channel.id,channel.login,channel.platform,channel.display_name,channel.avatar_url,(channel.avatar_data_url || "").length,channel.balance,channel.currency_name,channel.currency_icon_url,(channel.currency_icon_data_url || "").length,channel.is_live,channel.watchState,channel.watch_state]);
 const signature = JSON.stringify([channelSignature,state.slots,state.kickSlots,state.running,state.kickFarmRunning,state.kickFarmStatus,state.language]);
 if (signature === state.renderCache.slots) return;
@@ -572,10 +809,11 @@ showToast(String(error));
 }
 state.selectedToMove = null;
 state.channelMoveHint = null;
-await pullBackendState();
+await pullRuntimeState();
 showToast(T("toastMoved"));
 }
 function syncFarmControls() {
+syncBetLockState();
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
 const status = document.getElementById("titleStatus");
 status.classList.toggle("running",state.running);
@@ -600,19 +838,20 @@ renderSlots();
 
 async function toggleFarm() {
 try {
-if (state.running) {
+if (isFarmActive()) {
 await invokeBackend("stop_farm");
 showToast(T("toastFarmStopped"));
 } else {
 await invokeBackend("start_farm");
 showToast(T("toastFarmStarted"));
 }
-await pullBackendState();
+await pullRuntimeState();
 } catch (error) {
 showToast(String(error));
 }
 }
 function renderDrops() {
+if (!document.getElementById("page-drops").classList.contains("active")) return;
 const dropSignature = state.drops.map(drop => [drop.id,drop.platform,drop.game,drop.title,drop.description,drop.status,drop.watch,drop.image_url,(drop.image_data_url || "").length,(drop.rewards || []).map(reward => [reward.id,reward.name,reward.progress,reward.minutes_required,reward.minutes_watched,reward.received,reward.claimable,reward.drop_instance_id,reward.image_url,(reward.image_data_url || "").length]),(drop.streamers || []).map(streamer => [streamer.login,streamer.display_name,streamer.viewer_count,streamer.avatar_url,(streamer.avatar_data_url || "").length])]);
 const signature = JSON.stringify([dropSignature,state.dropFilter,state.authenticated,state.kickAuthenticated,state.language]);
 if (signature === state.renderCache.drops) return;
@@ -648,15 +887,47 @@ return '<article class="campaign-card"><div class="campaign-head"><div class="ca
 if (!active.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated || state.kickAuthenticated ? T("noDrops") : T("connectForDrops")) + '</div>';
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.classList.toggle("active",button.dataset.dropFilter === state.dropFilter));
 }
+function reconcileHtmlList(container,items,keyFn,htmlFn) {
+const existing = new Map();
+Array.from(container.children).forEach(node => {
+if (node.dataset.listKey) existing.set(node.dataset.listKey,node);
+else node.remove();
+});
+let cursor = container.firstElementChild;
+items.forEach((item,index) => {
+const key = String(keyFn(item,index));
+const rendered = htmlFn(item,index);
+let node = existing.get(key);
+if (node && node.__renderedHtml !== rendered) {
+const wasCursor = node === cursor;
+const template = document.createElement("template");
+template.innerHTML = rendered.trim();
+const replacement = template.content.firstElementChild;
+replacement.dataset.listKey = key;
+replacement.__renderedHtml = rendered;
+node.replaceWith(replacement);
+node = replacement;
+if (wasCursor) cursor = replacement;
+} else if (!node) {
+const template = document.createElement("template");
+template.innerHTML = rendered.trim();
+node = template.content.firstElementChild;
+node.dataset.listKey = key;
+node.__renderedHtml = rendered;
+}
+if (node !== cursor) container.insertBefore(node,cursor);
+if (cursor === node) cursor = cursor.nextElementSibling;
+existing.delete(key);
+});
+existing.forEach(node => node.remove());
+}
+
 function renderFollowers() {
-const grid = document.getElementById("followersGrid");
 if (!document.getElementById("page-followers").classList.contains("active")) return;
+const grid = document.getElementById("followersGrid");
 const q = document.getElementById("followerInput").value.trim().toLowerCase();
-const followerSignature = state.followers.map(follower => [follower.login,follower.display_name,follower.platform,follower.is_live,follower.game_name,follower.avatar_url,(follower.avatar_data_url || "").length]);
-const signature = JSON.stringify([followerSignature,state.channels.map(channel => channel.login),state.running,state.language,q]);
-if (signature === state.renderCache.followers) return;
-state.renderCache.followers = signature;
-const sorted = state.followers.slice().sort((first,second) => {
+if (state.sortedFollowersRevision !== state.followersRevision) {
+state.sortedFollowers = state.followers.slice().sort((first,second) => {
 const liveOrder = Number(Boolean(second.is_live)) - Number(Boolean(first.is_live));
 if (liveOrder) return liveOrder;
 const firstPlatform = first.platform === "kick" || String(first.login).startsWith("kick:") ? 1 : 0;
@@ -666,9 +937,28 @@ const firstName = String(first.display_name || first.login || "");
 const secondName = String(second.display_name || second.login || "");
 return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || String(first.login).localeCompare(String(second.login));
 });
-const visible = sorted.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
+state.sortedFollowersRevision = state.followersRevision;
+state.followerQueryKey = null;
+}
+if (state.followerQueryKey !== q) {
+state.followerQueryKey = q;
+state.followersVisibleCount = 60;
+}
+const filtered = state.sortedFollowers.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
+const visible = filtered.slice(0,state.followersVisibleCount);
+const channelSignature = state.channels.map(channel => channel.login).join("|");
+const renderSignature = [state.followersRevision,q,state.followersVisibleCount,channelSignature,isFarmActive(),state.language].join("::");
+if (renderSignature === state.renderCache.followers) return;
+state.renderCache.followers = renderSignature;
 document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
-grid.innerHTML = visible.map((follower,index) => {
+if (!visible.length) {
+grid.replaceChildren();
+const empty = document.createElement("div");
+empty.className = "empty-state";
+empty.textContent = state.followers.length ? T("noChannelsFound") : (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers"));
+grid.appendChild(empty);
+} else {
+reconcileHtmlList(grid,visible,(follower) => follower.login,(follower,index) => {
 const login = follower.login;
 const platform = follower.platform === "kick" || String(login).startsWith("kick:") ? "kick" : "twitch";
 const displayLogin = String(login).replace(/^kick:/,"");
@@ -676,25 +966,75 @@ const added = state.channels.some(item => item.login === login);
 const meta = [platform.toUpperCase(),"@" + displayLogin];
 if (follower.is_live && follower.game_name) meta.push(String(follower.game_name).slice(0,28));
 const liveBadge = follower.is_live ? '<span class="follower-live">● ' + T("live") + '</span>' : "";
-const button = '<button class="follower-add ' + (added ? "added" : "") + '" data-follow-add="' + escapeHTML(login) + '" aria-label="' + escapeHTML(T(added ? "addedLabel" : "add")) + '"' + (added || state.running ? " disabled" : "") + '>' + svgIcon(added ? "check" : "plus") + '<span>' + T(added ? "addedLabel" : "add") + '</span></button>';
+const button = '<button class="follower-add ' + (added ? "added" : "") + '" data-follow-add="' + escapeHTML(login) + '" aria-label="' + escapeHTML(T(added ? "addedLabel" : "add")) + '"' + (added || isFarmActive() ? " disabled" : "") + '>' + svgIcon(added ? "check" : "plus") + '<span>' + T(added ? "addedLabel" : "add") + '</span></button>';
 const avatarUrl = follower.avatar_data_url || follower.avatar_url || "";
-const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : escapeHTML(String(follower.display_name || login).slice(0,1).toUpperCase());
+const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="" loading="lazy">' : escapeHTML(String(follower.display_name || login).slice(0,1).toUpperCase());
 return '<article class="follower-card ' + (added ? "added " : "") + (follower.is_live ? "live" : "") + '"><div class="follower-avatar tone-' + (index % 4) + '">' + avatar + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.display_name || login) + '</strong><span class="follower-platform-badge ' + platform + '">' + platform.toUpperCase() + '</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
-}).join("");
-if (!visible.length) grid.innerHTML = '<div class="empty-state">' + (state.followers.length ? T("noChannelsFound") : (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers"))) + '</div>';
+});
+grid.querySelectorAll(".follower-avatar img:not([data-error-bound])").forEach(image => {
+image.dataset.errorBound = "true";
+image.addEventListener("error",() => {image.style.display = "none";},{once:true});
+});
 }
+const pagination = document.getElementById("followersPagination");
+pagination.replaceChildren();
+if (filtered.length > visible.length) {
+const button = document.createElement("button");
+button.className = "button button-secondary";
+button.type = "button";
+button.textContent = state.language === "ru" ? "Показать ещё (" + (filtered.length - visible.length) + ")" : "Load more (" + (filtered.length - visible.length) + ")";
+button.addEventListener("click",() => {
+state.followersVisibleCount += 60;
+state.renderCache.followers = "";
+renderFollowers();
+});
+pagination.appendChild(button);
+}
+}
+
 function renderLogs() {
+if (!document.getElementById("page-logs").classList.contains("active")) return;
 const search = document.getElementById("logSearch").value.trim().toLowerCase();
 const level = document.getElementById("logLevel").value;
-const signature = JSON.stringify([state.logs.map(line => [line.time,line.level,line.message]),search,level,state.language]);
-if (signature === state.renderCache.logs) return;
-state.renderCache.logs = signature;
+const filterKey = search + "|" + level;
+if (state.logsFilterKey !== filterKey) {
+state.logsFilterKey = filterKey;
+state.logsVisibleCount = 200;
+}
 const filtered = state.logs.filter(line => {
-const matchesText = !search || line.message.toLowerCase().includes(search);
+const message = String(line.message || "").toLowerCase();
+const matchesText = !search || message.includes(search);
 const matchesLevel = level === "all" || (level === "important" ? line.level === "INFO" || line.level === "WARNING" || line.level === "ERROR" : line.level === level);
 return matchesText && matchesLevel;
 });
-document.getElementById("logOutput").innerHTML = filtered.map(line => '<div class="log-line"><span class="log-time">' + escapeHTML(line.time) + '</span><span class="log-level ' + escapeHTML(line.level) + '">' + escapeHTML(line.level) + '</span><span class="log-message">' + escapeHTML(line.message) + '</span></div>').join("");
+const visible = filtered.slice(-state.logsVisibleCount);
+const renderSignature = [state.logsRevision,filterKey,state.logsVisibleCount].join("::");
+if (renderSignature === state.renderCache.logs) return;
+state.renderCache.logs = renderSignature;
+const occurrences = new Map();
+const entries = visible.map(line => {
+const base = [line.time,line.level,line.message].join("|");
+const index = occurrences.get(base) || 0;
+occurrences.set(base,index + 1);
+return {key:base + "|" + index,line};
+});
+const output = document.getElementById("logOutput");
+if (!entries.length) output.replaceChildren();
+else reconcileHtmlList(output,entries,item => item.key,item => '<div class="log-line"><span class="log-time">' + escapeHTML(item.line.time) + '</span><span class="log-level ' + escapeHTML(item.line.level) + '">' + escapeHTML(item.line.level) + '</span><span class="log-message">' + escapeHTML(item.line.message) + '</span></div>');
+const pagination = document.getElementById("logsPagination");
+pagination.replaceChildren();
+if (filtered.length > visible.length) {
+const button = document.createElement("button");
+button.className = "button button-secondary";
+button.type = "button";
+button.textContent = state.language === "ru" ? "Показать ещё (" + (filtered.length - visible.length) + ")" : "Load older (" + (filtered.length - visible.length) + ")";
+button.addEventListener("click",() => {
+state.logsVisibleCount += 200;
+state.renderCache.logs = "";
+renderLogs();
+});
+pagination.appendChild(button);
+}
 }
 
 function openModal(title,message,content,actions) {
@@ -758,7 +1098,7 @@ added += 1;
 showToast(String(error));
 }
 }
-await pullBackendState();
+await pullRuntimeState();
 if (added) showToast(T("toastAdded"));
 else showToast(T("toastNoChannels"));
 }
@@ -780,7 +1120,7 @@ closeModal();
 if (!newLogin) return;
 try {
 await invokeBackend("edit_channel",{oldLogin:channel.login,newLogin});
-await pullBackendState();
+await pullRuntimeState();
 showToast(T("toastSaved"));
 } catch (error) {
 showToast(String(error));
@@ -802,7 +1142,7 @@ document.getElementById("confirmRemove").addEventListener("click",async () => {
 closeModal();
 try {
 await invokeBackend("remove_channel",{login:channel.login});
-await pullBackendState();
+await pullRuntimeState();
 showToast(T("toastRemoved"));
 } catch (error) {
 showToast(String(error));
@@ -812,10 +1152,11 @@ showToast(String(error));
 function showPage(page) {
 document.querySelectorAll(".page").forEach(section => section.classList.toggle("active",section.dataset.page === page));
 document.querySelectorAll(".nav-button").forEach(button => button.classList.toggle("active",button.dataset.page === page));
-if (page === "channels") renderChannels();
+if (page === "channels") {renderChannels();renderSlots();renderFeeds();}
 if (page === "drops") renderDrops();
 if (page === "followers") renderFollowers();
 if (page === "logs") renderLogs();
+if (page === "bets") renderBetSettings();
 } 
 
 function tutorialStart() {
@@ -1237,7 +1578,7 @@ document.querySelectorAll("#page-settings .switch-row input").forEach(input => i
 if (input.id !== "soundToggle") scheduleSettingsSave(false);
 }));
 document.getElementById("refreshDrops").addEventListener("click",async () => {
-try { await invokeBackend("refresh_drops"); await pullBackendState(); showToast(T("toastUpdated")); }
+try { await invokeBackend("refresh_drops"); showToast(T("toastUpdated")); }
 catch (error) { showToast(String(error)); }
 });
 document.querySelectorAll("[data-drop-filter]").forEach(button => button.addEventListener("click",() => {
@@ -1245,21 +1586,39 @@ state.dropFilter = button.dataset.dropFilter;
 renderDrops();
 }));
 document.getElementById("refreshFollowers").addEventListener("click",async () => {
-try { await invokeBackend("refresh_followers"); await pullBackendState(); showToast(T("toastUpdated")); }
+try { await invokeBackend("refresh_followers"); showToast(T("toastUpdated")); }
 catch (error) { showToast(String(error)); }
 });
-document.getElementById("followerInput").addEventListener("input",renderFollowers);
+document.getElementById("followerInput").addEventListener("input",() => {state.renderCache.followers = "";renderFollowers();});
+document.getElementById("page-bets").addEventListener("pointerdown",event => {
+const locked = event.target.closest(".farm-locked");
+if (!locked || !isFarmActive()) return;
+event.preventDefault();
+const now = performance.now();
+if (now - state.lockNoticeAt < 500) return;
+state.lockNoticeAt = now;
+showToast(T("farmSettingsBlocked"),"error");
+},true);
+document.getElementById("page-bets").addEventListener("click",event => {
+const locked = event.target.closest(".farm-locked");
+if (!locked || !isFarmActive()) return;
+event.preventDefault();
+const now = performance.now();
+if (now - state.lockNoticeAt < 500) return;
+state.lockNoticeAt = now;
+showToast(T("farmSettingsBlocked"),"error");
+},true);
 document.getElementById("filterToggle").addEventListener("change",event => document.getElementById("filterFields").classList.toggle("enabled",event.target.checked));
-document.getElementById("logSearch").addEventListener("input",renderLogs);
-document.getElementById("logLevel").addEventListener("change",renderLogs);
-document.getElementById("clearLogs").addEventListener("click",() => {state.logs = [];renderLogs();});
+document.getElementById("logSearch").addEventListener("input",() => {state.renderCache.logs = "";renderLogs();});
+document.getElementById("logLevel").addEventListener("change",() => {state.renderCache.logs = "";renderLogs();});
+document.getElementById("clearLogs").addEventListener("click",() => {state.logs = [];state.logsRevision += 1;state.renderCache.logs = "";renderLogs();});
 document.getElementById("savePreset").addEventListener("click",async () => {
 const name = document.getElementById("presetName").value.trim();
 try {
 await invokeBackend("save_bet_preset",{name,settings:collectBetSettings()});
 state.betFormDirty = false;
 document.getElementById("presetName").value = "";
-await pullBackendState();
+await pullRuntimeState();
 showToast(T("toastSaved"));
 } catch (error) { showToast(String(error)); }
 });
@@ -1268,7 +1627,7 @@ const name = document.getElementById("betPreset").value;
 try {
 await invokeBackend("delete_bet_preset",{name});
 state.betFormDirty = false;
-await pullBackendState();
+await pullRuntimeState();
 showToast(T("toastSaved"));
 } catch (error) { showToast(String(error)); }
 });
@@ -1276,7 +1635,7 @@ document.getElementById("betPreset").addEventListener("change",async event => {
 try {
 await invokeBackend("select_bet_preset",{name:event.target.value});
 state.betFormDirty = false;
-await pullBackendState();
+await pullRuntimeState();
 } catch (error) { showToast(String(error)); }
 });
 document.querySelectorAll("#page-bets .bet-grid input,#page-bets .bet-grid select").forEach(element => {
@@ -1288,7 +1647,7 @@ document.getElementById("twitchLoginBtn").addEventListener("click",async () => {
 const username = document.getElementById("twitchUsername").value.trim();
 try {
 const result = await invokeBackend("twitch_login_start",{username});
-await pullBackendState();
+await pullRuntimeState();
 if (!result || !result.verification_uri) {
 showToast(result && result.message || "Не удалось начать вход в Twitch.");
 return;
@@ -1302,13 +1661,13 @@ try {
 const result = await invokeBackend("twitch_login_poll");
 state.authPollInterval = Math.max(1,Number(result && result.interval || state.authPollInterval || 5));
 delay = state.authPollInterval * 1000;
-await pullBackendState();
+await pullRuntimeState();
 if (state.authenticated || state.authState === "failed") {
 state.authPollId = null;
 return;
 }
 } catch (error) {
-await pullBackendState();
+await pullRuntimeState();
 if (state.authState === "failed") {
 state.authPollId = null;
 showToast(String(error));
@@ -1318,7 +1677,7 @@ return;
 state.authPollId = setTimeout(pollAuthorization,delay);
 };
 state.authPollId = setTimeout(pollAuthorization,state.authPollInterval * 1000);
-} catch (error) { showToast(String(error));await pullBackendState(); }
+} catch (error) { showToast(String(error));await pullRuntimeState(); }
 });
 document.getElementById("copyTwitchAuthCode").addEventListener("click",() => copyActivationCode(state.authCode,true));
 document.getElementById("twitchAuthLink").addEventListener("click",event => {
@@ -1328,7 +1687,7 @@ openTwitchActivation(state.authUrl);
 document.getElementById("kickLoginBtn").addEventListener("click",async () => {
 try {
 const result = await invokeBackend("kick_login_start");
-await pullBackendState();
+await pullRuntimeState();
 if (!result || !result.verification_url || !result.qr_data_url || !result.user_code) {
 showToast("Не удалось начать подключение Kick.");
 return;
@@ -1341,13 +1700,13 @@ try {
 const result = await invokeBackend("kick_login_poll");
 state.kickAuthPollInterval = Math.max(2,Number(result && result.interval || state.kickAuthPollInterval || 5));
 delay = state.kickAuthPollInterval * 1000;
-await pullBackendState();
+await pullRuntimeState();
 if (state.kickAuthenticated || state.kickAuthState === "failed") {
 state.kickAuthPollId = null;
 return;
 }
 } catch (error) {
-await pullBackendState();
+await pullRuntimeState();
 if (state.kickAuthState === "failed") {
 state.kickAuthPollId = null;
 showToast(String(error));
@@ -1359,7 +1718,7 @@ state.kickAuthPollId = setTimeout(pollKickAuthorization,delay);
 state.kickAuthPollId = setTimeout(pollKickAuthorization,state.kickAuthPollInterval * 1000);
 } catch (error) {
 showToast(String(error));
-await pullBackendState();
+await pullRuntimeState();
 }
 });
 document.getElementById("disconnectKick").addEventListener("click",async () => {
@@ -1367,7 +1726,7 @@ try {
 await invokeBackend("kick_logout");
 if (state.kickAuthPollId) clearTimeout(state.kickAuthPollId);
 state.kickAuthPollId = null;
-await pullBackendState();
+await pullRuntimeState();
 } catch (error) {
 showToast(String(error));
 }
@@ -1479,7 +1838,7 @@ if (state.running || state.kickFarmRunning) {showToast(T("toastMoveBlocked"));re
 dropChannel.disabled = true;
 try {
 await invokeBackend("add_drop_channel_to_farm",{login:dropChannel.dataset.dropChannel,campaignId:dropChannel.dataset.dropCampaign});
-await pullBackendState();
+await pullRuntimeState();
 showToast("Канал добавлен во временный Drops-фарм.");
 } catch (error) {
 showToast(String(error));
@@ -1489,7 +1848,7 @@ dropChannel.disabled = false;
 const claim = event.target.closest("[data-claim-drop]");
 if (claim) {
 claim.disabled = true;
-try {await invokeBackend("claim_drop",{dropInstanceId:claim.dataset.claimDrop});await pullBackendState();showToast(T("dropClaimed"));}
+try {await invokeBackend("claim_drop",{dropInstanceId:claim.dataset.claimDrop});await pullRuntimeState();showToast(T("dropClaimed"));}
 catch (error) {showToast(String(error));claim.disabled = false;}
 }
 if (event.target.closest("button,.nav-button,.filter-button,.follower-add,select")) {

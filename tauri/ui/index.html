@@ -110,6 +110,7 @@
 <div class="followers-toolbar"><button class="button button-primary" id="refreshFollowers"><span data-icon="refresh"></span><span data-i18n="refresh">Обновить</span></button><input id="followerInput" class="field follower-input" placeholder="Поиск фолловеров..." data-i18n-placeholder="followerPlaceholder"></div>
 <div class="status-line"><span id="followersStatus">Подключи Twitch для загрузки подписок.</span><span class="status-separator">·</span><span id="followerCount">0 каналов</span></div>
 <div class="followers-grid" id="followersGrid"></div>
+<div class="list-pagination" id="followersPagination"></div>
 </div>
 </section>
 <section class="page" id="page-settings" data-page="settings">
@@ -193,6 +194,7 @@
 <div class="page-body logs-body">
 <div class="logs-toolbar"><input class="field" id="logSearch" placeholder="Фильтр по тексту..." data-i18n-placeholder="filterText"><select class="field" id="logLevel"><option value="important">INFO / Важные</option><option value="all">Все уровни</option><option value="INFO">INFO</option><option value="WARNING">WARNING</option><option value="ERROR">ERROR</option><option value="DEBUG">DEBUG</option></select><button class="button button-secondary" id="clearLogs"><span data-icon="trash"></span><span data-i18n="clearLog">Очистить журнал</span></button></div>
 <div class="log-output" id="logOutput"></div>
+<div class="list-pagination" id="logsPagination"></div>
 </div>
 </section>
 <section class="page" id="page-about" data-page="about">
