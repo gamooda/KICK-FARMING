@@ -162,6 +162,7 @@ struct PredictionState {
     bet_placed: bool,
     bet_submitting: bool,
     bet_confirmed: bool,
+    result_handled: bool,
     decision_index: Option<usize>,
     decision_amount: u64,
 }
@@ -1732,7 +1733,7 @@ impl AppState {
                 return;
             }
             let minimum_points = settings.get("minimum_points").and_then(Value::as_u64).unwrap_or(0);
-            if balance < minimum_points {
+            if balance <= minimum_points {
                 self.log("INFO", format!("Прогноз @{} пропущен: {} Channel Points, минимум {}.", login, balance, minimum_points)).await;
                 return;
             }
@@ -1762,6 +1763,7 @@ impl AppState {
                 bet_placed: false,
                 bet_submitting: false,
                 bet_confirmed: false,
+                result_handled: false,
                 decision_index: None,
                 decision_amount: 0,
             };
@@ -1830,7 +1832,7 @@ impl AppState {
             return Err("Не удалось разместить прогноз: аккаунт Twitch отключён.".to_string());
         }
         let minimum_points = settings.get("minimum_points").and_then(Value::as_u64).unwrap_or(0);
-        if balance < minimum_points {
+        if balance <= minimum_points {
             self.log("INFO", format!("Прогноз @{} пропущен: баланс {} ниже минимума {}.", prediction.login, balance, minimum_points)).await;
             return Ok(false);
         }
@@ -1849,11 +1851,24 @@ impl AppState {
         let odds_percentages = odds.iter().map(|value| if *value == 0.0 { 0.0 } else { 100.0 / *value }).collect::<Vec<_>>();
         let strategy = settings.get("strategy").and_then(Value::as_str).unwrap_or("SMART");
         let highest = |values: &[f64]| -> usize {
-            values.iter().enumerate().max_by(|left, right| left.1.partial_cmp(right.1).unwrap_or(std::cmp::Ordering::Equal)).map(|item| item.0).unwrap_or(0)
+            let mut selected = 0usize;
+            for index in 1..values.len() {
+                if values[index] > values[selected] {
+                    selected = index;
+                }
+            }
+            selected
         };
         let lowest = |values: &[f64]| -> usize {
-            values.iter().enumerate().min_by(|left, right| left.1.partial_cmp(right.1).unwrap_or(std::cmp::Ordering::Equal)).map(|item| item.0).unwrap_or(0)
+            let mut selected = 0usize;
+            for index in 1..values.len() {
+                if values[index] < values[selected] {
+                    selected = index;
+                }
+            }
+            selected
         };
+        let numbered = |number: usize| if count > number { number } else { 0 };
         let top_points = prediction.outcomes.iter().map(|outcome| outcome.top_points as f64).collect::<Vec<_>>();
         let choice = match strategy {
             "MOST_VOTED" => highest(&prediction.outcomes.iter().map(|outcome| outcome.total_users as f64).collect::<Vec<_>>()),
@@ -1861,14 +1876,14 @@ impl AppState {
             "LOWER_ODDS" => lowest(&odds),
             "PERCENTAGE" => highest(&odds_percentages),
             "SMART_MONEY" => highest(&top_points),
-            "NUMBER_1" => 0,
-            "NUMBER_2" => 1.min(count - 1),
-            "NUMBER_3" => 2.min(count - 1),
-            "NUMBER_4" => 3.min(count - 1),
-            "NUMBER_5" => 4.min(count - 1),
-            "NUMBER_6" => 5.min(count - 1),
-            "NUMBER_7" => 6.min(count - 1),
-            "NUMBER_8" => 7.min(count - 1),
+            "NUMBER_1" => numbered(0),
+            "NUMBER_2" => numbered(1),
+            "NUMBER_3" => numbered(2),
+            "NUMBER_4" => numbered(3),
+            "NUMBER_5" => numbered(4),
+            "NUMBER_6" => numbered(5),
+            "NUMBER_7" => numbered(6),
+            "NUMBER_8" => numbered(7),
             "RANDOM" => (unix_now() as usize) % count,
             _ => {
                 if count >= 2 && (percentages[0] - percentages[1]).abs() < settings.get("percentage_gap").and_then(Value::as_f64).unwrap_or(20.0) {
@@ -1994,16 +2009,17 @@ impl AppState {
                 self.log("SUCCESS", format!("Twitch подтвердил ставку прогноза @{} · {}.", login, event_id)).await;
             }
         } else if kind == "prediction-result" {
-            let (login, title, amount, confirmed) = {
+            let (login, title, amount, confirmed, result_handled) = {
                 let inner = self.inner.lock().await;
                 inner.predictions.get(&event_id).map(|prediction| (
                     prediction.login.clone(),
                     prediction.title.clone(),
                     prediction.decision_amount,
-                    prediction.bet_confirmed
+                    prediction.bet_confirmed,
+                    prediction.result_handled
                 )).unwrap_or_default()
             };
-            if !confirmed {
+            if !confirmed || result_handled {
                 return;
             }
             let result = prediction_data.get("result").unwrap_or(&Value::Null);
@@ -2013,6 +2029,7 @@ impl AppState {
             {
                 let mut inner = self.inner.lock().await;
                 if let Some(prediction) = inner.predictions.get_mut(&event_id) {
+                    prediction.result_handled = true;
                     prediction.status = "RESOLVED".to_string();
                 }
             }

@@ -37,7 +37,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.event.workflow_run.run_number }}
-          name: Twitch Farming Tauri UI v1.0.${{ github.event.workflow_run.run_number }}
+          name: Twitch Farming v1.0.${{ github.event.workflow_run.run_number }}
           target_commitish: ${{ github.event.workflow_run.head_sha }}
           prerelease: true
           make_latest: false
