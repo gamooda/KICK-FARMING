@@ -1594,6 +1594,14 @@ impl AppState {
             profile.error.clear();
             self.inner.lock().await.profiles.insert(login.clone(), profile);
         }
+        let avatar_urls = {
+            let inner = self.inner.lock().await;
+            channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| {
+                [profile.avatar_url.clone(), profile.currency_icon_url.clone()]
+            }).filter(|url| url.starts_with("https://")).collect::<Vec<_>>()
+        };
+        self.cache_avatars(avatar_urls.clone()).await;
+        self.emit_cached_images(avatar_urls).await;
         self.persist().await?;
         self.emit_state().await;
         Ok(())
@@ -2324,10 +2332,15 @@ impl AppState {
                 inner.profiles.insert(login.clone(), profile);
             }
         }
-        {
+        let avatar_urls = {
             let mut inner = self.inner.lock().await;
             inner.last_profile_update = unix_now();
-        }
+            inner.profiles.values().flat_map(|profile| {
+                [profile.avatar_url.clone(), profile.currency_icon_url.clone()]
+            }).filter(|url| url.starts_with("https://")).collect::<Vec<_>>()
+        };
+        self.cache_avatars(avatar_urls.clone()).await;
+        self.emit_cached_images(avatar_urls).await;
         let _ = self.refresh_kick_profiles().await;
         let _ = self.persist().await;
         self.emit_state().await;
