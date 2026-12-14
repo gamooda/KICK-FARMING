@@ -36,6 +36,7 @@ const HASH_DROP_CLAIM: &str = "a455deea71bdc9015b78eb49f4acfbce8baa7ccbedd28e549
 const HASH_AVAILABLE_DROPS: &str = "9a62a09bce5b53e26e64a671e530bc599cb6aab1e5ba3cbd5d85966d3940716f";
 const HASH_MOMENT_CLAIM: &str = "e2d67415aead910f7f9ceb45a77b750a1e1d9622c936d832328a0689e054db62";
 const HASH_JOIN_RAID: &str = "c6a332a86d1087fbbb1a8623aa01bd1313d2386e7c63be60fdb2d1901f01a4ae";
+const HASH_MAKE_PREDICTION: &str = "b44682ecc88358817009f20e69d75081b1e58825bb40aa53d5dbadcc17c881d8";
 const HASH_PLAYBACK: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
 const HASH_STREAM_LIVE: &str = "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea";
 const DEVICE_SCOPES: &str = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows";
@@ -138,6 +139,32 @@ struct DropCampaign {
     rewards: Vec<DropReward>,
 }
 
+#[derive(Clone)]
+struct PredictionOutcome {
+    id: String,
+    title: String,
+    color: String,
+    total_users: u64,
+    total_points: u64,
+    top_points: u64,
+}
+
+#[derive(Clone)]
+struct PredictionState {
+    event_id: String,
+    channel_id: String,
+    login: String,
+    title: String,
+    status: String,
+    created_at: u64,
+    prediction_window_seconds: f64,
+    outcomes: Vec<PredictionOutcome>,
+    bet_placed: bool,
+    bet_confirmed: bool,
+    decision_index: Option<usize>,
+    decision_amount: u64,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct StoredSession {
     access_token: String,
@@ -165,6 +192,8 @@ struct PersistedConfig {
     options: BTreeMap<String, bool>,
     app_settings: BTreeMap<String, bool>,
     bet_settings: Value,
+    custom_presets: BTreeMap<String, Value>,
+    selected_preset: String,
     channel_points_branding: HashMap<String, Value>,
     language: String,
     sound_enabled: bool,
@@ -205,6 +234,8 @@ impl Default for PersistedConfig {
                 "filter_condition":"GT",
                 "filter_value":200
             }),
+            custom_presets: BTreeMap::new(),
+            selected_preset: "Оптимальный".to_string(),
             channel_points_branding: HashMap::new(),
             language: "ru".to_string(),
             sound_enabled: true,
@@ -228,6 +259,7 @@ struct Inner {
     profiles: HashMap<String, ChannelProfile>,
     followers: Vec<Follower>,
     drops: Vec<DropCampaign>,
+    predictions: HashMap<String, PredictionState>,
     rewards: Vec<Value>,
     events: Vec<Value>,
     logs: Vec<Value>,
@@ -294,6 +326,7 @@ impl AppState {
                 profiles,
                 followers: config.cached_followers.clone(),
                 drops: config.cached_drops.clone(),
+                predictions: HashMap::new(),
                 rewards: Vec::new(),
                 events: Vec::new(),
                 logs: Vec::new(),
@@ -384,6 +417,8 @@ impl AppState {
             "options": inner.config.options,
             "app_settings": inner.config.app_settings,
             "bet_settings": inner.config.bet_settings,
+            "custom_presets": inner.config.custom_presets,
+            "selected_preset": inner.config.selected_preset,
             "language": inner.config.language,
             "sound_enabled": inner.config.sound_enabled,
             "sound_volume": inner.config.sound_volume
@@ -1563,6 +1598,7 @@ impl AppState {
                     }
                     if options.get("make_predictions").copied().unwrap_or(true) {
                         topics.push(format!("predictions-channel-v1.{}", profile.channel_id));
+                        topics.push(format!("predictions-user-v1.{}", profile.channel_id));
                     }
                 }
             }
@@ -1595,7 +1631,7 @@ impl AppState {
             let mut sent = true;
             for topic in topics.iter() {
                 let mut data = json!({"topics":[topic]});
-                if topic.starts_with("community-points-user-v1.") {
+                if topic.starts_with("community-points-user-v1.") || topic.starts_with("predictions-user-v1.") {
                     data["auth_token"] = json!(token.clone());
                 }
                 let listen = json!({
@@ -1657,6 +1693,287 @@ impl AppState {
             if disconnected {
                 sleep(Duration::from_secs(5)).await;
             }
+        }
+    }
+
+    async fn handle_prediction_channel_message(&self, topic: &str, payload: &Value) {
+        let kind = payload.get("type").and_then(Value::as_str).unwrap_or_default();
+        let event = payload.get("data").and_then(|data| data.get("event")).cloned().unwrap_or(Value::Null);
+        if event.is_null() {
+            return;
+        }
+        let event_id = event.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        if event_id.is_empty() {
+            return;
+        }
+        let channel_id = topic.rsplit('.').next().unwrap_or_default().to_string();
+        if kind == "event-created" {
+            let status = event.get("status").and_then(Value::as_str).unwrap_or_default().to_string();
+            if status != "ACTIVE" {
+                return;
+            }
+            let (login, balance, settings, enabled, running) = {
+                let inner = self.inner.lock().await;
+                let profile = inner.profiles.values().find(|profile| profile.channel_id == channel_id);
+                let login = profile.map(|profile| profile.login.clone()).unwrap_or_default();
+                let balance = profile.map(|profile| profile.balance).unwrap_or(0);
+                (
+                    login,
+                    balance,
+                    inner.config.bet_settings.clone(),
+                    inner.config.options.get("make_predictions").copied().unwrap_or(true),
+                    inner.farm_running
+                )
+            };
+            if !enabled || !running || login.is_empty() {
+                return;
+            }
+            let minimum_points = settings.get("minimum_points").and_then(Value::as_u64).unwrap_or(0);
+            if balance < minimum_points {
+                self.log("INFO", format!("Прогноз @{} пропущен: {} Channel Points, минимум {}.", login, balance, minimum_points)).await;
+                return;
+            }
+            let outcomes = prediction_outcomes(event.get("outcomes"));
+            if outcomes.is_empty() {
+                return;
+            }
+            let created_at = prediction_created_at(event.get("created_at").and_then(Value::as_str).unwrap_or_default());
+            let window = event.get("prediction_window_seconds").and_then(Value::as_f64).unwrap_or(0.0).max(0.0);
+            if window <= 0.0 {
+                return;
+            }
+            let title = event.get("title").and_then(Value::as_str).unwrap_or("Twitch prediction").trim().to_string();
+            let delay = settings.get("delay").and_then(Value::as_f64).unwrap_or(6.0);
+            let delay_mode = settings.get("delay_mode").and_then(Value::as_str).unwrap_or("FROM_END");
+            let elapsed = unix_now().saturating_sub(created_at) as f64;
+            let wait = prediction_wait_seconds(window, delay, delay_mode, elapsed);
+            let prediction = PredictionState {
+                event_id: event_id.clone(),
+                channel_id,
+                login: login.clone(),
+                title: title.clone(),
+                status,
+                created_at,
+                prediction_window_seconds: window,
+                outcomes,
+                bet_placed: false,
+                bet_confirmed: false,
+                decision_index: None,
+                decision_amount: 0,
+            };
+            {
+                let mut inner = self.inner.lock().await;
+                if inner.predictions.get(&event_id).map(|item| item.bet_placed).unwrap_or(false) {
+                    return;
+                }
+                inner.predictions.insert(event_id.clone(), prediction);
+            }
+            self.log("INFO", format!("Новый прогноз Twitch для @{}: {}. Ставка через {:.1} сек.", login, title, wait)).await;
+            let state = self.clone();
+            tauri::async_runtime::spawn(async move {
+                sleep(Duration::from_secs_f64(wait)).await;
+                if let Err(error) = state.place_prediction_bet(&event_id).await {
+                    state.log("WARNING", error).await;
+                }
+            });
+        } else if kind == "event-updated" {
+            let outcomes = prediction_outcomes(event.get("outcomes"));
+            let status = event.get("status").and_then(Value::as_str).unwrap_or_default().to_string();
+            let mut inner = self.inner.lock().await;
+            if let Some(prediction) = inner.predictions.get_mut(&event_id) {
+                prediction.status = status;
+                if !prediction.bet_placed && !outcomes.is_empty() {
+                    prediction.outcomes = outcomes;
+                }
+            }
+        }
+    }
+
+    async fn place_prediction_bet(&self, event_id: &str) -> Result<bool, String> {
+        let (prediction, token, balance, settings, running, enabled) = {
+            let inner = self.inner.lock().await;
+            let prediction = match inner.predictions.get(event_id) {
+                Some(prediction) => prediction.clone(),
+                None => return Ok(false),
+            };
+            let balance = inner.profiles.get(&prediction.login).map(|profile| profile.balance).unwrap_or(0);
+            (
+                prediction,
+                inner.token.clone(),
+                balance,
+                inner.config.bet_settings.clone(),
+                inner.farm_running,
+                inner.config.options.get("make_predictions").copied().unwrap_or(true)
+            )
+        };
+        if !running || !enabled || prediction.bet_placed || prediction.status != "ACTIVE" {
+            return Ok(false);
+        }
+        if token.is_empty() {
+            return Err("Не удалось разместить прогноз: аккаунт Twitch отключён.".to_string());
+        }
+        let minimum_points = settings.get("minimum_points").and_then(Value::as_u64).unwrap_or(0);
+        if balance < minimum_points {
+            self.log("INFO", format!("Прогноз @{} пропущен: баланс {} ниже минимума {}.", prediction.login, balance, minimum_points)).await;
+            return Ok(false);
+        }
+        let count = prediction.outcomes.len();
+        if count == 0 {
+            return Ok(false);
+        }
+        let total_users = prediction.outcomes.iter().map(|outcome| outcome.total_users).sum::<u64>();
+        let total_points = prediction.outcomes.iter().map(|outcome| outcome.total_points).sum::<u64>();
+        let percentages = prediction.outcomes.iter().map(|outcome| {
+            if total_users == 0 { 0.0 } else { outcome.total_users as f64 * 100.0 / total_users as f64 }
+        }).collect::<Vec<_>>();
+        let odds = prediction.outcomes.iter().map(|outcome| {
+            if outcome.total_points == 0 { 0.0 } else { total_points as f64 / outcome.total_points as f64 }
+        }).collect::<Vec<_>>();
+        let odds_percentages = odds.iter().map(|value| if *value == 0.0 { 0.0 } else { 100.0 / *value }).collect::<Vec<_>>();
+        let strategy = settings.get("strategy").and_then(Value::as_str).unwrap_or("SMART");
+        let highest = |values: &[f64]| -> usize {
+            values.iter().enumerate().max_by(|left, right| left.1.partial_cmp(right.1).unwrap_or(std::cmp::Ordering::Equal)).map(|item| item.0).unwrap_or(0)
+        };
+        let lowest = |values: &[f64]| -> usize {
+            values.iter().enumerate().min_by(|left, right| left.1.partial_cmp(right.1).unwrap_or(std::cmp::Ordering::Equal)).map(|item| item.0).unwrap_or(0)
+        };
+        let top_points = prediction.outcomes.iter().map(|outcome| outcome.top_points as f64).collect::<Vec<_>>();
+        let choice = match strategy {
+            "MOST_VOTED" => highest(&prediction.outcomes.iter().map(|outcome| outcome.total_users as f64).collect::<Vec<_>>()),
+            "HIGH_ODDS" | "HIGHER_ODDS" => highest(&odds),
+            "LOWER_ODDS" => lowest(&odds),
+            "PERCENTAGE" => highest(&odds_percentages),
+            "SMART_MONEY" => highest(&top_points),
+            "NUMBER_1" => 0,
+            "NUMBER_2" => 1.min(count - 1),
+            "NUMBER_3" => 2.min(count - 1),
+            "NUMBER_4" => 3.min(count - 1),
+            "NUMBER_5" => 4.min(count - 1),
+            "NUMBER_6" => 5.min(count - 1),
+            "NUMBER_7" => 6.min(count - 1),
+            "NUMBER_8" => 7.min(count - 1),
+            "RANDOM" => (unix_now() as usize) % count,
+            _ => {
+                if count >= 2 && (percentages[0] - percentages[1]).abs() < settings.get("percentage_gap").and_then(Value::as_f64).unwrap_or(20.0) {
+                    highest(&odds)
+                } else {
+                    highest(&prediction.outcomes.iter().map(|outcome| outcome.total_users as f64).collect::<Vec<_>>())
+                }
+            }
+        };
+        let outcome = &prediction.outcomes[choice];
+        let mut amount = ((balance as f64 * settings.get("percentage").and_then(Value::as_f64).unwrap_or(5.0).max(0.0) / 100.0).floor() as u64)
+            .min(settings.get("max_points").and_then(Value::as_u64).unwrap_or(50000));
+        if settings.get("stealth_mode").and_then(Value::as_bool).unwrap_or(false) && amount >= outcome.top_points && outcome.top_points > 0 {
+            amount = outcome.top_points.saturating_sub(1 + unix_now() % 5);
+        }
+        if settings.get("filter_enabled").and_then(Value::as_bool).unwrap_or(false) {
+            let key = settings.get("filter_by").and_then(Value::as_str).unwrap_or("TOTAL_USERS");
+            let condition = settings.get("filter_condition").and_then(Value::as_str).unwrap_or("GT");
+            let filter_value = settings.get("filter_value").and_then(Value::as_f64).unwrap_or(200.0);
+            let selected_total = match key {
+                "TOTAL_USERS" => total_users as f64,
+                "TOTAL_POINTS" => total_points as f64,
+                "DECISION_USERS" | "TOTAL_USERS_DECISION" => outcome.total_users as f64,
+                "DECISION_POINTS" | "TOTAL_POINTS_DECISION" => outcome.total_points as f64,
+                "ODDS" => odds[choice],
+                "ODDS_PERCENTAGE" => odds_percentages[choice],
+                "PERCENTAGE_USERS" => percentages[choice],
+                "TOP_POINTS" => outcome.top_points as f64,
+                _ => total_users as f64,
+            };
+            let matches = match condition {
+                "GT" => selected_total > filter_value,
+                "LT" => selected_total < filter_value,
+                "GTE" => selected_total >= filter_value,
+                "LTE" => selected_total <= filter_value,
+                _ => false,
+            };
+            if !matches {
+                self.log("INFO", format!("Прогноз @{} пропущен фильтром {} {} {} (значение {}).", prediction.login, key, condition, filter_value, selected_total)).await;
+                return Ok(false);
+            }
+        }
+        if amount < 10 {
+            self.log("INFO", format!("Прогноз @{} пропущен: ставка {} ниже минимальных 10 Channel Points.", prediction.login, amount)).await;
+            return Ok(false);
+        }
+        let outcome_title = if outcome.title.is_empty() { format!("Вариант {}", choice + 1) } else { outcome.title.clone() };
+        let response = self.gql(&token, "MakePrediction", HASH_MAKE_PREDICTION, json!({
+            "input":{
+                "eventID":prediction.event_id,
+                "outcomeID":outcome.id,
+                "points":amount,
+                "transactionID":Uuid::new_v4().simple().to_string()
+            }
+        })).await?;
+        if let Some(errors) = response.get("errors").and_then(Value::as_array).filter(|items| !items.is_empty()) {
+            return Err(format!("Twitch отклонил ставку @{}: {}", prediction.login, errors[0].get("message").and_then(Value::as_str).unwrap_or("GraphQL error")));
+        }
+        let make_prediction = response.pointer("/data/makePrediction").ok_or("Twitch не подтвердил размещение прогноза.")?;
+        if !make_prediction.get("error").unwrap_or(&Value::Null).is_null() {
+            return Err(format!("Twitch не принял прогноз @{}: {}", prediction.login, make_prediction.pointer("/error/code").and_then(Value::as_str).unwrap_or("неизвестная ошибка")));
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            if let Some(event) = inner.predictions.get_mut(event_id) {
+                event.bet_placed = true;
+                event.decision_index = Some(choice);
+                event.decision_amount = amount;
+            }
+        }
+        self.log("SUCCESS", format!("Ставка @{}: {} Channel Points на «{}» · {}.", prediction.login, amount, outcome_title, prediction.title)).await;
+        Ok(true)
+    }
+
+    async fn handle_prediction_user_message(&self, payload: &Value) {
+        let kind = payload.get("type").and_then(Value::as_str).unwrap_or_default();
+        let data = payload.get("data").unwrap_or(&Value::Null);
+        let prediction_data = data.get("prediction").unwrap_or(&Value::Null);
+        let event_id = prediction_data.get("event_id").and_then(Value::as_str).unwrap_or_default().to_string();
+        if event_id.is_empty() {
+            return;
+        }
+        if kind == "prediction-made" {
+            let login = {
+                let mut inner = self.inner.lock().await;
+                if let Some(prediction) = inner.predictions.get_mut(&event_id) {
+                    prediction.bet_confirmed = true;
+                    prediction.login.clone()
+                } else {
+                    String::new()
+                }
+            };
+            if !login.is_empty() {
+                self.log("SUCCESS", format!("Twitch подтвердил ставку прогноза @{} · {}.", login, event_id)).await;
+            }
+        } else if kind == "prediction-result" {
+            let (login, title, amount, confirmed) = {
+                let inner = self.inner.lock().await;
+                inner.predictions.get(&event_id).map(|prediction| (
+                    prediction.login.clone(),
+                    prediction.title.clone(),
+                    prediction.decision_amount,
+                    prediction.bet_confirmed
+                )).unwrap_or_default()
+            };
+            if !confirmed {
+                return;
+            }
+            let result = prediction_data.get("result").unwrap_or(&Value::Null);
+            let result_type = result.get("type").and_then(Value::as_str).unwrap_or("UNKNOWN");
+            let points_won = result.get("points_won").and_then(Value::as_u64).unwrap_or(0);
+            let gained = if result_type == "REFUND" { 0i64 } else { points_won as i64 - amount as i64 };
+            {
+                let mut inner = self.inner.lock().await;
+                if let Some(prediction) = inner.predictions.get_mut(&event_id) {
+                    prediction.status = "RESOLVED".to_string();
+                }
+            }
+            let sign = if gained >= 0 { "+" } else { "" };
+            let level = if result_type == "WIN" { "SUCCESS" } else if result_type == "LOSE" { "WARNING" } else { "INFO" };
+            self.log(level, format!("Прогноз @{} завершён: {} · {} · результат {}{} Channel Points · {}.", login, title, result_type, sign, gained, points_won)).await;
+            self.reward(&format!("@{}", login), &format!("Прогноз {} · {}{} очков", result_type, sign, gained), "").await;
         }
     }
 
@@ -1748,9 +2065,9 @@ impl AppState {
                 }
             }
         } else if topic.starts_with("predictions-channel-v1.") {
-            if payload.get("type").and_then(Value::as_str) == Some("event-created") {
-                self.log("INFO","Обнаружено новое событие прогноза Twitch.").await;
-            }
+            self.handle_prediction_channel_message(topic, &payload).await;
+        } else if topic.starts_with("predictions-user-v1.") {
+            self.handle_prediction_user_message(&payload).await;
         } else if topic.starts_with("raid.") {
             if payload.get("type").and_then(Value::as_str) == Some("raid_update_v2") {
                 let raid_id = payload.pointer("/raid/id").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -1796,6 +2113,42 @@ struct WatchRuntime {
     spade_url: String,
     hls_url: String,
     seen_segments: HashSet<String>,
+}
+
+fn prediction_outcomes(value: Option<&Value>) -> Vec<PredictionOutcome> {
+    value.and_then(Value::as_array).map(|items| {
+        items.iter().filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            if id.is_empty() {
+                return None;
+            }
+            let top_points = item.get("top_predictors").and_then(Value::as_array).map(|predictors| {
+                predictors.iter().filter_map(|predictor| predictor.get("points").and_then(Value::as_u64)).max().unwrap_or(0)
+            }).unwrap_or(0);
+            Some(PredictionOutcome {
+                id,
+                title: item.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
+                color: item.get("color").and_then(Value::as_str).unwrap_or_default().to_string(),
+                total_users: item.get("total_users").and_then(Value::as_u64).unwrap_or(0),
+                total_points: item.get("total_points").and_then(Value::as_u64).unwrap_or(0),
+                top_points,
+            })
+        }).collect()
+    }).unwrap_or_default()
+}
+
+fn prediction_created_at(value: &str) -> u64 {
+    chrono::DateTime::parse_from_rfc3339(value).map(|date| date.timestamp().max(0) as u64).unwrap_or_else(|_| unix_now())
+}
+
+fn prediction_wait_seconds(window: f64, delay: f64, mode: &str, elapsed: f64) -> f64 {
+    let target = match mode {
+        "FROM_START" => delay.min(window),
+        "FROM_END" => (window - delay).max(0.0),
+        "PERCENTAGE" => window * delay,
+        _ => window,
+    };
+    (target - elapsed).max(0.0).min(3600.0)
 }
 
 fn unix_now() -> u64 {
