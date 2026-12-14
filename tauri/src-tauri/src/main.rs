@@ -2729,6 +2729,7 @@ impl AppState {
                         .collect::<Vec<_>>().join("; ");
                     self.log("INFO", format!("Выбраны активные слоты: {}", slot_text)).await;
                 }
+                self.emit_state().await;
             }
             if now.saturating_sub(last_points) >= 180 {
                 for login in channels.iter() {
