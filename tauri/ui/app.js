@@ -409,7 +409,7 @@ const rewards = state.rewards.slice(-5).reverse();
 rewardFeed.innerHTML = rewards.length ? rewards.map(item => {
 const title = item.title || item.channel || "Награда";
 const amount = item.description || [item.amount || "",item.currency || ""].filter(Boolean).join(" ") || item.channel || "";
-const iconUrl = item.currency_icon || item.icon_url || "";
+const iconUrl = item.icon_data_url || item.currency_icon || item.icon_url || "";
 const icon = iconUrl ? '<img src="' + escapeHTML(iconUrl) + '" alt="" draggable="false">' : svgIcon("coin");
 return '<div class="qt-reward-row"><div class="qt-reward-icon">' + icon + '</div><div class="qt-reward-details"><strong>' + escapeHTML(title) + '</strong><span>' + escapeHTML(amount) + '</span></div></div>';
 }).join("") : '<div class="qt-feed-empty">' + T("noRewards") + '</div>';

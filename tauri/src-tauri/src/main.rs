@@ -565,7 +565,15 @@ impl AppState {
             "gained_total": inner.gained_total,
             "event_total": inner.event_total,
             "events": inner.events,
-            "rewards": inner.rewards,
+            "rewards": inner.rewards.iter().map(|reward| {
+                let mut value = reward.clone();
+                if let Some(object) = value.as_object_mut() {
+                    let icon_url = object.get("currency_icon").or_else(|| object.get("icon_url")).and_then(Value::as_str).unwrap_or_default();
+                    let icon_data_url = inner.avatar_cache.get(icon_url).cloned().unwrap_or_default();
+                    object.insert("icon_data_url".to_string(), Value::String(icon_data_url));
+                }
+                value
+            }).collect::<Vec<_>>(),
             "logs": inner.logs,
             "options": inner.config.options,
             "app_settings": inner.config.app_settings,
@@ -1344,6 +1352,9 @@ impl AppState {
     }
 
     async fn reward(&self, title: &str, description: &str, icon_url: &str) {
+        if icon_url.starts_with("https://") {
+            self.cache_avatar(icon_url).await;
+        }
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
         let item = json!({
             "title":title,
@@ -2695,6 +2706,9 @@ impl AppState {
             if gained > 0 {
                 inner.gained_total = inner.gained_total.saturating_add(gained);
             }
+        }
+        if currency_icon.starts_with("https://") {
+            self.cache_avatar(&currency_icon).await;
         }
         if gained > 0 {
             self.reward(&format!("@{}", login), &format!("+{} {}", gained, currency_name), &currency_icon).await;
