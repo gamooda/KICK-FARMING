@@ -31,6 +31,7 @@ const TOKEN_URL: &str = "https://id.twitch.tv/oauth2/token";
 const VALIDATE_URL: &str = "https://id.twitch.tv/oauth2/validate";
 const WEBSOCKET_URL: &str = "wss://pubsub-edge.twitch.tv/v1";
 const KICK_MAIN: &str = "https://kick.com";
+const KICK_WEB: &str = "https://web.kick.com/api";
 const KICK_VIEWER_WS: &str = "wss://websockets.kick.com/viewer/v1/connect";
 const KICK_WS_API: &str = "https://websockets.kick.com";
 const KICK_WS_CLIENT_TOKEN: &str = "e1393935a959b4020a4491574f6490129f678acdaa92760471263db43487f823";
@@ -681,7 +682,11 @@ impl AppState {
     }
 
     async fn kick_live_channels_for_category(&self, category_id: &str, category_slug: &str, category_name: &str) -> Vec<Value> {
-        let mut endpoint = match Url::parse("https://kick.com/api/v1/livestreams") {
+        if category_id.is_empty() {
+            self.log("WARNING", format!("Kick Drops: для категории {} отсутствует ID.", category_name)).await;
+            return Vec::new();
+        }
+        let mut endpoint = match Url::parse(&format!("{}/v1/livestreams", KICK_WEB)) {
             Ok(value) => value,
             Err(_) => return Vec::new()
         };
@@ -698,49 +703,66 @@ impl AppState {
                 return Vec::new();
             }
         };
-        let rows = kick_extract_rows(&payload, &["livestreams","channels","data","items","results"]);
+        let rows = kick_extract_rows(&payload, &["livestreams","streams","channels","data","items","results"]);
         let mut streamers = Vec::new();
-        let wanted_name = category_name.trim().to_lowercase();
-        let wanted_slug = category_slug.trim().to_lowercase();
+        let wanted_slug = normalize_kick_category_slug(if category_slug.trim().is_empty() { category_name } else { category_slug });
+        let wanted_name = normalize_kick_category_slug(category_name).replace('-', "");
+        let mut seen_slugs = HashSet::new();
         for row in rows.iter().filter(|value| value.is_object()) {
             let channel = row.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
-            let user = row.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
-            let livestream = row.get("livestream").filter(|value| value.is_object()).unwrap_or(row);
-            let categories = livestream.get("categories").or_else(|| row.get("categories")).and_then(Value::as_array).cloned().unwrap_or_default();
-            if !categories.is_empty() && (!category_id.is_empty() || !wanted_slug.is_empty() || !wanted_name.is_empty()) {
-                let matches_category = categories.iter().any(|category| {
-                    let id = category.get("id").map(value_to_string).unwrap_or_default();
-                    let slug = category.get("slug").and_then(Value::as_str).unwrap_or_default().to_lowercase();
-                    let name = category.get("name").and_then(Value::as_str).unwrap_or_default().to_lowercase();
-                    (!category_id.is_empty() && id == category_id)
-                        || (!wanted_slug.is_empty() && slug == wanted_slug)
-                        || (!wanted_name.is_empty() && name == wanted_name)
-                });
-                if !matches_category {
-                    continue;
-                }
-            }
-            let slug = row.get("slug").or_else(|| row.get("channel_slug")).or_else(|| channel.get("slug"))
-                .or_else(|| user.get("username")).or_else(|| row.get("username"))
-                .and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
-            if !valid_kick_slug(&slug) {
+            let user = row.get("user").filter(|value| value.is_object())
+                .or_else(|| channel.get("user").filter(|value| value.is_object()))
+                .or_else(|| row.get("broadcaster_user").filter(|value| value.is_object()))
+                .or_else(|| row.get("broadcaster").filter(|value| value.is_object())).unwrap_or(&Value::Null);
+            let livestream = row.get("livestream").filter(|value| value.is_object())
+                .or_else(|| row.get("stream").filter(|value| value.is_object()))
+                .or_else(|| channel.get("livestream").filter(|value| value.is_object())).unwrap_or(row);
+            let category_value = row.get("category").filter(|value| value.is_object())
+                .or_else(|| livestream.get("category").filter(|value| value.is_object()));
+            let categories = row.get("categories").or_else(|| livestream.get("categories"))
+                .or_else(|| channel.get("categories")).and_then(Value::as_array).cloned().unwrap_or_default();
+            let category = category_value.cloned().unwrap_or_else(|| categories.first().cloned().unwrap_or(Value::Null));
+            let returned_id = category.get("kick_id").or_else(|| category.get("id")).or_else(|| category.get("category_id"))
+                .or_else(|| row.get("category_id")).or_else(|| livestream.get("category_id")).map(value_to_string).unwrap_or_default();
+            let returned_slug = normalize_kick_category_slug(category.get("slug").or_else(|| row.get("category_slug")).and_then(Value::as_str).unwrap_or_default());
+            let returned_name = category.get("name").or_else(|| category.get("display_name")).or_else(|| row.get("category_name"))
+                .and_then(Value::as_str).unwrap_or_default().to_lowercase();
+            let returned_name_key = normalize_kick_category_slug(&returned_name).replace('-', "");
+            let expected_name_key = normalize_kick_category_slug(category_name).replace('-', "");
+            let category_present = !returned_id.is_empty() || !returned_slug.is_empty() || !returned_name.is_empty();
+            let category_matches = !category_present
+                || (!category_id.is_empty() && returned_id == category_id)
+                || (!wanted_slug.is_empty() && returned_slug == wanted_slug)
+                || (!expected_name_key.is_empty() && returned_name_key == expected_name_key)
+                || (!wanted_name.is_empty() && returned_name_key == wanted_name);
+            if !category_matches {
                 continue;
             }
-            let live_value = livestream.get("is_live").or_else(|| row.get("is_live"));
+            let slug = channel.get("slug").or_else(|| channel.get("username"))
+                .or_else(|| row.get("channel_slug")).or_else(|| row.get("slug"))
+                .or_else(|| user.get("slug")).or_else(|| user.get("username"))
+                .and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+            if !valid_kick_slug(&slug) || !seen_slugs.insert(slug.clone()) {
+                continue;
+            }
+            let live_value = row.get("is_live").or_else(|| row.get("isLive"))
+                .or_else(|| livestream.get("is_live")).or_else(|| livestream.get("isLive"));
             let is_live = live_value.map(value_as_bool).unwrap_or(true);
             if !is_live {
                 continue;
             }
-            let display_name = user.get("username").or_else(|| row.get("user_username")).or_else(|| channel.get("slug"))
-                .or_else(|| row.get("username")).and_then(Value::as_str).unwrap_or(&slug).to_string();
-            let avatar_url = user.get("profilepic").or_else(|| user.get("profile_picture")).or_else(|| user.get("profile_pic"))
-                .or_else(|| channel.get("profilepic")).or_else(|| channel.get("profile_pic"))
+            let display_name = user.get("username").or_else(|| user.get("name")).or_else(|| channel.get("user_username"))
+                .or_else(|| channel.get("username")).or_else(|| channel.get("slug"))
+                .or_else(|| row.get("user_username")).or_else(|| row.get("username"))
+                .and_then(Value::as_str).unwrap_or(&slug).to_string();
+            let avatar_url = user.get("profile_picture").or_else(|| user.get("profilepic")).or_else(|| user.get("profile_pic")).or_else(|| user.get("avatar"))
+                .or_else(|| channel.get("profile_picture")).or_else(|| channel.get("profilepic"))
                 .or_else(|| row.get("profilepic")).or_else(|| row.get("avatar"))
                 .and_then(Value::as_str).unwrap_or_default().to_string();
-            let category = categories.first().unwrap_or(&Value::Null);
-            let viewer_count = livestream.get("viewer_count").or_else(|| livestream.get("viewers")).or_else(|| row.get("viewer_count"))
+            let viewer_count = row.get("viewer_count").or_else(|| row.get("viewerCount")).or_else(|| row.get("viewers"))
+                .or_else(|| livestream.get("viewer_count")).or_else(|| livestream.get("viewerCount"))
                 .and_then(value_as_u64).unwrap_or(0);
-            let channel_id = row.get("channel_id").or_else(|| channel.get("id")).or_else(|| user.get("id"))
+            let channel_id = channel.get("id").or_else(|| row.get("channel_id")).or_else(|| user.get("id"))
                 .or_else(|| row.get("user_id")).map(value_to_string).unwrap_or_default();
             let livestream_id = livestream.get("id").or_else(|| row.get("livestream_id")).map(value_to_string).unwrap_or_default();
             streamers.push(json!({
@@ -750,8 +772,8 @@ impl AppState {
                 "avatar_url":avatar_url,
                 "viewer_count":viewer_count,
                 "is_live":true,
-                "game_name":category.get("name").and_then(Value::as_str).unwrap_or(category_name),
-                "game_id":category.get("id").map(value_to_string).unwrap_or_else(|| category_id.to_string()),
+                "game_name":if returned_name.is_empty() { category_name } else { returned_name.as_str() },
+                "game_id":if returned_id.is_empty() { category_id.to_string() } else { returned_id },
                 "channel_id":channel_id,
                 "broadcast_id":livestream_id,
                 "url":format!("https://kick.com/{}",slug)
@@ -1024,7 +1046,13 @@ impl AppState {
             return Err("Подключи аккаунт Kick для загрузки Drops.".to_string());
         }
         let campaigns_payload = self.kick_request("", Method::GET, "https://web.kick.com/api/v1/drops/campaigns", None).await?;
-        let progress_payload = self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/progress", None).await?;
+        let progress_payload = match self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/progress", None).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.log("WARNING", format!("Kick Drops: прогресс временно недоступен: {}", error)).await;
+                Value::Array(Vec::new())
+            }
+        };
         let campaigns_rows = kick_extract_rows(&campaigns_payload, &["campaigns","data","items"]);
         let progress_rows = kick_extract_rows(&progress_payload, &["progress","campaigns","data","items"]);
         let progress_by_id = progress_rows.iter().filter_map(|row| {
@@ -1033,31 +1061,40 @@ impl AppState {
         }).collect::<HashMap<_,_>>();
         let mut result = Vec::new();
         for campaign in campaigns_rows {
-            let id = campaign.get("id").or_else(|| campaign.get("campaign_id")).map(value_to_string).unwrap_or_default();
+            let id = campaign.get("id").or_else(|| campaign.get("campaign_id")).or_else(|| campaign.get("campaignId")).map(value_to_string).unwrap_or_default();
             if id.is_empty() {
+                continue;
+            }
+            let campaign_status = campaign.get("status").and_then(Value::as_str).unwrap_or("active").trim().to_lowercase();
+            if ["expired","ended","completed","cancelled","canceled","inactive"].contains(&campaign_status.as_str()) {
                 continue;
             }
             let progress = progress_by_id.get(&id).cloned().unwrap_or(Value::Null);
             let name = campaign.get("name").or_else(|| campaign.get("title")).and_then(Value::as_str).unwrap_or("Kick Drops").to_string();
             let category = campaign.get("category").or_else(|| campaign.get("game")).filter(|value| value.is_object()).unwrap_or(&Value::Null);
-            let game = campaign.get("game_name").or_else(|| category.get("name")).or_else(|| campaign.get("game"))
-                .and_then(|value| value.as_str().or_else(|| value.get("name").and_then(Value::as_str))).unwrap_or("Kick").to_string();
-            let mut game_slug = campaign.get("category_slug").or_else(|| campaign.get("game_slug"))
-                .or_else(|| category.get("slug")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let game = category.get("name").or_else(|| campaign.get("game_name")).or_else(|| campaign.get("gameName"))
+                .or_else(|| campaign.get("game")).and_then(|value| value.as_str().or_else(|| value.get("name").and_then(Value::as_str)))
+                .unwrap_or("Kick").to_string();
+            let mut game_slug = category.get("slug").or_else(|| campaign.get("category_slug")).or_else(|| campaign.get("categorySlug"))
+                .or_else(|| campaign.get("game_slug")).or_else(|| campaign.get("gameSlug"))
+                .and_then(Value::as_str).unwrap_or_default().to_string();
             if game_slug.is_empty() {
                 game_slug = normalize_kick_category_slug(&game);
             }
-            let mut game_id = campaign.get("category_id").or_else(|| campaign.get("game_id"))
-                .or_else(|| category.get("id")).map(value_to_string).unwrap_or_default();
-            let mut game_image_url = kick_image_url(campaign.get("game_image_url").or_else(|| campaign.get("category_image_url"))
-                .or_else(|| category.get("banner_url")).or_else(|| category.get("image_url")).or_else(|| category.get("image"))
+            let mut game_id = category.get("kick_id").or_else(|| category.get("id")).or_else(|| category.get("category_id")).or_else(|| category.get("categoryId"))
+                .or_else(|| campaign.get("category_kick_id")).or_else(|| campaign.get("category_id")).or_else(|| campaign.get("categoryId"))
+                .or_else(|| campaign.get("game_id")).or_else(|| campaign.get("gameId")).map(value_to_string).unwrap_or_default();
+            let mut game_image_url = kick_image_url(category.get("image_url").or_else(|| category.get("imageUrl"))
+                .or_else(|| category.get("banner_image_url")).or_else(|| category.get("bannerImageUrl"))
+                .or_else(|| campaign.get("game_image_url")).or_else(|| campaign.get("category_image_url"))
+                .or_else(|| category.get("banner_url")).or_else(|| category.get("image"))
                 .and_then(Value::as_str).unwrap_or_default());
             if game_id.is_empty() && !game_slug.is_empty() {
                 let safe_slug: String = url::form_urlencoded::byte_serialize(game_slug.as_bytes()).collect();
                 let category_url = format!("{}/api/v1/subcategories/{}", KICK_MAIN, safe_slug);
                 if let Ok(category_payload) = self.kick_request("", Method::GET, &category_url, None).await {
                     let category_data = category_payload.get("data").filter(|value| value.is_object()).unwrap_or(&category_payload);
-                    game_id = category_data.get("id").map(value_to_string).unwrap_or_default();
+                    game_id = category_data.get("kick_id").or_else(|| category_data.get("id")).or_else(|| category_data.get("category_id")).map(value_to_string).unwrap_or_default();
                     if let Some(slug) = category_data.get("slug").and_then(Value::as_str) {
                         game_slug = slug.to_string();
                     }
@@ -1071,22 +1108,25 @@ impl AppState {
             let rewards_rows = kick_extract_rows(&campaign, &["rewards","drops","items"]);
             let progress_rewards = kick_extract_rows(&progress, &["rewards","drops","items"]);
             let progress_by_reward = progress_rewards.iter().filter_map(|reward| {
-                reward.get("id").or_else(|| reward.get("reward_id")).map(value_to_string).map(|id| (id,reward.clone()))
+                reward.get("id").or_else(|| reward.get("reward_id")).or_else(|| reward.get("drop_id"))
+                    .map(value_to_string).map(|id| (id,reward.clone()))
             }).collect::<HashMap<_,_>>();
             let mut rewards = Vec::new();
             for reward in rewards_rows {
                 let reward_id = reward.get("id").or_else(|| reward.get("reward_id")).map(value_to_string).unwrap_or_default();
                 let progress_item = progress_by_reward.get(&reward_id).unwrap_or(&progress);
-                let required = reward.get("required_minutes").or_else(|| reward.get("minutes_required")).or_else(|| reward.get("requiredMinutes"))
-                    .or_else(|| reward.get("required_units")).or_else(|| reward.get("requiredUnits"))
+                let required = reward.get("requiredUnits").or_else(|| reward.get("required_units")).or_else(|| reward.get("required_minutes"))
+                    .or_else(|| reward.get("minutes_required")).or_else(|| reward.get("requiredMinutes"))
+                    .or_else(|| progress_item.get("required_units")).or_else(|| progress_item.get("requiredMinutes"))
                     .and_then(value_as_u64).unwrap_or(0);
-                let watched_value = progress_item.get("minutes_watched").or_else(|| progress_item.get("watched_minutes")).or_else(|| progress_item.get("progress_minutes"))
-                    .or_else(|| progress_item.get("progress_units")).or_else(|| progress_item.get("progress_units"))
+                let watched = progress_item.get("progress_units").or_else(|| progress_item.get("progress_minutes"))
                     .or_else(|| progress_item.get("watched_units")).or_else(|| progress_item.get("watchedUnits"))
                     .or_else(|| progress_item.get("current_units")).or_else(|| progress_item.get("currentUnits"))
+                    .or_else(|| progress_item.get("minutes_watched")).or_else(|| progress_item.get("watched_minutes"))
                     .or_else(|| progress_item.get("minutes")).and_then(value_as_u64)
-                    .or_else(|| progress.get("progress_units").or_else(|| progress.get("progress_minutes")).and_then(value_as_u64)).unwrap_or(0);
-                let watched = watched_value;
+                    .or_else(|| progress.get("progress_units").or_else(|| progress.get("progress_minutes")).or_else(|| progress.get("minutes")).and_then(value_as_u64))
+                    .or_else(|| progress_item.get("progress").and_then(value_as_f64).map(|fraction| (fraction * required as f64) as u64))
+                    .unwrap_or(0);
                 let fraction = progress_item.get("progress").and_then(value_as_f64);
                 let percentage = progress_item.get("progress_percentage").or_else(|| progress_item.get("percentage")).or_else(|| progress_item.get("progressPercentage"))
                     .and_then(value_as_u64)
@@ -3438,6 +3478,8 @@ fn value_as_f64(value: &Value) -> Option<f64> {
 
 fn normalize_kick_category_slug(value: &str) -> String {
     let source = value.trim().to_lowercase();
+    let source = source.trim_end_matches("(gta)").trim();
+    let source = source.split('?').next().unwrap_or(source).trim_end_matches('/').rsplit('/').next().unwrap_or(source);
     let mut result = String::new();
     let mut separator = false;
     for character in source.chars() {
@@ -3451,7 +3493,11 @@ fn normalize_kick_category_slug(value: &str) -> String {
             separator = true;
         }
     }
-    result.trim_matches('-').to_string()
+    let slug = result.trim_matches('-');
+    match slug {
+        "gta-6" | "gta-vi" | "grand-theft-auto-6" | "grand-theft-auto-vi-gta" => "grand-theft-auto-vi".to_string(),
+        value => value.to_string()
+    }
 }
 
 fn kick_image_url(value: &str) -> String {
@@ -3883,6 +3929,11 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
 #[tauri::command]
 async fn kick_login_session(token: String, state: State<'_, AppState>) -> Result<Value, String> {
     let token = token.trim().to_string();
+    let token = {
+        let mut url = Url::parse("https://kick.com/").map_err(|error| error.to_string())?;
+        url.query_pairs_mut().append_pair("session_token", &token);
+        url.query_pairs().find(|(key, _)| key == "session_token").map(|(_, value)| value.into_owned()).unwrap_or(token)
+    };
     if token.len() < 20 {
         return Err("Введённый session_token Kick выглядит неполным.".to_string());
     }
