@@ -3244,6 +3244,10 @@ async fn latest_tauri_release(client: &Client) -> Result<Value, String> {
         .ok_or("Не найден опубликованный Tauri-релиз с Twitch.Farming.exe.".to_string())
 }
 
+fn value_as_u64(value: &Value) -> Option<u64> {
+    value.as_u64().or_else(|| value.as_str().and_then(|text| text.parse::<u64>().ok()))
+}
+
 fn value_as_f64(value: &Value) -> Option<f64> {
     value.as_f64().or_else(|| value.as_str().and_then(|text| text.parse::<f64>().ok()))
 }
