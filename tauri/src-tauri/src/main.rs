@@ -1594,10 +1594,6 @@ impl AppState {
             profile.error.clear();
             self.inner.lock().await.profiles.insert(login.clone(), profile);
         }
-        let avatar_urls = {
-            let inner = self.inner.lock().await;
-            channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
-        };
         self.persist().await?;
         self.emit_state().await;
         Ok(())
@@ -2328,11 +2324,10 @@ impl AppState {
                 inner.profiles.insert(login.clone(), profile);
             }
         }
-        let avatar_urls = {
+        {
             let mut inner = self.inner.lock().await;
             inner.last_profile_update = unix_now();
-            inner.profiles.values().flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
-        };
+        }
         let _ = self.refresh_kick_profiles().await;
         let _ = self.persist().await;
         self.emit_state().await;
