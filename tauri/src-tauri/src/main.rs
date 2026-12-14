@@ -2522,7 +2522,7 @@ impl AppState {
             inner.twitch_farm_active = run_twitch;
             inner.kick_farm_running = run_kick;
             inner.farm_started_at = unix_now();
-            inner.status_text = if run_twitch && run_kick { "●  TWITCH + KICK ФАРМ РАБОТАЕТ".to_string() } else if run_twitch { "●  TWITCH ФАРМ РАБОТАЕТ".to_string() } else { "●  KICK ФАРМ РАБОТАЕТ".to_string() };
+            inner.status_text = if run_twitch { "●  ПРОВЕРКА КАНАЛОВ".to_string() } else { "●  ЗАПУСК KICK".to_string() };
             inner.kick_farm_status = if run_kick { "ПОДКЛЮЧЕНИЕ KICK".to_string() } else { "KICK НЕ ЗАПУЩЕН".to_string() };
             inner.gained_total = 0;
             inner.event_total = 0;
@@ -2538,6 +2538,7 @@ impl AppState {
             inner.rotation_started_at = unix_now();
             (run_twitch, run_kick)
         };
+        self.log("INFO", "Запуск фарма: проверка каналов и инициализация.").await;
         if run_twitch {
             self.log("SUCCESS", "Запущен Twitch-фарм.").await;
             let state = self.clone();
@@ -2590,22 +2591,58 @@ impl AppState {
         if !self.inner.lock().await.twitch_farm_active {
             return;
         }
-        let _ = self.refresh_profiles().await;
+        {
+            let mut inner = self.inner.lock().await;
+            inner.status_text = "●  ПРОВЕРКА СТАТУСА СТРИМЕРОВ".to_string();
+        }
+        self.emit_state().await;
+        self.log("INFO", "Проверка статуса стримеров Twitch.").await;
+        if let Err(error) = self.refresh_profiles().await {
+            self.log("WARNING", error).await;
+        }
         let mut last_profile = unix_now();
         let mut watch_runtime: HashMap<String, WatchRuntime> = HashMap::new();
         let (token, user_id, channels) = {
             let inner = self.inner.lock().await;
-            (inner.token.clone(), inner.user_id.clone(), inner.config.channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>())
+            (
+                inner.token.clone(),
+                inner.user_id.clone(),
+                inner.config.channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>()
+            )
         };
         for login in channels.iter() {
             if !self.inner.lock().await.twitch_farm_active {
                 break;
             }
+            let profile = self.inner.lock().await.profiles.get(login).cloned();
+            if let Some(profile) = profile {
+                self.log("INFO", format!("Проверен статус @{} · {}", login, if profile.is_live { "В эфире" } else { "Офлайн" })).await;
+            }
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.status_text = "●  ИНИЦИАЛИЗАЦИЯ CHANNEL POINTS".to_string();
+        }
+        self.emit_state().await;
+        for login in channels.iter() {
+            if !self.inner.lock().await.twitch_farm_active {
+                break;
+            }
+            self.log("INFO", format!("Подготовка Channel Points · @{}", login)).await;
             if let Err(error) = self.refresh_channel_points(login).await {
                 self.log("WARNING", format!("@{}: {}", login, error)).await;
             }
         }
         let mut last_points = unix_now();
+        if !self.inner.lock().await.twitch_farm_active {
+            return;
+        }
+        {
+            let mut inner = self.inner.lock().await;
+            inner.status_text = "●  ПОДКЛЮЧЕНИЕ PUBSUB".to_string();
+        }
+        self.emit_state().await;
+        self.log("INFO", "Подключение PubSub для Channel Points и обоих слотов.").await;
         let pubsub_state = self.clone();
         let pubsub_token = token.clone();
         let pubsub_user_id = user_id.clone();
@@ -2613,13 +2650,29 @@ impl AppState {
         tauri::async_runtime::spawn(async move {
             pubsub_state.pubsub_loop(pubsub_token, pubsub_user_id, pubsub_channels).await;
         });
+        {
+            let mut inner = self.inner.lock().await;
+            inner.status_text = "●  СИНХРОНИЗАЦИЯ DROPS".to_string();
+        }
+        self.emit_state().await;
+        self.log("INFO", "Синхронизация прогресса Twitch Drops.").await;
         let auto_claim_drops = self.inner.lock().await.config.options.get("claim_drops").copied().unwrap_or(true);
         let _ = self.refresh_drops(auto_claim_drops).await;
         let mut last_drops = unix_now();
+        {
+            let mut inner = self.inner.lock().await;
+            inner.status_text = "●  ФАРМ РАБОТАЕТ".to_string();
+        }
+        self.emit_state().await;
+        let mut previous_slots: Option<Vec<String>> = None;
         loop {
             let (running, channels, options) = {
                 let inner = self.inner.lock().await;
-                (inner.twitch_farm_active, inner.config.channels.clone(), inner.config.options.clone())
+                (
+                    inner.twitch_farm_active,
+                    inner.config.channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>(),
+                    inner.config.options.clone()
+                )
             };
             if !running {
                 break;
@@ -2635,35 +2688,48 @@ impl AppState {
                 let inner = self.inner.lock().await;
                 channels.iter().filter_map(|login| inner.profiles.get(login).cloned()).collect::<Vec<_>>()
             };
-            let online = profiles.iter().filter(|profile| profile.is_live).cloned().collect::<Vec<_>>();
+            let online = profiles.iter()
+                .filter(|profile| profile.is_live && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
+                .cloned()
+                .collect::<Vec<_>>();
             let selected = {
                 let mut inner = self.inner.lock().await;
-                let mut selected = Vec::new();
-                if online.len() <= 2 {
-                    selected = online.iter().take(2).map(|p| p.login.clone()).collect();
-                    inner.rotation_cursor = 0;
-                    inner.rotation_started_at = now;
-                } else {
-                    if now.saturating_sub(inner.rotation_started_at) >= 330 {
-                        inner.rotation_cursor = (inner.rotation_cursor + 2) % online.len();
-                        inner.rotation_started_at = now;
-                    }
-                    for offset in 0..2 {
-                        selected.push(online[(inner.rotation_cursor + offset) % online.len()].login.clone());
-                    }
-                }
+                let selected = online.iter().take(2).map(|profile| profile.login.clone()).collect::<Vec<_>>();
+                inner.rotation_cursor = 0;
+                inner.rotation_started_at = now;
                 inner.watch_slots = selected.clone();
                 for profile in inner.profiles.values_mut() {
+                    if profile.platform == "kick" {
+                        continue;
+                    }
                     if selected.contains(&profile.login) {
                         if profile.watch_state.is_empty() || profile.watch_state == "queued" {
                             profile.watch_state = "watching".to_string();
                         }
                     } else if profile.is_live {
                         profile.watch_state = "queued".to_string();
+                    } else {
+                        profile.watch_state.clear();
                     }
                 }
                 selected
             };
+            if previous_slots.as_ref() != Some(&selected) {
+                previous_slots = Some(selected.clone());
+                let status = if selected.is_empty() { "●  ОЖИДАНИЕ ЭФИРОВ" } else { "●  ФАРМ РАБОТАЕТ" };
+                {
+                    let mut inner = self.inner.lock().await;
+                    inner.status_text = status.to_string();
+                }
+                if selected.is_empty() {
+                    self.log("INFO", "Онлайн-стримеры не найдены. Ожидание эфиров.").await;
+                } else {
+                    let slot_text = selected.iter().enumerate()
+                        .map(|(index, login)| format!("Слот {} · @{}", index + 1, login))
+                        .collect::<Vec<_>>().join("; ");
+                    self.log("INFO", format!("Выбраны активные слоты: {}", slot_text)).await;
+                }
+            }
             if now.saturating_sub(last_points) >= 180 {
                 for login in channels.iter() {
                     if !self.inner.lock().await.twitch_farm_active {
@@ -2733,11 +2799,15 @@ impl AppState {
             inner.farm_started_at = if inner.farm_running { inner.farm_started_at } else { 0 };
             inner.status_text = if inner.farm_running { "●  KICK ФАРМ РАБОТАЕТ".to_string() } else { "●  НЕ ЗАПУЩЕН".to_string() };
             for profile in inner.profiles.values_mut() {
-                profile.watch_state.clear();
+                if profile.platform != "kick" {
+                    profile.watch_state.clear();
+                }
             }
         }
         self.log("INFO", "Twitch-фарм остановлен.").await;
+        self.emit_state().await;
     }
+
 
     async fn kick_farm_loop(&self) {
         let mut backoff = 3u64;
@@ -3752,11 +3822,15 @@ impl AppState {
                 let gained = payload.pointer("/data/point_gain/total_points").and_then(Value::as_u64).unwrap_or(0);
                 let reason = payload.pointer("/data/point_gain/reason_code").and_then(Value::as_str).unwrap_or("CLAIM");
                 let mut login = String::new();
+                let mut currency_name = String::new();
+                let mut currency_icon = String::new();
                 let mut actual_gained = 0u64;
                 {
                     let mut inner = self.inner.lock().await;
                     if let Some(profile) = inner.profiles.values_mut().find(|p| p.channel_id == channel_id) {
                         login = profile.login.clone();
+                        currency_name = profile.currency_name.clone();
+                        currency_icon = profile.currency_icon_url.clone();
                         let balance_was_loaded = profile.balance_loaded;
                         let balance_delta = if balance_was_loaded {
                             balance.map(|value| value.saturating_sub(profile.balance)).unwrap_or(0)
@@ -3782,12 +3856,13 @@ impl AppState {
                     let mut inner = self.inner.lock().await;
                     let streaks_enabled = inner.config.options.get("watch_streak").copied().unwrap_or(true);
                     if streaks_enabled && inner.watch_slots.iter().any(|slot| slot == &login) {
-                        inner.rotation_started_at = unix_now().saturating_sub(330);
+                        inner.rotation_started_at = unix_now();
                     }
                 }
                 if kind == "points-earned" && actual_gained > 0 {
-                    self.reward(&format!("@{}",login),&format!("+{} · {}",actual_gained,reason),"").await;
-                    self.log("SUCCESS",format!("+{} Channel Points · @{}",actual_gained,login)).await;
+                    let currency = if currency_name.trim().is_empty() { "Channel Points" } else { currency_name.trim() };
+                    self.reward(&format!("@{}",login),&format!("+{} {}",actual_gained,currency),&currency_icon).await;
+                    self.log("SUCCESS",format!("+{} {} · @{}",actual_gained,currency,login)).await;
                 } else {
                     self.emit_state().await;
                 }
@@ -5159,10 +5234,19 @@ async fn add_channel(login: String, state: State<'_, AppState>) -> Result<Value,
         inner.config.channels.push(login.clone());
         inner.profiles.entry(login.clone()).or_insert_with(||ChannelProfile::new(&login));
     }
-    let _ = state.persist().await;
-    let _ = state.refresh_profiles().await;
-    let _ = state.refresh_kick_profiles().await;
     state.log("INFO",format!("Канал добавлен: @{}",login)).await;
+    state.emit_state().await;
+    let app_state = state.inner().clone();
+    let background_login = login.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = app_state.persist().await;
+        if background_login.starts_with("kick:") {
+            let _ = app_state.refresh_kick_profiles().await;
+        } else {
+            let _ = app_state.refresh_profiles().await;
+        }
+        app_state.emit_state().await;
+    });
     Ok(json!({"ok":true,"login":login}))
 }
 
