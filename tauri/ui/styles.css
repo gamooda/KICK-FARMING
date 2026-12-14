@@ -158,7 +158,9 @@ button{cursor:pointer}
 .watch-drop{padding:4px 6px;border:1px solid #574173;border-radius:6px;background:#34244d;color:#d9c6ff;font-size:8px;font-weight:900}
 .reward-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .reward-row{display:flex;align-items:center;gap:8px;padding:7px;border:1px solid #302b40;border-radius:9px;background:#171622}
-.reward-art{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border-radius:8px;background:#242034;color:#e7d6ff;font-size:14px;font-weight:800}
+.reward-art{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;overflow:hidden;border-radius:8px;background:#242034;color:#e7d6ff;font-size:14px;font-weight:800}
+.reward-art img{width:100%;height:100%;max-width:100%;max-height:100%;display:block;object-fit:contain;border-radius:6px}
+.campaign-game-art img{width:100%;height:100%;display:block;object-fit:contain;border-radius:6px}
 .reward-info{min-width:0;flex:1}
 .reward-info strong{display:block;color:#f1edf8;font-size:10px;font-weight:750}
 .reward-info span{display:block;margin-top:3px;color:#9e96b0;font-size:9px}
@@ -178,7 +180,8 @@ button{cursor:pointer}
 .follower-card.added{background:linear-gradient(135deg,#261e38,#171522);border-color:#7655a5}
 .follower-card.live{border:2px solid #d94b69;background:linear-gradient(135deg,#38202c,#1b1520)}
 .follower-card.live:hover{border-color:#ff6a86;background:linear-gradient(135deg,#442332,#211722)}
-.follower-avatar{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:0;border-radius:50%;background:#29243a;color:#c9b8f0;font-size:14px;font-weight:800}
+.follower-avatar{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;overflow:hidden;border:0;border-radius:50%;background:#29243a;color:#c9b8f0;font-size:14px;font-weight:800}
+.follower-avatar img{width:40px;height:40px;min-width:40px;max-width:40px;display:block;flex:0 0 40px;object-fit:cover;border-radius:50%;overflow:hidden}
 .follower-content{min-width:0;flex:1;display:flex;flex-direction:column;justify-content:center;gap:3px}
 .follower-title-row{min-width:0;display:flex;align-items:center;gap:4px}
 .follower-name{min-width:0;flex:1;display:block;color:#f1edf8;font-size:11px;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
