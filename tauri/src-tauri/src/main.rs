@@ -1400,27 +1400,39 @@ impl AppState {
         }
         let mut endpoint = format!("{}/api/v2/channels/followed", KICK_MAIN);
         let mut cursor = String::new();
-        let mut seen = HashSet::new();
+        let mut seen_cursors = HashSet::new();
+        let mut seen_logins = HashSet::new();
         let mut followers = Vec::new();
         for page in 0..500 {
             let mut url = Url::parse(&endpoint).map_err(|error| error.to_string())?;
             if !cursor.is_empty() {
                 url.query_pairs_mut().append_pair("cursor", &cursor);
             }
-            let payload = match self.kick_cloudflare_get(&token, url.as_str(), true, 25).await {
+            let primary = self.kick_cloudflare_get(&token, url.as_str(), true, 25).await;
+            let payload = match primary {
                 Ok(value) => value,
-                Err(_) if page == 0 => {
+                Err(_primary_error) if page == 0 => {
                     endpoint = format!("{}/api/v1/channels/followed", KICK_MAIN);
-                    let mut fallback = Url::parse(&endpoint).map_err(|error| error.to_string())?;
-                    if !cursor.is_empty() {
-                        fallback.query_pairs_mut().append_pair("cursor", &cursor);
-                    }
-                    self.kick_cloudflare_get(&token, fallback.as_str(), true, 25).await?
+                    let fallback = Url::parse(&endpoint).map_err(|error| error.to_string())?;
+                    self.kick_cloudflare_get(&token, fallback.as_str(), true, 25).await
+                        .map_err(|error| format!("Не удалось загрузить подписки Kick через v2 и v1: {}", error))?
                 }
                 Err(error) => return Err(error)
             };
-            let rows = kick_extract_rows(&payload, &["channels","data","items","results","followed_channels"]);
-            let next_cursor = kick_find_cursor(&payload);
+            let mut payload = payload;
+            let mut rows = kick_extract_rows(&payload, &["channels","data","items","results","followed_channels"]);
+            let mut next_cursor = kick_find_cursor(&payload);
+            if page == 0 && rows.is_empty() && next_cursor.is_empty() && endpoint.ends_with("/api/v2/channels/followed") {
+                endpoint = format!("{}/api/v1/channels/followed", KICK_MAIN);
+                let fallback = Url::parse(&endpoint).map_err(|error| error.to_string())?;
+                payload = self.kick_cloudflare_get(&token, fallback.as_str(), true, 25).await
+                    .map_err(|error| format!("Kick v2 не вернул подписки, запрос v1 завершился ошибкой: {}", error))?;
+                rows = kick_extract_rows(&payload, &["channels","data","items","results","followed_channels"]);
+                next_cursor = kick_find_cursor(&payload);
+            }
+            if page == 0 && rows.is_empty() && next_cursor.is_empty() {
+                return Err("Kick API v2 и v1 не вернули список подписок.".to_string());
+            }
             for item in rows.iter().filter(|item| item.is_object()) {
                 let user = item.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
                 let channel = item.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
@@ -1432,6 +1444,10 @@ impl AppState {
                 if !valid_kick_slug(&slug) {
                     continue;
                 }
+                let login = format!("kick:{}", slug);
+                if !seen_logins.insert(login.clone()) {
+                    continue;
+                }
                 let avatar = user.get("profilepic").or_else(|| user.get("profile_picture")).or_else(|| user.get("profile_pic"))
                     .or_else(|| item.get("profilepic")).or_else(|| item.get("profile_picture")).or_else(|| item.get("avatar"))
                     .and_then(Value::as_str).unwrap_or_default().to_string();
@@ -1441,7 +1457,7 @@ impl AppState {
                 let display_name = item.get("user_username").or_else(|| user.get("username")).or_else(|| item.get("username"))
                     .and_then(Value::as_str).unwrap_or(&slug).to_string();
                 followers.push(Follower {
-                    login: format!("kick:{}", slug),
+                    login,
                     platform: "kick".to_string(),
                     channel_id: item.get("channel_id").or_else(|| item.get("id")).or_else(|| channel.get("id")).or_else(|| user.get("id"))
                         .map(value_to_string).unwrap_or_default(),
@@ -1457,21 +1473,24 @@ impl AppState {
                 });
             }
             cursor = next_cursor;
-            if cursor.is_empty() || !seen.insert(cursor.clone()) || rows.is_empty() {
+            if cursor.is_empty() || !seen_cursors.insert(cursor.clone()) {
                 break;
             }
         }
         let avatar_urls = followers.iter().map(|item| item.avatar_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>();
-        self.cache_avatars(avatar_urls).await;
+        let count = followers.len();
         {
             let mut inner = self.inner.lock().await;
             inner.kick_followers = followers;
+            inner.followers_updated_at = unix_now();
         }
+        self.cache_avatars_background(avatar_urls);
         self.persist().await?;
         self.emit_state().await;
-        self.log("INFO", format!("Загружено подписок Kick: {}", self.inner.lock().await.kick_followers.len())).await;
+        self.log("INFO", format!("Загружено подписок Kick: {}", count)).await;
         Ok(())
     }
+
 
     async fn refresh_kick_drops(&self) -> Result<(), String> {
         let token = self.inner.lock().await.kick_token.clone();
