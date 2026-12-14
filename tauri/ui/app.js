@@ -115,73 +115,6 @@ showToast(String(error));
 }
 }
 
-async function openKickActivation(url) {
-try {
-await invokeBackend("open_kick_activation",{url:String(url || state.kickAuthUrl || "https://kick.com/tv/login")});
-} catch (error) {
-showToast(String(error));
-}
-}
-
-async function copyKickVerificationLink(url,notify = false) {
-const value = String(url || state.kickAuthUrl || "");
-if (!value) return false;
-try {
-const clipboard = window.__TAURI__ && window.__TAURI__.clipboardManager && window.__TAURI__.clipboardManager.writeText;
-if (clipboard) await clipboard(value);
-else if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
-else {
-const field = document.createElement("textarea");
-field.value = value;
-field.style.position = "fixed";
-field.style.opacity = "0";
-document.body.appendChild(field);
-field.select();
-const copied = document.execCommand("copy");
-field.remove();
-if (!copied) throw new Error("Буфер обмена недоступен.");
-}
-if (notify) showToast("Ссылка для входа Kick скопирована.");
-return true;
-} catch (error) {
-if (notify) showToast(String(error));
-return false;
-}
-}
-
-async function copyKickActivationCode(code,notify = true) {
-const value = String(code || state.kickAuthCode || "");
-if (!value) return false;
-try {
-const clipboard = window.__TAURI__ && window.__TAURI__.clipboardManager && window.__TAURI__.clipboardManager.writeText;
-if (clipboard) await clipboard(value);
-else if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
-else {
-const field = document.createElement("textarea");
-field.value = value;
-field.style.position = "fixed";
-field.style.opacity = "0";
-document.body.appendChild(field);
-field.select();
-const copied = document.execCommand("copy");
-field.remove();
-if (!copied) throw new Error("Буфер обмена недоступен.");
-}
-state.kickCopiedAuthCode = value;
-const message = document.getElementById("kickAuthMessage");
-if (message) message.textContent = "Код скопирован. Открой Kick и подтверди вход.";
-const button = document.getElementById("copyKickAuthCode");
-if (button) button.textContent = "Скопировано";
-if (notify) showToast("Код подтверждения Kick скопирован.");
-return true;
-} catch (error) {
-const message = document.getElementById("kickAuthMessage");
-if (message) message.textContent = "Не удалось скопировать код. Нажми «Скопировать код».";
-if (notify) showToast(String(error));
-return false;
-}
-}
-
 function formatElapsed(startedAt) {
 const seconds = Math.max(0,Math.floor(Date.now() / 1000 - Number(startedAt || 0)));
 return [Math.floor(seconds / 3600),Math.floor((seconds % 3600) / 60),seconds % 60].map(value => String(value).padStart(2,"0")).join(":");
@@ -208,8 +141,6 @@ state.kickUsername = snapshot.kick_username || "";
 state.kickProfile = snapshot.kick_account_profile || {};
 state.kickAuthState = snapshot.kick_auth_state || "idle";
 state.kickAuthCode = snapshot.kick_auth_code || "";
-if (!state.kickAuthCode) state.kickCopiedAuthCode = "";
-else if (state.kickCopiedAuthCode !== state.kickAuthCode) void copyKickActivationCode(state.kickAuthCode,false);
 state.kickAuthUrl = snapshot.kick_auth_url || "";
 state.kickAuthQr = snapshot.kick_auth_qr || "";
 state.kickAuthError = snapshot.kick_auth_error || "";
@@ -297,19 +228,15 @@ if (kickConnect) kickConnect.disabled = state.running || state.kickAuthState ===
 if (kickDisconnect) kickDisconnect.disabled = !state.kickAuthenticated || state.running;
 const kickPanel = document.getElementById("kickAuthCodePanel");
 const kickCode = document.getElementById("kickAuthCode");
-const kickLink = document.getElementById("kickAuthLink");
 const kickQr = document.getElementById("kickAuthQr");
 const kickMessage = document.getElementById("kickAuthMessage");
 if (kickPanel) kickPanel.hidden = !(state.kickAuthCode && !state.kickAuthenticated);
 if (kickCode) kickCode.textContent = state.kickAuthCode;
-if (kickLink) kickLink.href = state.kickAuthUrl || "https://kick.com/tv/login";
 if (kickQr) {
 if (state.kickAuthQr && !state.kickAuthenticated) { kickQr.src = state.kickAuthQr; kickQr.hidden = false; }
 else { kickQr.removeAttribute("src"); kickQr.hidden = true; }
 }
-if (kickMessage) kickMessage.textContent = state.kickAuthError || (state.kickAuthState === "waiting" ? "Ожидаю подтверждения входа на Kick." : "");
-const kickCopy = document.getElementById("copyKickAuthCode");
-if (kickCopy) kickCopy.textContent = state.kickCopiedAuthCode === state.kickAuthCode && state.kickAuthCode ? "Скопировано" : "Скопировать код";
+if (kickMessage) kickMessage.textContent = state.kickAuthError || (state.kickAuthState === "waiting" ? "Ожидаю подтверждения на телефоне в приложении Kick." : state.kickAuthState === "completed" ? "Аккаунт Kick подключён." : "");
 const volume = document.getElementById("soundVolume");
 const volumeLabel = document.getElementById("soundVolumeValue");
 const soundToggle = document.getElementById("soundToggle");
@@ -1314,12 +1241,10 @@ document.getElementById("kickLoginBtn").addEventListener("click",async () => {
 try {
 const result = await invokeBackend("kick_login_start");
 await pullBackendState();
-if (!result || !result.verification_url) {
+if (!result || !result.verification_url || !result.qr_data_url || !result.user_code) {
 showToast("Не удалось начать подключение Kick.");
 return;
 }
-await copyKickVerificationLink(result.verification_url,false);
-await openKickActivation(result.verification_url);
 if (state.kickAuthPollId) clearTimeout(state.kickAuthPollId);
 state.kickAuthPollInterval = Math.max(2,Number(result.interval || 5));
 const pollKickAuthorization = async () => {
@@ -1349,34 +1274,12 @@ showToast(String(error));
 await pullBackendState();
 }
 });
-document.getElementById("copyKickAuthCode").addEventListener("click",() => copyKickActivationCode(state.kickAuthCode,true));
-document.getElementById("kickAuthLink").addEventListener("click",event => {
-event.preventDefault();
-openKickActivation(state.kickAuthUrl);
-});
 document.getElementById("disconnectKick").addEventListener("click",async () => {
 try {
 await invokeBackend("kick_logout");
-state.kickCopiedAuthCode = "";
 if (state.kickAuthPollId) clearTimeout(state.kickAuthPollId);
 state.kickAuthPollId = null;
-document.getElementById("kickSessionToken").value = "";
 await pullBackendState();
-} catch (error) {
-showToast(String(error));
-}
-});
-document.getElementById("kickSessionLogin").addEventListener("click",async () => {
-const token = document.getElementById("kickSessionToken").value.trim();
-if (!token) {
-showToast("Введи session_token Kick.");
-return;
-}
-try {
-await invokeBackend("kick_login_session",{token});
-document.getElementById("kickSessionToken").value = "";
-await pullBackendState();
-showToast("Аккаунт Kick подключён.");
 } catch (error) {
 showToast(String(error));
 }

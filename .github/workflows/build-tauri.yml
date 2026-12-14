@@ -84,12 +84,13 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Standalone application executable was not created." }
           New-Item -ItemType Directory -Force "dist" | Out-Null
           Copy-Item $exe "dist/Twitch.Farming.exe" -Force
+          Compress-Archive -Path "dist/Twitch.Farming.exe" -DestinationPath "dist/Twitch.Farming.zip" -CompressionLevel Optimal -Force
           Get-ChildItem "dist" -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
 
-      - name: Upload portable executable
+      - name: Upload portable ZIP archive
         uses: actions/upload-artifact@v4
         with:
           name: Twitch-Farming-Tauri-Portable
-          path: dist/Twitch.Farming.exe
+          path: dist/Twitch.Farming.zip
           if-no-files-found: error
 

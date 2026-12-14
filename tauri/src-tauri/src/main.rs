@@ -394,7 +394,7 @@ impl AppState {
                 twitch_farm_active: false,
                 kick_watch_slots: Vec::new(),
                 kick_farm_status: "ФАРМ KICK НЕ ЗАПУЩЕН".to_string(),
-                avatar_cache: HashMap::new(),
+                avatar_cache: load_cached_images(&config),
                 profiles,
                 followers: config.cached_followers.clone(),
                 drops: config.cached_drops.clone(),
@@ -427,6 +427,7 @@ impl AppState {
             kick_http: wreq::Client::builder()
                 .emulation(Emulation::Chrome138)
                 .user_agent(AVATAR_USER_AGENT)
+                .cookie_store(true)
                 .build()
                 .expect("Kick browser client initialization failed"),
             app,
@@ -457,6 +458,8 @@ impl AppState {
             if let Some(object) = value.as_object_mut() {
                 let image = inner.avatar_cache.get(&profile.avatar_url).cloned().unwrap_or_default();
                 object.insert("avatar_data_url".to_string(), Value::String(image));
+                let currency_image = inner.avatar_cache.get(&profile.currency_icon_url).cloned().unwrap_or_default();
+                object.insert("currency_icon_data_url".to_string(), Value::String(currency_image));
             }
             channels.push(value);
         }
@@ -616,6 +619,13 @@ impl AppState {
             self.log("DEBUG", format!("Image cache skipped untrusted host {}.", host)).await;
             return;
         }
+        let cache_path = image_cache_path(url);
+        if let Ok(data_url) = fs::read_to_string(&cache_path) {
+            if data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
+                self.inner.lock().await.avatar_cache.insert(url.to_string(), data_url);
+                return;
+            }
+        }
         let kick_token = if is_kick { self.inner.lock().await.kick_token.clone() } else { String::new() };
         let mut request = self.http.get(url)
             .header("User-Agent", AVATAR_USER_AGENT)
@@ -688,6 +698,7 @@ impl AppState {
             return;
         };
         let data_url = format!("data:{};base64,{}", mime, STANDARD.encode(bytes));
+        let _ = write_atomic(&image_cache_path(url), data_url.as_bytes());
         let mut inner = self.inner.lock().await;
         inner.avatar_cache.entry(url.to_string()).or_insert(data_url);
     }
@@ -861,31 +872,45 @@ impl AppState {
     }
 
     async fn kick_complete_login(&self, token: &str) -> Result<(), String> {
+        let token = percent_encoding::percent_decode_str(token).decode_utf8_lossy().trim().to_string();
         if token.len() < 20 {
             return Err("Kick вернул неполный session_token.".to_string());
         }
-        let payload = self.kick_request(token, Method::GET, "https://kick.com/api/v1/user", None).await?;
+        let payload = self.kick_request(&token, Method::GET, "https://kick.com/api/v1/user", None).await?;
         let user = payload.get("data").filter(|value| value.is_object()).unwrap_or(&payload);
         let id = value_to_string(user.get("id").unwrap_or(&Value::Null));
         if id.is_empty() {
-            return Err("Kick не подтвердил токен сессии. Подключи аккаунт заново.".to_string());
+            return Err("Kick не подтвердил токен сессии. Попробуй подключить аккаунт заново.".to_string());
         }
         let nested = user.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
         let profile = user.get("profile").filter(|value| value.is_object()).unwrap_or(&Value::Null);
         let username = user.get("username").and_then(Value::as_str)
             .or_else(|| user.get("name").and_then(Value::as_str))
             .or_else(|| user.get("slug").and_then(Value::as_str))
-            .unwrap_or("Kick User").to_string();
-        let avatar_url = [
+            .map(str::trim).filter(|value| !value.is_empty()).unwrap_or("Kick User").to_string();
+        let mut avatar_url = [
             nested.get("profilepic"), nested.get("profile_pic"), nested.get("profile_picture"), nested.get("profilePicture"), nested.get("avatar"), nested.get("avatar_url"), nested.get("avatarUrl"),
             user.get("profilepic"), user.get("profile_pic"), user.get("profile_picture"), user.get("profilePicture"), user.get("avatar"), user.get("avatar_url"), user.get("avatarUrl"),
             profile.get("profilepic"), profile.get("profile_pic"), profile.get("profile_picture"), profile.get("profilePicture"), profile.get("avatar"), profile.get("avatar_url"), profile.get("avatarUrl")
         ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
+        if avatar_url.is_empty() {
+            let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
+            let profile_url = format!("{}/api/v2/channels/{}/info", KICK_MAIN, safe_username);
+            if let Ok(profile_payload) = self.kick_request(&token, Method::GET, &profile_url, None).await {
+                let profile_data = profile_payload.get("data").filter(|value| value.is_object()).unwrap_or(&profile_payload);
+                let profile_user = profile_data.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+                let profile_channel = profile_data.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+                avatar_url = [
+                    profile_user.get("profilepic"), profile_user.get("profile_pic"), profile_user.get("profile_picture"), profile_user.get("avatar"),
+                    profile_channel.get("profilepic"), profile_channel.get("profile_pic"), profile_data.get("profilepic"), profile_data.get("profile_pic")
+                ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
+            }
+        }
         let encrypted = protect_data(token.as_bytes())?;
         write_atomic(&app_dir().join("kick.session"), &encrypted)?;
         {
             let mut inner = self.inner.lock().await;
-            inner.kick_token = token.to_string();
+            inner.kick_token = token.clone();
             inner.kick_username = username.clone();
             inner.kick_user_id = id;
             inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"avatar_url":avatar_url,"error":""});
@@ -1025,7 +1050,7 @@ impl AppState {
         }
         let avatar_urls = {
             let inner = self.inner.lock().await;
-            channels.iter().filter_map(|login| inner.profiles.get(login).map(|profile| profile.avatar_url.clone())).filter(|url| !url.is_empty()).collect::<Vec<_>>()
+            channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
         self.cache_avatars(avatar_urls).await;
         self.persist().await?;
@@ -1727,7 +1752,7 @@ impl AppState {
         let avatar_urls = {
             let mut inner = self.inner.lock().await;
             inner.last_profile_update = unix_now();
-            inner.profiles.values().map(|profile| profile.avatar_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>()
+            inner.profiles.values().flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
         self.cache_avatars(avatar_urls).await;
         let _ = self.refresh_kick_profiles().await;
@@ -3502,11 +3527,67 @@ fn token_path() -> PathBuf {
 }
 
 fn app_dir() -> PathBuf {
-    if let Some(value) = std::env::var_os("APPDATA") {
-        PathBuf::from(value).join("Twitch Farming")
-    } else {
-        std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")).join("Twitch Farming")
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn image_cache_path(url: &str) -> PathBuf {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in url.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
     }
+    app_dir().join("cache").join("images").join(format!("{:016x}.txt", hash))
+}
+
+fn load_cached_images(config: &PersistedConfig) -> HashMap<String, String> {
+    let mut urls = HashSet::new();
+    for profile in &config.cached_profiles {
+        for url in [&profile.avatar_url, &profile.currency_icon_url] {
+            if url.starts_with("https://") {
+                urls.insert(url.clone());
+            }
+        }
+    }
+    for branding in config.channel_points_branding.values() {
+        if let Some(url) = branding.get("icon_url").and_then(Value::as_str).filter(|url| url.starts_with("https://")) {
+            urls.insert(url.to_string());
+        }
+    }
+    for follower in &config.cached_followers {
+        if follower.avatar_url.starts_with("https://") {
+            urls.insert(follower.avatar_url.clone());
+        }
+    }
+    for campaign in &config.cached_drops {
+        for url in [&campaign.image_url, &campaign.game_image_url] {
+            if url.starts_with("https://") {
+                urls.insert(url.clone());
+            }
+        }
+        for reward in &campaign.rewards {
+            if reward.image_url.starts_with("https://") {
+                urls.insert(reward.image_url.clone());
+            }
+        }
+        for streamer in &campaign.streamers {
+            if let Some(url) = streamer.get("avatar_url").and_then(Value::as_str).filter(|url| url.starts_with("https://")) {
+                urls.insert(url.to_string());
+            }
+        }
+    }
+    let mut images = HashMap::new();
+    for url in urls {
+        if let Ok(data_url) = fs::read_to_string(image_cache_path(&url)) {
+            if data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
+                images.insert(url, data_url);
+            }
+        }
+    }
+    images
 }
 
 fn load_config() -> PersistedConfig {
@@ -3577,7 +3658,7 @@ fn release_number(tag: &str) -> u64 {
 
 fn latest_tauri_asset(release: &Value) -> Option<String> {
     release.get("assets")?.as_array()?.iter()
-        .find(|asset| asset.get("name").and_then(Value::as_str) == Some("Twitch.Farming.exe"))
+        .find(|asset| asset.get("name").and_then(Value::as_str) == Some("Twitch.Farming.zip"))
         .and_then(|asset| asset.get("browser_download_url"))
         .and_then(Value::as_str)
         .map(str::to_string)
@@ -4039,7 +4120,7 @@ async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
     if release_number(&tag) <= release_number(&current_release_tag()) {
         return Err("Установлена последняя версия.".to_string());
     }
-    let asset_url = latest_tauri_asset(&release).ok_or("В релизе отсутствует Twitch.Farming.exe.")?;
+    let asset_url = latest_tauri_asset(&release).ok_or("В релизе отсутствует Twitch.Farming.zip.")?;
     let response = state.http.get(&asset_url)
         .header("Accept", "application/octet-stream")
         .header("User-Agent", "Twitch-Farming-Updater/1.0")
@@ -4048,26 +4129,43 @@ async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
     if !response.status().is_success() {
         return Err(format!("GitHub вернул HTTP {} при скачивании обновления.", response.status()));
     }
-    let bytes = response.bytes().await.map_err(|error| error.to_string())?;
-    if bytes.len() < 1024 * 1024 || bytes.len() > 250 * 1024 * 1024 || !bytes.starts_with(b"MZ") {
-        return Err("Скачанный файл не прошёл проверку EXE.".to_string());
+    let archive = response.bytes().await.map_err(|error| error.to_string())?;
+    if archive.len() < 100_000 || archive.len() > 250 * 1024 * 1024 || !archive.starts_with(b"PK\x03\x04") {
+        return Err("Скачанный ZIP-архив не прошёл проверку.".to_string());
     }
-    let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let update_dir = app_dir().join("update");
-    fs::create_dir_all(&update_dir).map_err(|error| error.to_string())?;
-    let staged_exe = update_dir.join("Twitch.Farming.exe");
-    fs::write(&staged_exe, &bytes).map_err(|error| error.to_string())?;
-    let script_path = update_dir.join("install-update.cmd");
-    let current_path = current_exe.to_string_lossy().replace('"', "");
-    let staged_path = staged_exe.to_string_lossy().replace('"', "");
-    let script = format!(
-        "@echo off\r\nset PID={}\r\n:wait_for_app\r\ntasklist /FI \"PID eq %PID%\" | findstr /C:\"%PID%\" >nul\r\nif not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait_for_app)\r\ncopy /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 exit /b 1\r\nstart \"\" \"{}\"\r\ndel /F /Q \"{}\"\r\ndel /F /Q \"%~f0\"\r\n",
-        std::process::id(), staged_path, current_path, current_path, staged_path
-    );
-    fs::write(&script_path, script).map_err(|error| error.to_string())?;
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
+        let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
+        let update_dir = app_dir().join("update");
+        fs::create_dir_all(&update_dir).map_err(|error| error.to_string())?;
+        let archive_path = update_dir.join("Twitch.Farming.zip");
+        fs::write(&archive_path, &archive).map_err(|error| error.to_string())?;
+        let extraction_dir = update_dir.join("extracted");
+        let _ = fs::remove_dir_all(&extraction_dir);
+        fs::create_dir_all(&extraction_dir).map_err(|error| error.to_string())?;
+        let archive_arg = archive_path.to_string_lossy().replace('\'', "''");
+        let extraction_arg = extraction_dir.to_string_lossy().replace('\'', "''");
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg(format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", archive_arg, extraction_arg))
+            .output().map_err(|error| format!("Не удалось распаковать обновление: {}", error))?;
+        if !output.status.success() {
+            return Err(format!("Не удалось распаковать ZIP-архив: {}", String::from_utf8_lossy(&output.stderr).trim()));
+        }
+        let staged_exe = extraction_dir.join("Twitch.Farming.exe");
+        let staged_bytes = fs::read(&staged_exe).map_err(|error| format!("В ZIP-архиве отсутствует Twitch.Farming.exe: {}", error))?;
+        if staged_bytes.len() < 1024 * 1024 || !staged_bytes.starts_with(b"MZ") {
+            return Err("EXE внутри ZIP-архива не прошёл проверку.".to_string());
+        }
+        let script_path = update_dir.join("install-update.cmd");
+        let current_path = current_exe.to_string_lossy().replace('"', "");
+        let staged_path = staged_exe.to_string_lossy().replace('"', "");
+        let script = format!(
+            "@echo off\r\nset PID={}\r\n:wait_for_app\r\ntasklist /FI \"PID eq %PID%\" | findstr /C:\"%PID%\" >nul\r\nif not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait_for_app)\r\ncopy /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 exit /b 1\r\nstart \"\" \"{}\"\r\ndel /F /Q \"{}\"\r\ndel /F /Q \"%~f0\"\r\n",
+            std::process::id(), staged_path, current_path, current_path, staged_path
+        );
+        fs::write(&script_path, script).map_err(|error| error.to_string())?;
         let script_argument = script_path.to_string_lossy().to_string();
         std::process::Command::new("cmd")
             .args(["/C", "start", "", "/min", script_argument.as_str()])
@@ -4079,18 +4177,9 @@ async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = archive;
         Err("Автоматическая замена EXE доступна только в Windows.".to_string())
     }
-}
-
-#[tauri::command]
-async fn open_kick_activation(url: String, state: State<'_, AppState>) -> Result<Value, String> {
-    let parsed = Url::parse(&url).map_err(|error| error.to_string())?;
-    if parsed.scheme() != "https" || parsed.host_str() != Some("kick.com") || !parsed.path().starts_with("/tv/login") {
-        return Err("Разрешено открывать только страницу подтверждения Kick.".to_string());
-    }
-    state.app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())?;
-    Ok(json!({"ok":true}))
 }
 
 #[tauri::command]
@@ -4170,70 +4259,51 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
         Ok(response) => response,
         Err(error) => return state.kick_auth_failure(format!("Ошибка связи с Kick: {}", error), 5).await
     };
-    let status = response.status();
+    let status = response.status().as_u16();
     let body = response.text().await.unwrap_or_default();
-    let payload: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let payload: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
     let token = payload.get("token").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-    if status.as_u16() == 429 {
-        return state.kick_auth_failure("Kick временно ограничил запросы на вход. Повторяю проверку.".to_string(), 8).await;
-    }
-    if status.as_u16() == 403 {
-        let lower = body.to_lowercase();
-        if lower.contains("invalid setup uuid") {
-            {
-                let mut inner = state.inner.lock().await;
-                inner.kick_auth_failures = 0;
-            }
-            return Ok(json!({"pending":true,"interval":5}));
-        }
-        let message = if lower.contains("cloudflare") || lower.contains("request blocked") || lower.contains("<html") {
-            "Kick отклонил запрос привязки через защиту Cloudflare после браузерной проверки.".to_string()
-        } else {
-            format!("Kick отклонил запрос подтверждения: {}", body.chars().take(180).collect::<String>())
-        };
-        return state.kick_auth_failure(message, 5).await;
-    }
-    if status.as_u16() >= 500 || (status.is_success() && token.is_empty()) {
+    if !token.is_empty() {
         {
             let mut inner = state.inner.lock().await;
             inner.kick_auth_failures = 0;
         }
-        return Ok(json!({"pending":true,"interval":5}));
+        if let Err(error) = state.kick_complete_login(&token).await {
+            return state.kick_auth_failure(error, 5).await;
+        }
+        return Ok(json!({"pending":false,"authenticated":true}));
     }
-    if !status.is_success() {
-        return state.kick_auth_failure(format!("Kick вернул HTTP {}: {}", status, body.chars().take(180).collect::<String>()), 5).await;
+    let lowered = body.to_lowercase();
+    if status == 429 {
+        return state.kick_auth_failure("Kick временно ограничил запросы на вход. Подожди и повтори.".to_string(), 5).await;
     }
-    {
+    if status == 403 {
+        if lowered.contains("invalid setup uuid") {
+            let mut inner = state.inner.lock().await;
+            inner.kick_auth_failures = 0;
+            return Ok(json!({"pending":true,"interval":5}));
+        }
+        if lowered.contains("request blocked by security policy") || lowered.contains("cloudflare") || lowered.contains("<html") {
+            return state.kick_auth_failure("Kick отклонил запрос привязки через защиту Cloudflare. Попробуй позже или используй другой интернет.".to_string(), 5).await;
+        }
         let mut inner = state.inner.lock().await;
         inner.kick_auth_failures = 0;
+        return Ok(json!({"pending":true,"interval":5}));
     }
-    if let Err(error) = state.kick_complete_login(&token).await {
-        return state.kick_auth_failure(error, 5).await;
+    if status >= 500 {
+        let mut inner = state.inner.lock().await;
+        inner.kick_auth_failures = 0;
+        return Ok(json!({"pending":true,"interval":5}));
     }
-    Ok(json!({"pending":false,"authenticated":true}))
+    if status >= 400 {
+        let message = payload.get("message").map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).unwrap_or_default();
+        let message = if message.is_empty() { &body } else { message.as_str() };
+        return state.kick_auth_failure(format!("Kick вернул HTTP {}: {}", status, message.chars().take(180).collect::<String>()), 5).await;
+    }
+    let mut inner = state.inner.lock().await;
+    inner.kick_auth_failures = 0;
+    Ok(json!({"pending":true,"interval":5}))
 }
-
-#[tauri::command]
-async fn kick_login_session(token: String, state: State<'_, AppState>) -> Result<Value, String> {
-    let token = token.trim().to_string();
-    let token = {
-        let mut url = Url::parse("https://kick.com/").map_err(|error| error.to_string())?;
-        url.query_pairs_mut().append_pair("session_token", &token);
-        url.query_pairs().find(|(key, _)| key == "session_token").map(|(_, value)| value.into_owned()).unwrap_or(token)
-    };
-    if token.len() < 20 {
-        return Err("Введённый session_token Kick выглядит неполным.".to_string());
-    }
-    {
-        let inner = state.inner.lock().await;
-        if inner.farm_running || inner.kick_farm_running {
-            return Err("Останови фарм перед сменой сессии Kick.".to_string());
-        }
-    }
-    state.kick_complete_login(&token).await?;
-    Ok(json!({"ok":true}))
-}
-
 #[tauri::command]
 async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
     {
@@ -4949,6 +5019,7 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
             _ => return Err("Неизвестная категория кэша.".to_string())
         }
     };
+    let _ = fs::remove_dir_all(app_dir().join("cache").join("images"));
     if reload_avatars {
         state.cache_avatars(avatar_urls).await;
     }
@@ -4980,11 +5051,9 @@ fn main() {
             check_updates,
             install_update,
             open_twitch_activation,
-            open_kick_activation,
             twitch_login_start,
             kick_login_start,
             kick_login_poll,
-            kick_login_session,
             kick_logout,
             twitch_login_poll,
             twitch_logout,

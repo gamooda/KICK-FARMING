@@ -28,10 +28,13 @@ jobs:
       - name: Verify release files
         shell: pwsh
         run: |
-          $file = "dist/Twitch.Farming.exe"
-          if (-not (Test-Path $file)) { throw "Portable executable is missing." }
-          $exe = Get-Item $file
-          if ($exe.Length -lt 100000) { throw "Portable executable is unexpectedly small." }
+          $archive = "dist/Twitch.Farming.zip"
+          if (-not (Test-Path $archive)) { throw "Portable ZIP archive is missing." }
+          $archiveFile = Get-Item $archive
+          if ($archiveFile.Length -lt 100000) { throw "Portable ZIP archive is unexpectedly small." }
+          Expand-Archive -LiteralPath $archive -DestinationPath "verify" -Force
+          $exe = Get-Item "verify/Twitch.Farming.exe"
+          if ($exe.Length -lt 100000) { throw "Executable inside the ZIP archive is unexpectedly small." }
 
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
@@ -41,5 +44,5 @@ jobs:
           target_commitish: ${{ github.event.workflow_run.head_sha }}
           prerelease: false
           make_latest: true
-          files: dist/Twitch.Farming.exe
+          files: dist/Twitch.Farming.zip
           generate_release_notes: true
