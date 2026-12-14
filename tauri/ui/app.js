@@ -54,6 +54,8 @@ const UI_BUTTON_SOUND_MAP = {navButton:"nav",primaryButton:"action",secondaryBut
 const money = value => Number(value || 0).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US");
 const state = {
 language:localStorage.getItem("tf-language") || "ru",
+statusText:"",
+renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:""},
 channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchSlots:[],
 running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
 dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
@@ -148,6 +150,7 @@ state.kickFarmRunning = Boolean(snapshot.kick_farm_running);
 state.kickFarmStatus = snapshot.kick_farm_status || "";
 state.twitchFarmRunning = Boolean(snapshot.twitch_farm_running);
 state.running = Boolean(snapshot.running);
+state.statusText = snapshot.status_text || "";
 state.sessionStartedAt = Number(snapshot.session_started_at || 0);
 state.gainedTotal = Number(snapshot.gained_total || 0);
 state.eventTotal = Number(snapshot.event_total || 0);
@@ -338,11 +341,25 @@ return;
 }
 if (window.__TAURI__.event && window.__TAURI__.event.listen) {
 await window.__TAURI__.event.listen("backend-state",event => applyBackendState(event.payload));
-await window.__TAURI__.event.listen("twitch-event",() => pullBackendState());
-await window.__TAURI__.event.listen("twitch-reward",() => pullBackendState());
+await window.__TAURI__.event.listen("twitch-event",event => {
+const item = event.payload || {};
+const log = {time:item.time || new Date().toLocaleTimeString("en-GB",{hour12:false}),level:item.level || "INFO",message:String(item.message || "")};
+state.logs = [...state.logs.slice(-499),log];
+renderLogs();
+if (item.feed) {
+state.events = [...state.events.slice(-99),{message:log.message,kind:String(log.level).toLowerCase(),time:log.time}];
+renderFeeds();
+}
+});
+await window.__TAURI__.event.listen("twitch-reward",event => {
+const item = event.payload;
+if (!item) return;
+state.rewards = [...state.rewards.slice(-99),item];
+renderFeeds();
+});
 }
 await pullBackendState();
-state.statePollId = window.setInterval(pullBackendState,2500);
+state.statePollId = window.setInterval(pullBackendState,6000);
 }
 function applyIcons() {
 document.querySelectorAll("[data-icon]").forEach(element => {
@@ -366,7 +383,7 @@ document.getElementById("soundToggle").checked = state.soundEnabled;
 document.getElementById("soundVolume").value = state.soundVolume;
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
-document.getElementById("statusText").textContent = T(state.running ? "running" : "notStarted");
+document.getElementById("statusText").textContent = state.running ? (state.statusText || T("running")) : T("notStarted");
 document.getElementById("statusText").parentElement.classList.toggle("running",state.running);
 document.getElementById("pointsTotal").textContent = state.language === "ru" ? "+" + money(state.gainedTotal || 0) + " очков" : "+" + money(state.gainedTotal || 0) + " points";
 renderChannels();
@@ -539,7 +556,7 @@ function syncFarmControls() {
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
 const status = document.getElementById("titleStatus");
 status.classList.toggle("running",state.running);
-document.getElementById("statusText").textContent = T(state.running ? "running" : "notStarted");
+document.getElementById("statusText").textContent = state.running ? (state.statusText || T("running")) : T("notStarted");
 document.getElementById("activePanel").classList.toggle("visible",state.running && state.channels.length > 0);
 document.getElementById("addChannelBtn").disabled = state.running;
 document.getElementById("saveSettings").disabled = state.running;
