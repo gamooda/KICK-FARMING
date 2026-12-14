@@ -628,9 +628,12 @@ impl AppState {
             return;
         }
         let cache_path = image_cache_path(url);
-        if let Ok(data_url) = fs::read_to_string(&cache_path) {
-            if data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
-                self.inner.lock().await.avatar_cache.insert(url.to_string(), data_url);
+        if let Ok(bytes) = fs::read(&cache_path) {
+            let entry = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+            let cached_url = entry.get("url").and_then(Value::as_str).unwrap_or_default();
+            let data_url = entry.get("data_url").and_then(Value::as_str).unwrap_or_default();
+            if cached_url == url && data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
+                self.inner.lock().await.avatar_cache.insert(url.to_string(), data_url.to_string());
                 return;
             }
         }
@@ -706,7 +709,8 @@ impl AppState {
             return;
         };
         let data_url = format!("data:{};base64,{}", mime, STANDARD.encode(bytes));
-        let _ = write_atomic(&image_cache_path(url), data_url.as_bytes());
+        let cache_entry = serde_json::to_vec(&json!({"url":url,"data_url":data_url})).unwrap_or_default();
+        let _ = write_atomic(&image_cache_path(url), &cache_entry);
         let mut inner = self.inner.lock().await;
         inner.avatar_cache.entry(url.to_string()).or_insert(data_url);
     }
@@ -3554,7 +3558,7 @@ fn image_cache_path(url: &str) -> PathBuf {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x100000001b3);
     }
-    app_dir().join("cache").join("images").join(format!("{:016x}.txt", hash))
+    app_dir().join("cache").join("images").join(format!("{:016x}.json", hash))
 }
 
 fn load_cached_images(config: &PersistedConfig) -> HashMap<String, String> {
@@ -3594,8 +3598,32 @@ fn load_cached_images(config: &PersistedConfig) -> HashMap<String, String> {
         }
     }
     let mut images = HashMap::new();
+    if let Ok(entries) = fs::read_dir(app_dir().join("cache").join("images")) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("json") {
+                continue;
+            }
+            let bytes = match fs::read(path) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let value = match serde_json::from_slice::<Value>(&bytes) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let url = value.get("url").and_then(Value::as_str).unwrap_or_default();
+            let data_url = value.get("data_url").and_then(Value::as_str).unwrap_or_default();
+            if url.starts_with("https://") && data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
+                images.insert(url.to_string(), data_url.to_string());
+            }
+        }
+    }
     for url in urls {
-        if let Ok(data_url) = fs::read_to_string(image_cache_path(&url)) {
+        if images.contains_key(&url) {
+            continue;
+        }
+        if let Ok(data_url) = fs::read_to_string(image_cache_path(&url).with_extension("txt")) {
             if data_url.starts_with("data:image/") && data_url.len() <= 6 * 1024 * 1024 {
                 images.insert(url, data_url);
             }
