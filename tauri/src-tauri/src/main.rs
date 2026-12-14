@@ -12,11 +12,10 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 use tokio::time::{interval, sleep};
@@ -371,7 +370,6 @@ impl Default for PersistedConfig {
         options.insert("make_predictions".to_string(), true);
         options.insert("chat".to_string(), true);
         let mut app_settings = BTreeMap::new();
-        app_settings.insert("minimize_to_tray".to_string(), false);
         app_settings.insert("auto_start_farm".to_string(), false);
         Self {
             username: String::new(),
@@ -469,7 +467,6 @@ struct AppState {
     http: Client,
     kick_http: wreq::Client,
     kick_tv_http: Arc<Mutex<wreq::Client>>,
-    minimize_to_tray: Arc<AtomicBool>,
     app: AppHandle,
 }
 
@@ -496,7 +493,6 @@ fn is_farming_event(message: &str) -> bool {
 impl AppState {
     fn new(app: AppHandle) -> Self {
         let config = load_config();
-        let minimize_to_tray = Arc::new(AtomicBool::new(config.app_settings.get("minimize_to_tray").copied().unwrap_or(false)));
         let mut profiles = HashMap::new();
         for item in config.cached_profiles.iter() {
             profiles.insert(item.login.clone(), item.clone());
@@ -580,7 +576,6 @@ impl AppState {
                 .unwrap_or_else(|_| Client::new()),
             kick_http: build_kick_http_client(),
             kick_tv_http: Arc::new(Mutex::new(build_kick_tv_client())),
-            minimize_to_tray,
             app,
         };
         state
@@ -1603,7 +1598,6 @@ impl AppState {
             let inner = self.inner.lock().await;
             channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
-        self.cache_avatars_background(avatar_urls);
         self.persist().await?;
         self.emit_state().await;
         Ok(())
@@ -1936,10 +1930,12 @@ impl AppState {
             return;
         }
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
+        let icon_data_url = self.inner.lock().await.avatar_cache.get(icon_url).cloned().unwrap_or_default();
         let item = json!({
             "title":title,
             "description":description,
             "currency_icon":icon_url,
+            "icon_data_url":icon_data_url,
             "time":stamp,
             "kind":"success"
         });
@@ -2220,13 +2216,6 @@ impl AppState {
                 if let Err(error) = self.refresh_drops(false).await {
                     self.log("WARNING", error).await;
                 }
-                let auto_start = {
-                    let inner = self.inner.lock().await;
-                    inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
-                };
-                if auto_start {
-                    let _ = self.start_farm().await;
-                }
             }
             Err(error) => {
                 {
@@ -2344,7 +2333,6 @@ impl AppState {
             inner.last_profile_update = unix_now();
             inner.profiles.values().flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
-        self.cache_avatars_background(avatar_urls);
         let _ = self.refresh_kick_profiles().await;
         let _ = self.persist().await;
         self.emit_state().await;
@@ -2699,7 +2687,58 @@ impl AppState {
     }
 
 
+    async fn prepare_channel_assets(&self) {
+        let (needs_profile_refresh, token, channels) = {
+            let inner = self.inner.lock().await;
+            let channels = inner.config.channels.clone();
+            let missing_profile = channels.iter().any(|login| {
+                inner.profiles.get(login).map(|profile| profile.avatar_url.is_empty()).unwrap_or(true)
+            });
+            (missing_profile, inner.token.clone(), channels)
+        };
+        if needs_profile_refresh {
+            let _ = self.refresh_profiles().await;
+        }
+        let twitch_channels = channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>();
+        if !token.is_empty() {
+            for login in twitch_channels {
+                let needs_branding = {
+                    let inner = self.inner.lock().await;
+                    inner.profiles.get(&login).map(|profile| !profile.branding_loaded).unwrap_or(true)
+                };
+                if !needs_branding {
+                    continue;
+                }
+                if let Ok((_, name, icon_url)) = self.fetch_currency_branding(&token, &login).await {
+                    let mut inner = self.inner.lock().await;
+                    if let Some(profile) = inner.profiles.get_mut(&login) {
+                        if !name.is_empty() {
+                            profile.currency_name = name;
+                        }
+                        profile.currency_icon_url = icon_url;
+                        profile.branding_loaded = true;
+                    }
+                }
+            }
+        }
+        let urls = {
+            let inner = self.inner.lock().await;
+            channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| {
+                [profile.avatar_url.clone(), profile.currency_icon_url.clone()]
+            }).filter(|url| url.starts_with("https://")).collect::<Vec<_>>()
+        };
+        self.cache_avatars(urls.clone()).await;
+        self.emit_cached_images(urls).await;
+        let _ = self.persist().await;
+        self.emit_state().await;
+    }
+
     async fn start_farm(&self) -> Result<(), String> {
+        self.prepare_channel_assets().await;
+        self.start_farm_ready().await
+    }
+
+    async fn start_farm_ready(&self) -> Result<(), String> {
         let (run_twitch, run_kick) = {
             let mut inner = self.inner.lock().await;
             if inner.farm_running || inner.kick_farm_running {
@@ -4326,6 +4365,7 @@ fn load_config() -> PersistedConfig {
             for (key,value) in defaults.app_settings {
                 config.app_settings.entry(key).or_insert(value);
             }
+            config.app_settings.remove("minimize_to_tray");
             config.channels = config.channels.into_iter().map(|v| normalize_channel(&v)).filter(|v| !v.is_empty()).collect::<Vec<_>>();
             config.channels.dedup();
             config
@@ -5819,7 +5859,6 @@ async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Resu
             for (key,value) in settings {
                 inner.config.app_settings.insert(key,value);
             }
-            state.minimize_to_tray.store(inner.config.app_settings.get("minimize_to_tray").copied().unwrap_or(false), Ordering::Release);
         }
         if let Some(bets) = input.bet_settings {
             let mut merged = PersistedConfig::default().bet_settings;
@@ -6058,6 +6097,14 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
 async fn restore_auth_task(state: AppState) {
     state.restore_auth().await;
     state.restore_kick_session().await;
+    state.prepare_channel_assets().await;
+    let auto_start = {
+        let inner = state.inner.lock().await;
+        inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
+    };
+    if auto_start {
+        let _ = state.start_farm_ready().await;
+    }
 }
 
 fn show_main_window(app: &AppHandle) {
@@ -6068,6 +6115,69 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "windows")]
+#[derive(Default)]
+#[repr(C)]
+struct CursorPoint {
+    x: i32,
+    y: i32,
+}
+
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+extern "system" {
+    fn GetCursorPos(point: *mut CursorPoint) -> i32;
+}
+
+fn cursor_position(fallback: PhysicalPosition<f64>) -> PhysicalPosition<i32> {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        let mut point = CursorPoint::default();
+        if GetCursorPos(&mut point) != 0 {
+            return PhysicalPosition::new(point.x, point.y);
+        }
+    }
+    PhysicalPosition::new(fallback.x as i32, fallback.y as i32)
+}
+
+fn tray_popup_position(app: &AppHandle, cursor: PhysicalPosition<i32>) -> PhysicalPosition<i32> {
+    let width = 196;
+    let height = 108;
+    let mut x = cursor.x.saturating_sub(width);
+    let mut y = cursor.y.saturating_sub(height + 8);
+    if let Ok(monitors) = app.available_monitors() {
+        if let Some(monitor) = monitors.iter().find(|monitor| {
+            let position = monitor.position();
+            let size = monitor.size();
+            cursor.x >= position.x
+                && cursor.y >= position.y
+                && cursor.x < position.x + size.width as i32
+                && cursor.y < position.y + size.height as i32
+        }) {
+            let position = monitor.position();
+            let size = monitor.size();
+            let max_x = position.x + size.width as i32 - width;
+            let max_y = position.y + size.height as i32 - height;
+            x = x.clamp(position.x, max_x.max(position.x));
+            y = y.clamp(position.y, max_y.max(position.y));
+        }
+    }
+    PhysicalPosition::new(x, y)
+}
+
+#[tauri::command]
+fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
+    if let Some(menu) = app.get_webview_window("tray-menu") {
+        let _ = menu.hide();
+    }
+    match action.as_str() {
+        "open" => show_main_window(&app),
+        "exit" => app.exit(0),
+        _ => return Err("Неизвестная команда меню трея.".to_string()),
+    }
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -6076,40 +6186,62 @@ fn main() {
             let app_handle = app.handle().clone();
             app.manage(AppState::new(app_handle));
             let state = app.state::<AppState>().inner().clone();
-            let open_item = MenuItem::with_id(app, "open", "Открыть", true, None::<&str>)?;
-            let exit_item = MenuItem::with_id(app, "exit", "Выход", true, None::<&str>)?;
-            let tray_menu = Menu::with_items(app, &[&open_item, &exit_item])?;
+            let popup = WebviewWindowBuilder::new(
+                app,
+                "tray-menu",
+                WebviewUrl::App("tray-menu.html".into()),
+            )
+            .title("Twitch Farming")
+            .inner_size(196.0, 108.0)
+            .resizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .transparent(true)
+            .visible(false)
+            .build()?;
+            let popup_focus = popup.clone();
+            popup.on_window_event(move |event| {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = popup_focus.hide();
+                }
+            });
             let tray_icon = app.default_window_icon().cloned().ok_or("Иконка приложения не найдена.")?;
             let _tray = TrayIconBuilder::new()
                 .icon(tray_icon)
-                .menu(&tray_menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| {
-                    match event.id().as_ref() {
-                        "open" => show_main_window(app),
-                        "exit" => app.exit(0),
-                        _ => {}
-                    }
-                })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event {
-                        show_main_window(tray.app_handle());
+                    match event {
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } => show_main_window(tray.app_handle()),
+                        TrayIconEvent::Click {
+                            button: MouseButton::Right,
+                            button_state: MouseButtonState::Up,
+                            position,
+                            ..
+                        } => {
+                            let app = tray.app_handle();
+                            if let Some(menu) = app.get_webview_window("tray-menu") {
+                                let cursor = cursor_position(position);
+                                let _ = menu.set_position(tray_popup_position(app, cursor));
+                                let _ = menu.show();
+                                let _ = menu.set_focus();
+                            }
+                        }
+                        _ => {}
                     }
                 })
                 .build(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 let close_window = window.clone();
-                let minimize_to_tray = state.minimize_to_tray.clone();
+                let _ = window.set_resizable(false);
                 window.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
-                        if minimize_to_tray.load(Ordering::Acquire) {
-                            api.prevent_close();
-                            let _ = close_window.hide();
-                        }
+                        api.prevent_close();
+                        let _ = close_window.hide();
                     }
                 });
             }
@@ -6146,7 +6278,8 @@ fn main() {
             claim_drop,
             claim_all_drops,
             refresh_branding,
-            clear_cache
+            clear_cache,
+            tray_menu_action
         ])
         .run(tauri::generate_context!())
         .expect("Tauri application failed to start");
