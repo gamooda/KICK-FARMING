@@ -2703,6 +2703,7 @@ struct SettingsInput {
     options: Option<BTreeMap<String,bool>>,
     app_settings: Option<BTreeMap<String,bool>>,
     bet_settings: Option<Value>,
+    selected_preset: Option<String>,
     language: Option<String>,
     sound_enabled: Option<bool>,
     sound_volume: Option<u8>,
@@ -2726,7 +2727,28 @@ async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Resu
             }
         }
         if let Some(bets) = input.bet_settings {
-            inner.config.bet_settings = bets;
+            let mut merged = PersistedConfig::default().bet_settings;
+            merge_json(&mut merged, &bets);
+            inner.config.bet_settings = merged;
+            let selected = input.selected_preset.clone().unwrap_or_else(|| inner.config.selected_preset.clone());
+            if selected == "Оптимальный" {
+                inner.config.selected_preset = selected;
+            } else if let Some(preset) = inner.config.custom_presets.get_mut(&selected) {
+                *preset = inner.config.bet_settings.clone();
+                inner.config.selected_preset = selected;
+            } else {
+                inner.config.selected_preset = "Оптимальный".to_string();
+            }
+        } else if let Some(selected) = input.selected_preset {
+            if selected == "Оптимальный" {
+                inner.config.selected_preset = selected;
+                inner.config.bet_settings = PersistedConfig::default().bet_settings;
+            } else if let Some(preset) = inner.config.custom_presets.get(&selected).cloned() {
+                inner.config.selected_preset = selected;
+                inner.config.bet_settings = preset;
+            } else {
+                return Err("Пресет не найден.".to_string());
+            }
         }
         if let Some(language) = input.language {
             inner.config.language = if language == "en" {"en".to_string()} else {"ru".to_string()};
@@ -2740,6 +2762,76 @@ async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Resu
     }
     state.persist().await?;
     state.log("INFO","Настройки сохранены.").await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn save_bet_preset(name: String, settings: Value, state: State<'_, AppState>) -> Result<Value,String> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("Введи название пресета.".to_string());
+    }
+    if name == "Оптимальный" {
+        return Err("Название «Оптимальный» зарезервировано.".to_string());
+    }
+    if !settings.is_object() {
+        return Err("Некорректные параметры пресета.".to_string());
+    }
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Останови фарм перед изменением пресетов.".to_string());
+        }
+        let mut value = PersistedConfig::default().bet_settings;
+        merge_json(&mut value, &settings);
+        inner.config.custom_presets.insert(name.clone(), value.clone());
+        inner.config.bet_settings = value;
+        inner.config.selected_preset = name.clone();
+    }
+    state.persist().await?;
+    state.log("INFO", format!("Пресет «{}» сохранён.", name)).await;
+    Ok(json!({"ok":true,"name":name}))
+}
+
+#[tauri::command]
+async fn select_bet_preset(name: String, state: State<'_, AppState>) -> Result<Value,String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Останови фарм перед изменением пресета.".to_string());
+        }
+        if name == "Оптимальный" {
+            inner.config.selected_preset = name;
+            inner.config.bet_settings = PersistedConfig::default().bet_settings;
+        } else if let Some(settings) = inner.config.custom_presets.get(&name).cloned() {
+            inner.config.selected_preset = name;
+            inner.config.bet_settings = settings;
+        } else {
+            return Err("Пресет не найден.".to_string());
+        }
+    }
+    state.persist().await?;
+    state.emit_state().await;
+    Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn delete_bet_preset(name: String, state: State<'_, AppState>) -> Result<Value,String> {
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running {
+            return Err("Останови фарм перед изменением пресетов.".to_string());
+        }
+        if name == "Оптимальный" || inner.config.custom_presets.remove(&name).is_none() {
+            return Err("Выбери пользовательский пресет.".to_string());
+        }
+        if inner.config.selected_preset == name {
+            inner.config.selected_preset = "Оптимальный".to_string();
+            inner.config.bet_settings = PersistedConfig::default().bet_settings;
+        }
+    }
+    state.persist().await?;
+    state.log("INFO", format!("Пресет «{}» удалён.", name)).await;
     Ok(json!({"ok":true}))
 }
 
@@ -2872,6 +2964,9 @@ fn main() {
             edit_channel,
             reorder_channels,
             save_settings,
+            save_bet_preset,
+            select_bet_preset,
+            delete_bet_preset,
             start_farm,
             stop_farm,
             refresh_followers,
