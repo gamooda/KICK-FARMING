@@ -480,7 +480,7 @@ fn is_farming_event(message: &str) -> bool {
         "слот 1", "minute-watched", "watch_status",
         "синхронизация drops", "синхронизация прогресса twitch drops", "drops: прогресс", "drops progress",
         "drops: claim", "drop claim", "claim подтверждён", "фарм остановлен",
-        "ожидание эфиров", "фарм работает", "monitoring started", "loading channel"
+        "ожидание эфиров", "фарм работает", "monitoring started"
     ].iter().any(|needle| value.contains(needle)) || (value.trim_start().starts_with('+') && value.contains("channel points")) || (value.contains("drops") && value.contains("прогресс"))
 }
 

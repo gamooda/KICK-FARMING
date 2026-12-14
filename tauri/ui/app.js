@@ -639,7 +639,12 @@ document.querySelectorAll("[data-drop-filter]").forEach(button => button.classLi
 }
 function renderFollowers() {
 const grid = document.getElementById("followersGrid");
+if (!document.getElementById("page-followers").classList.contains("active")) return;
 const q = document.getElementById("followerInput").value.trim().toLowerCase();
+const followerSignature = state.followers.map(follower => [follower.login,follower.display_name,follower.platform,follower.is_live,follower.game_name,follower.avatar_url,(follower.avatar_data_url || "").length]);
+const signature = JSON.stringify([followerSignature,state.channels.map(channel => channel.login),state.running,state.language,q]);
+if (signature === state.renderCache.followers) return;
+state.renderCache.followers = signature;
 const sorted = state.followers.slice().sort((first,second) => {
 const liveOrder = Number(Boolean(second.is_live)) - Number(Boolean(first.is_live));
 if (liveOrder) return liveOrder;
@@ -652,10 +657,6 @@ return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || Str
 });
 const visible = sorted.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
 document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
-const followerSignature = visible.map(follower => [follower.login,follower.display_name,follower.platform,follower.is_live,follower.game_name,follower.avatar_url,(follower.avatar_data_url || "").length]);
-const signature = JSON.stringify([followerSignature,state.channels.map(channel => channel.login),state.running,state.language]);
-if (signature === state.renderCache.followers) return;
-state.renderCache.followers = signature;
 grid.innerHTML = visible.map((follower,index) => {
 const login = follower.login;
 const platform = follower.platform === "kick" || String(login).startsWith("kick:") ? "kick" : "twitch";
