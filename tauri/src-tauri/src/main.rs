@@ -203,6 +203,109 @@ struct StoredSession {
     device_id: String,
 }
 
+fn build_kick_tv_client() -> wreq::Client {
+    wreq::Client::builder()
+        .emulation(Emulation::Chrome138)
+        .user_agent(AVATAR_USER_AGENT)
+        .cookie_store(true)
+        .build()
+        .expect("Kick TV browser client initialization failed")
+}
+
+fn kick_extract_token(value: &Value) -> Option<(String, String)> {
+    fn walk(value: &Value, path: &str, depth: usize) -> Option<(String, String)> {
+        if depth > 4 {
+            return None;
+        }
+        let object = value.as_object()?;
+        for key in ["token", "access_token", "bearer"] {
+            if let Some(candidate) = object.get(key) {
+                if let Some(raw) = candidate.as_str() {
+                    let value = raw.trim().strip_prefix("Bearer ").or_else(|| raw.trim().strip_prefix("bearer ")).unwrap_or(raw.trim()).trim();
+                    if value.len() >= 20 && !value.chars().any(char::is_whitespace) {
+                        return Some((value.to_string(), format!("{}.{}", path, key)));
+                    }
+                }
+                if candidate.is_object() {
+                    if let Some(found) = walk(candidate, &format!("{}.{}", path, key), depth + 1) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        for key in ["data", "auth", "result", "user", "session"] {
+            if let Some(nested) = object.get(key).filter(|value| value.is_object()) {
+                if let Some(found) = walk(nested, &format!("{}.{}", path, key), depth + 1) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    walk(value, "root", 0)
+}
+
+fn kick_redacted_value(value: &Value) -> Value {
+    match value {
+        Value::Object(object) => {
+            let mut safe = serde_json::Map::new();
+            for (key, value) in object {
+                let normalized = key.to_ascii_lowercase().replace('-', "_");
+                if ["token", "access_token", "refresh_token", "bearer", "session_token", "authorization", "cookie", "key", "code", "uuid", "device_code"].contains(&normalized.as_str()) {
+                    safe.insert(key.clone(), Value::String("[REDACTED]".to_string()));
+                } else {
+                    safe.insert(key.clone(), kick_redacted_value(value));
+                }
+            }
+            Value::Object(safe)
+        }
+        Value::Array(values) => Value::Array(values.iter().map(kick_redacted_value).collect()),
+        _ => value.clone(),
+    }
+}
+
+fn kick_object_keys(value: Option<&Value>) -> String {
+    value.and_then(Value::as_object)
+        .map(|object| object.keys().take(24).cloned().collect::<Vec<_>>().join(", "))
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "нет".to_string())
+}
+
+fn kick_poll_response_details(payload: Option<&Value>, body: &str, parse_error: Option<&str>) -> String {
+    if let Some(payload) = payload {
+        let data = payload.get("data");
+        let user = data.and_then(|value| value.get("user")).or_else(|| payload.get("user"));
+        let username = user.and_then(|value| value.get("username")).and_then(Value::as_str)
+            .or_else(|| data.and_then(|value| value.get("username")).and_then(Value::as_str))
+            .or_else(|| payload.get("username").and_then(Value::as_str)).unwrap_or("нет");
+        let safe = serde_json::to_string(&kick_redacted_value(payload)).unwrap_or_else(|_| "{}".to_string());
+        format!(
+            "JSON: root=[{}]; data=[{}]; user=[{}]; username={}; token_fields={}; payload={}",
+            kick_object_keys(Some(payload)),
+            kick_object_keys(data),
+            kick_object_keys(user),
+            username,
+            kick_extract_token(payload).map(|(_, path)| path).unwrap_or_else(|| "не найдены".to_string()),
+            safe.chars().take(900).collect::<String>()
+        )
+    } else {
+        let json_secret_pattern = Regex::new(r#"(?i)("(?:token|access_token|refresh_token|bearer|session_token|authorization|cookie|key|code|uuid|device_code)"\s*:\s*")[^"]*(")"#).ok();
+        let auth_pattern = Regex::new(r"(?i)Bearer\s+[A-Za-z0-9._~+/-]+=*").ok();
+        let mut safe = body.to_string();
+        if let Some(pattern) = json_secret_pattern {
+            safe = pattern.replace_all(&safe, "$1[REDACTED]$2").to_string();
+        }
+        if let Some(pattern) = auth_pattern {
+            safe = pattern.replace_all(&safe, "Bearer [REDACTED]").to_string();
+        }
+        format!(
+            "JSON не разобран: {}; body={}",
+            parse_error.unwrap_or("ответ не является JSON"),
+            safe.chars().take(900).collect::<String>()
+        )
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct DeviceAuth {
     device_code: String,
@@ -232,6 +335,9 @@ struct PersistedConfig {
     cached_profiles: Vec<ChannelProfile>,
     cached_followers: Vec<Follower>,
     cached_drops: Vec<DropCampaign>,
+    kick_session: String,
+    kick_username: String,
+    kick_user_id: String,
 }
 
 impl Default for PersistedConfig {
@@ -274,6 +380,9 @@ impl Default for PersistedConfig {
             cached_profiles: Vec::new(),
             cached_followers: Vec::new(),
             cached_drops: Vec::new(),
+            kick_session: String::new(),
+            kick_username: String::new(),
+            kick_user_id: String::new(),
         }
     }
 }
@@ -337,6 +446,7 @@ struct AppState {
     inner: Arc<Mutex<Inner>>,
     http: Client,
     kick_http: wreq::Client,
+    kick_tv_http: Arc<Mutex<wreq::Client>>,
     app: AppHandle,
 }
 
@@ -430,6 +540,7 @@ impl AppState {
                 .cookie_store(true)
                 .build()
                 .expect("Kick browser client initialization failed"),
+            kick_tv_http: Arc::new(Mutex::new(build_kick_tv_client())),
             app,
         };
         state
@@ -920,11 +1031,15 @@ impl AppState {
         }
         let encrypted = protect_data(token.as_bytes())?;
         write_atomic(&app_dir().join("kick.session"), &encrypted)?;
+        let encrypted_config = STANDARD.encode(&encrypted);
         {
             let mut inner = self.inner.lock().await;
             inner.kick_token = token.clone();
             inner.kick_username = username.clone();
-            inner.kick_user_id = id;
+            inner.kick_user_id = id.clone();
+            inner.config.kick_session = encrypted_config;
+            inner.config.kick_username = username.clone();
+            inner.config.kick_user_id = id.clone();
             inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"avatar_url":avatar_url,"error":""});
             inner.kick_auth_code.clear();
             inner.kick_auth_uuid.clear();
@@ -936,6 +1051,8 @@ impl AppState {
             inner.kick_auth_expires_at = 0;
             inner.kick_farm_status = "KICK ПОДКЛЮЧЁН".to_string();
         }
+        self.persist().await?;
+        self.emit_state().await;
         self.cache_avatars(vec![avatar_url]).await;
         self.log("SUCCESS", format!("Аккаунт Kick подключён: @{}", username)).await;
         let _ = self.refresh_kick_profiles().await;
@@ -954,12 +1071,31 @@ impl AppState {
         let path = app_dir().join("kick.session");
         let encrypted = match fs::read(&path) {
             Ok(data) => data,
-            Err(_) => return,
+            Err(_) => {
+                let encoded = self.inner.lock().await.config.kick_session.clone();
+                if encoded.is_empty() {
+                    return;
+                }
+                match STANDARD.decode(encoded.as_bytes()) {
+                    Ok(data) => data,
+                    Err(error) => {
+                        self.log("WARNING", format!("Не удалось прочитать зашифрованную Kick-сессию из config.json: {}", error)).await;
+                        return;
+                    }
+                }
+            }
         };
         let token = match unprotect_data(&encrypted).ok().and_then(|bytes| String::from_utf8(bytes).ok()) {
             Some(value) if value.len() >= 20 => value,
             _ => {
-                let _ = fs::remove_file(path);
+                let _ = fs::remove_file(&path);
+                let mut inner = self.inner.lock().await;
+                inner.config.kick_session.clear();
+                inner.config.kick_username.clear();
+                inner.config.kick_user_id.clear();
+                drop(inner);
+                let _ = self.persist().await;
+                self.log("WARNING", "Сохранённая Kick-сессия не прошла проверку DPAPI и была очищена.").await;
                 return;
             }
         };
@@ -972,6 +1108,12 @@ impl AppState {
             inner.kick_username.clear();
             inner.kick_user_id.clear();
             inner.kick_account_profile = Value::Null;
+            inner.config.kick_session.clear();
+            inner.config.kick_username.clear();
+            inner.config.kick_user_id.clear();
+            drop(inner);
+            let _ = fs::remove_file(&path);
+            let _ = self.persist().await;
         }
     }
 
@@ -4257,11 +4399,14 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
         inner.kick_auth_error.clear();
         inner.kick_auth_expires_at = unix_now() + 300;
     }
+    *state.kick_tv_http.lock().await = build_kick_tv_client();
+    state.log("INFO", "Kick TV login: QR сформирован локально, предварительный HTTP-запрос не выполняется; polling использует отдельную Chrome-сессию с cookie store. Метод POST, путь /api/tv/link/authenticate/{uuid}, тело {key: шестизначный код}; Authorization и X-XSRF-TOKEN не используются по эталону kick_api.py.").await;
     state.log("INFO", "Ожидаю подтверждения входа Kick.").await;
     state.emit_state().await;
     Ok(json!({"ok":true,"user_code":code,"verification_url":verification_url,"qr_data_url":qr_data_url,"expires_in":300,"interval":5}))
 }
 
+#[tauri::command]
 #[tauri::command]
 async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
     let (setup_uuid, code, expires_at) = {
@@ -4288,29 +4433,56 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
         return Err(message);
     }
     let url = format!("https://kick.com/api/tv/link/authenticate/{}", setup_uuid);
-    let response = match state.kick_http.post(&url)
+    let tv_client = state.kick_tv_http.lock().await.clone();
+    let response = match tv_client.post(&url)
         .header("Accept", "application/json")
         .header("Content-Type", "application/json")
         .header("Origin", KICK_MAIN)
         .header("Referer", "https://kick.com/tv/login")
         .header("Accept-Language", "en-US,en;q=0.9")
-        .header("User-Agent", AVATAR_USER_AGENT)
         .json(&json!({"key":code}))
         .timeout(Duration::from_secs(15))
         .send().await {
         Ok(response) => response,
-        Err(error) => return state.kick_auth_failure(format!("Ошибка связи с Kick: {}", error), 5).await
+        Err(error) => {
+            let message = format!("Kick TV poll POST /api/tv/link/authenticate/<uuid>: ошибка сети: {}", error);
+            state.log("WARNING", message.clone()).await;
+            return state.kick_auth_failure(format!("Ошибка связи с Kick: {}", error), 5).await;
+        }
     };
     let status = response.status().as_u16();
-    let body = response.text().await.unwrap_or_default();
-    let payload: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
-    let token = payload.get("token").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-    if !token.is_empty() {
+    let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+    let server = response.headers().get("server").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+    let cf_ray = response.headers().get("cf-ray").and_then(|value| value.to_str().ok()).unwrap_or("нет").to_string();
+    let body = match response.text().await {
+        Ok(value) => value,
+        Err(error) => {
+            let message = format!("Kick TV poll HTTP {}: не удалось прочитать тело ответа: {}", status, error);
+            state.log("WARNING", message).await;
+            return state.kick_auth_failure(format!("Не удалось прочитать ответ Kick: {}", error), 5).await;
+        }
+    };
+    let parsed = serde_json::from_str::<Value>(&body);
+    let (payload, parse_error) = match parsed {
+        Ok(value) => (Some(value), None),
+        Err(error) if body.trim().is_empty() => (None, Some("пустое тело ответа".to_string())),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    let token_result = payload.as_ref().and_then(kick_extract_token);
+    let details = kick_poll_response_details(payload.as_ref(), &body, parse_error.as_deref());
+    let log_level = if status >= 400 { "WARNING" } else if parse_error.is_some() && !body.trim().is_empty() { "WARNING" } else { "INFO" };
+    state.log(log_level, format!(
+        "Kick TV poll: POST /api/tv/link/authenticate/<uuid> → HTTP {}; Content-Type={}; Server={}; CF-Ray={}; {}; request-body={{\"key\":\"[REDACTED]\"}}; cookies=isolated Chrome session; Authorization=none; X-XSRF-TOKEN=none; Origin={}; Referer=https://kick.com/tv/login",
+        status, content_type, server, cf_ray, details, KICK_MAIN
+    )).await;
+    if let Some((token, token_path)) = token_result {
+        state.log("SUCCESS", format!("Kick TV: токен обнаружен в поле {} (HTTP {}). Проверяю профиль аккаунта.", token_path, status)).await;
         {
             let mut inner = state.inner.lock().await;
             inner.kick_auth_failures = 0;
         }
         if let Err(error) = state.kick_complete_login(&token).await {
+            state.log("ERROR", format!("Kick TV: токен получен, но проверка аккаунта завершилась ошибкой: {}", error)).await;
             return state.kick_auth_failure(error, 5).await;
         }
         return Ok(json!({"pending":false,"authenticated":true}));
@@ -4326,26 +4498,29 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
             return Ok(json!({"pending":true,"interval":5}));
         }
         if lowered.contains("request blocked by security policy") || lowered.contains("cloudflare") || lowered.contains("<html") {
-            return state.kick_auth_failure("Kick отклонил запрос привязки через защиту Cloudflare. Попробуй позже или используй другой интернет.".to_string(), 5).await;
+            return state.kick_auth_failure("Kick отклонил запрос привязки через защиту Cloudflare. Подробный ответ находится в журнале.".to_string(), 5).await;
         }
         let mut inner = state.inner.lock().await;
         inner.kick_auth_failures = 0;
         return Ok(json!({"pending":true,"interval":5}));
     }
-    if status >= 500 {
+    if status >= 500 || status == 202 || status == 200 {
         let mut inner = state.inner.lock().await;
         inner.kick_auth_failures = 0;
         return Ok(json!({"pending":true,"interval":5}));
     }
     if status >= 400 {
-        let message = payload.get("message").map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string())).unwrap_or_default();
-        let message = if message.is_empty() { &body } else { message.as_str() };
-        return state.kick_auth_failure(format!("Kick вернул HTTP {}: {}", status, message.chars().take(180).collect::<String>()), 5).await;
+        let message = payload.as_ref().and_then(|value| value.get("message"))
+            .map(|value| value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string()))
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| body.chars().take(300).collect::<String>());
+        return state.kick_auth_failure(format!("Kick вернул HTTP {}: {}", status, message.chars().take(220).collect::<String>()), 5).await;
     }
     let mut inner = state.inner.lock().await;
     inner.kick_auth_failures = 0;
     Ok(json!({"pending":true,"interval":5}))
 }
+
 #[tauri::command]
 async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
     {
@@ -4356,6 +4531,9 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         inner.kick_token.clear();
         inner.kick_username.clear();
         inner.kick_user_id.clear();
+        inner.config.kick_session.clear();
+        inner.config.kick_username.clear();
+        inner.config.kick_user_id.clear();
         inner.kick_account_profile = Value::Null;
         inner.kick_auth_code.clear();
         inner.kick_auth_uuid.clear();

@@ -221,7 +221,7 @@ if (kickAvatar) kickAvatar.innerHTML = kickAvatarUrl ? '<img src="' + escapeHTML
 const kickIdentityName = document.getElementById("kickIdentityName");
 const kickIdentityStatus = document.getElementById("kickIdentityStatus");
 if (kickIdentityName) kickIdentityName.textContent = state.kickAuthenticated ? "@" + (state.kickUsername || kickProfile.display_name || "") : "Kick";
-if (kickIdentityStatus) kickIdentityStatus.textContent = state.kickAuthenticated ? "KICK ПОДКЛЮЧЁН" : (state.kickAuthError || "KICK НЕ ПОДКЛЮЧЁН");
+if (kickIdentityStatus) kickIdentityStatus.textContent = state.kickAuthenticated ? "ПОДКЛЮЧЁН КАК @" + (state.kickUsername || kickProfile.display_name || "") : (state.kickAuthError || "KICK НЕ ПОДКЛЮЧЁН");
 const kickConnect = document.getElementById("kickLoginBtn");
 const kickDisconnect = document.getElementById("disconnectKick");
 if (kickConnect) kickConnect.disabled = state.running || state.kickAuthState === "running" || state.kickAuthState === "waiting";
