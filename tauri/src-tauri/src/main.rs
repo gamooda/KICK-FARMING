@@ -796,7 +796,6 @@ impl AppState {
             "kick_account_profile":kick_account_profile,
             "kick_auth_code":inner.kick_auth_code,
             "kick_auth_url":inner.kick_auth_url,
-            "kick_auth_qr":inner.kick_auth_qr,
             "kick_auth_state":inner.kick_auth_state,
             "kick_auth_error":inner.kick_auth_error,
             "kick_auth_expires_at":inner.kick_auth_expires_at,
