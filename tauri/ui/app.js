@@ -462,7 +462,8 @@ const avatar = '<div class="channel-avatar"><span>' + escapeHTML(avatarText) + '
 const currency = channel.currency && typeof channel.currency === "object" ? channel.currency : {};
 const currencyName = channel.currencyName || channel.currency_name || currency.name || (channelPlatform === "kick" ? "KICK POINTS" : "Channel Points");
 const currencyIconUrl = channel.currencyIconUrl || channel.currency_icon_url || currency.icon_url || "";
-const currencyImage = currencyIconUrl ? '<img src="' + escapeHTML(currencyIconUrl) + '" alt="" draggable="false" loading="lazy">' : "";
+const currencyImageUrl = channel.currency_icon_data_url || currencyIconUrl;
+const currencyImage = currencyImageUrl ? '<img src="' + escapeHTML(currencyImageUrl) + '" alt="" draggable="false" loading="lazy">' : "";
 const balance = '<div class="channel-balance"><span class="channel-currency-icon">' + svgIcon("coin") + currencyImage + '</span><span class="channel-points">' + money(channel.balance !== undefined ? channel.balance : channel.points) + '</span><span class="channel-currency">' + escapeHTML(currencyName) + '</span></div>';
 const gameName = channel.game || channel.game_name || channel.category_name || "";
 const viewerCount = channel.viewers !== undefined ? channel.viewers : channel.viewer_count || 0;
