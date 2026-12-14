@@ -2815,9 +2815,19 @@ impl AppState {
 
     async fn kick_farm_loop(&self) {
         let mut backoff = 3u64;
+        let mut startup_reported = false;
         loop {
             if !self.inner.lock().await.kick_farm_running {
                 break;
+            }
+            if !startup_reported {
+                let mut inner = self.inner.lock().await;
+                if !inner.twitch_farm_active {
+                    inner.status_text = "●  ПРОВЕРКА СТАТУСА KICK".to_string();
+                }
+                drop(inner);
+                self.log("INFO", "Проверка статуса стримеров Kick.").await;
+                startup_reported = true;
             }
             if let Err(error) = self.refresh_kick_profiles().await {
                 self.log("WARNING", format!("Kick profile refresh: {}", error)).await;
@@ -2854,6 +2864,13 @@ impl AppState {
                 } else {
                     format!("АКТИВНО: {}", candidates.iter().map(|profile| profile.login.trim_start_matches("kick:")).collect::<Vec<_>>().join(", "))
                 };
+                if !inner.twitch_farm_active {
+                    inner.status_text = if candidates.is_empty() {
+                        "●  ОЖИДАНИЕ ЭФИРОВ KICK".to_string()
+                    } else {
+                        "●  KICK ФАРМ РАБОТАЕТ".to_string()
+                    };
+                }
                 for login in logins {
                     if let Some(profile) = inner.profiles.get_mut(&login) {
                         profile.watch_state = if candidates.iter().any(|candidate| candidate.login == login) { "watching".to_string() } else if profile.is_live { "queued".to_string() } else { String::new() };

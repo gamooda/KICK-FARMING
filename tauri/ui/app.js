@@ -359,7 +359,7 @@ renderFeeds();
 });
 }
 await pullBackendState();
-state.statePollId = window.setInterval(pullBackendState,6000);
+state.statePollId = window.setInterval(pullBackendState,12000);
 }
 function applyIcons() {
 document.querySelectorAll("[data-icon]").forEach(element => {
