@@ -2726,16 +2726,6 @@ impl AppState {
                 continue;
             }
             let token = self.inner.lock().await.kick_token.clone();
-            let token_response = self.http.get(format!("{}/viewer/v1/token", KICK_WS_API))
-                .bearer_auth(&token)
-                .header("Cookie", format!("session_token={}", token))
-                .header("X-CLIENT-TOKEN", KICK_WS_CLIENT_TOKEN)
-                .header("Origin", KICK_MAIN)
-                .header("Referer", "https://kick.com/")
-                .header("User-Agent", AVATAR_USER_AGENT)
-                .header("Accept", "application/json")
-                .timeout(Duration::from_secs(15))
-                .send().await;
             let viewer_token_payload = match self.kick_request_with_headers(
                 &token,
                 Method::GET,
