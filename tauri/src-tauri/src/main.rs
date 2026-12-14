@@ -4407,7 +4407,6 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
-#[tauri::command]
 async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
     let (setup_uuid, code, expires_at) = {
         let inner = state.inner.lock().await;
@@ -4465,7 +4464,7 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
     let parsed = serde_json::from_str::<Value>(&body);
     let (payload, parse_error) = match parsed {
         Ok(value) => (Some(value), None),
-        Err(error) if body.trim().is_empty() => (None, Some("пустое тело ответа".to_string())),
+        Err(_error) if body.trim().is_empty() => (None, Some("пустое тело ответа".to_string())),
         Err(error) => (None, Some(error.to_string())),
     };
     let token_result = payload.as_ref().and_then(kick_extract_token);
