@@ -478,7 +478,7 @@ fn is_farming_event(message: &str) -> bool {
         "подготовка channel points", "подключение pubsub",
         "бонусный сундук", "в эфире", "не в эфире", "офлайн", "слот просмотра",
         "слот 1", "minute-watched", "watch_status",
-        "синхронизация drops", "drops: прогресс", "drops progress",
+        "синхронизация drops", "синхронизация прогресса twitch drops", "drops: прогресс", "drops progress",
         "drops: claim", "drop claim", "claim подтверждён", "фарм остановлен",
         "ожидание эфиров", "фарм работает", "monitoring started", "loading channel"
     ].iter().any(|needle| value.contains(needle)) || (value.trim_start().starts_with('+') && value.contains("channel points")) || (value.contains("drops") && value.contains("прогресс"))
@@ -2775,6 +2775,8 @@ impl AppState {
                                     entry.watch_state = "accepted".to_string();
                                     entry.watch_detail = "Twitch принял minute-watched.".to_string();
                                 }
+                                drop(inner);
+                                self.emit_state().await;
                             }
                             Ok(false) => {}
                             Err(error) => {
@@ -2784,12 +2786,13 @@ impl AppState {
                                     entry.watch_state = "error".to_string();
                                     entry.watch_detail = error;
                                 }
+                                drop(inner);
+                                self.emit_state().await;
                             }
                         }
                     }
                 }
             }
-            self.emit_state().await;
             sleep(Duration::from_secs(10)).await;
         }
         {

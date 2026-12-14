@@ -421,7 +421,7 @@ else if (level === "REWARD" || level === "DROP") playSound("reward");
 }
 
 function renderFeeds() {
-const signature = JSON.stringify([state.rewards,state.events,state.language]);
+const signature = JSON.stringify([state.rewards.map(item => [item.title,item.description,item.currency_icon,(item.icon_data_url || "").length]),state.events.map(item => typeof item === "string" ? item : [item.message,item.kind,item.time]),state.language]);
 if (signature === state.renderCache.feeds) return;
 state.renderCache.feeds = signature;
 const rewardFeed = document.getElementById("rewardFeed");
@@ -446,7 +446,8 @@ return '<div class="qt-event-row ' + kind + '">' + escapeHTML(message) + '</div>
 function renderChannels() {
 const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
-const signature = JSON.stringify([state.channels,state.selectedToMove,state.watchSlots,state.kickSlots,state.running,state.kickFarmRunning,state.language,query]);
+const channelSignature = state.channels.map(channel => [channel.id,channel.login,channel.display_name,channel.platform,channel.is_live,channel.live,channel.balance,channel.points,channel.currency_name,channel.currency_icon_url,(channel.currency_icon_data_url || "").length,channel.avatar_url,(channel.avatar_data_url || "").length,channel.watchState,channel.watch_state,channel.watchDetail,channel.watch_detail,channel.queued,channel.loading,channel.temporary,channel.watch,channel.game_name,channel.game,channel.viewer_count,channel.viewers]);
+const signature = JSON.stringify([channelSignature,state.selectedToMove,state.watchSlots,state.kickSlots,state.running,state.kickFarmRunning,state.language,query]);
 if (signature === state.renderCache.channels) return;
 state.renderCache.channels = signature;
 const list = state.channels.filter(channel => !query || (channel.display_name + " " + channel.login).toLowerCase().includes(query));
@@ -520,7 +521,8 @@ grid.querySelectorAll(".slot-avatar img").forEach(image => image.addEventListene
 }
 
 function renderSlots() {
-const signature = JSON.stringify([state.channels,state.slots,state.kickSlots,state.running,state.kickFarmRunning,state.kickFarmStatus,state.language]);
+const channelSignature = state.channels.map(channel => [channel.id,channel.login,channel.platform,channel.display_name,channel.avatar_url,(channel.avatar_data_url || "").length,channel.balance,channel.currency_name,channel.currency_icon_url,(channel.currency_icon_data_url || "").length,channel.is_live,channel.watchState,channel.watch_state]);
+const signature = JSON.stringify([channelSignature,state.slots,state.kickSlots,state.running,state.kickFarmRunning,state.kickFarmStatus,state.language]);
 if (signature === state.renderCache.slots) return;
 state.renderCache.slots = signature;
 renderSlotGroup("twitch","slotsGrid","activePanel",state.slots);
@@ -600,7 +602,8 @@ showToast(String(error));
 }
 }
 function renderDrops() {
-const signature = JSON.stringify([state.drops,state.dropFilter,state.authenticated,state.kickAuthenticated,state.language]);
+const dropSignature = state.drops.map(drop => [drop.id,drop.platform,drop.game,drop.title,drop.description,drop.status,drop.watch,drop.image_url,(drop.image_data_url || "").length,(drop.rewards || []).map(reward => [reward.id,reward.name,reward.progress,reward.minutes_required,reward.minutes_watched,reward.received,reward.claimable,reward.drop_instance_id,reward.image_url,(reward.image_data_url || "").length]),(drop.streamers || []).map(streamer => [streamer.login,streamer.display_name,streamer.viewer_count,streamer.avatar_url,(streamer.avatar_data_url || "").length])]);
+const signature = JSON.stringify([dropSignature,state.dropFilter,state.authenticated,state.kickAuthenticated,state.language]);
 if (signature === state.renderCache.drops) return;
 state.renderCache.drops = signature;
 const active = state.drops.filter(drop => state.dropFilter === "all" || drop.rewards.some(reward => !reward.received));
@@ -649,7 +652,8 @@ return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || Str
 });
 const visible = sorted.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
 document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
-const signature = JSON.stringify([visible,state.channels.map(channel => channel.login),state.running,state.language]);
+const followerSignature = visible.map(follower => [follower.login,follower.display_name,follower.platform,follower.is_live,follower.game_name,follower.avatar_url,(follower.avatar_data_url || "").length]);
+const signature = JSON.stringify([followerSignature,state.channels.map(channel => channel.login),state.running,state.language]);
 if (signature === state.renderCache.followers) return;
 state.renderCache.followers = signature;
 grid.innerHTML = visible.map((follower,index) => {
@@ -670,7 +674,7 @@ if (!visible.length) grid.innerHTML = '<div class="empty-state">' + (state.follo
 function renderLogs() {
 const search = document.getElementById("logSearch").value.trim().toLowerCase();
 const level = document.getElementById("logLevel").value;
-const signature = JSON.stringify([state.logs,search,level,state.language]);
+const signature = JSON.stringify([state.logs.map(line => [line.time,line.level,line.message]),search,level,state.language]);
 if (signature === state.renderCache.logs) return;
 state.renderCache.logs = signature;
 const filtered = state.logs.filter(line => {
