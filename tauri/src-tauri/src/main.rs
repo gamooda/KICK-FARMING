@@ -203,6 +203,15 @@ struct StoredSession {
     device_id: String,
 }
 
+fn build_kick_http_client() -> wreq::Client {
+    wreq::Client::builder()
+        .emulation(Emulation::Chrome138)
+        .user_agent(AVATAR_USER_AGENT)
+        .cookie_store(true)
+        .build()
+        .expect("Kick browser client initialization failed")
+}
+
 fn build_kick_tv_client() -> wreq::Client {
     wreq::Client::builder()
         .emulation(Emulation::Chrome138)
@@ -269,6 +278,14 @@ fn kick_object_keys(value: Option<&Value>) -> String {
         .map(|object| object.keys().take(24).cloned().collect::<Vec<_>>().join(", "))
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "нет".to_string())
+}
+
+fn kick_api_response_details(body: &str) -> String {
+    let (payload, parse_error) = match serde_json::from_str::<Value>(body) {
+        Ok(value) => (Some(value), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    kick_poll_response_details(payload.as_ref(), body, parse_error.as_deref())
 }
 
 fn kick_poll_response_details(payload: Option<&Value>, body: &str, parse_error: Option<&str>) -> String {
@@ -486,8 +503,8 @@ impl AppState {
                 client_session: Uuid::new_v4().simple().to_string(),
                 account_profile: Value::Null,
                 kick_token: String::new(),
-                kick_username: String::new(),
-                kick_user_id: String::new(),
+                kick_username: config.kick_username.clone(),
+                kick_user_id: config.kick_user_id.clone(),
                 kick_account_profile: Value::Null,
                 kick_auth_code: String::new(),
                 kick_auth_uuid: String::new(),
@@ -534,12 +551,7 @@ impl AppState {
                 .timeout(Duration::from_secs(20))
                 .build()
                 .unwrap_or_else(|_| Client::new()),
-            kick_http: wreq::Client::builder()
-                .emulation(Emulation::Chrome138)
-                .user_agent(AVATAR_USER_AGENT)
-                .cookie_store(true)
-                .build()
-                .expect("Kick browser client initialization failed"),
+            kick_http: build_kick_http_client(),
             kick_tv_http: Arc::new(Mutex::new(build_kick_tv_client())),
             app,
         };
@@ -749,56 +761,105 @@ impl AppState {
             }
         }
         let kick_token = if is_kick { self.inner.lock().await.kick_token.clone() } else { String::new() };
-        let mut request = self.http.get(url)
-            .header("User-Agent", AVATAR_USER_AGENT)
-            .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
-            .header("Referer", if is_kick { "https://kick.com/" } else { "https://www.twitch.tv/" })
-            .header("Origin", if is_kick { "https://kick.com" } else { "https://www.twitch.tv" })
-            .header("Sec-Fetch-Dest", "image")
-            .header("Sec-Fetch-Mode", "no-cors")
-            .header("Sec-Fetch-Site", "cross-site")
-            .timeout(Duration::from_secs(15));
-        if is_kick && host == "files.kick.com" && !kick_token.is_empty() {
-            request = request.bearer_auth(&kick_token).header("Cookie", format!("session_token={}", kick_token));
-        }
-        let response = match request.send().await {
-            Ok(response) if response.status().is_success() => response,
-            Ok(response) => {
-                self.log("DEBUG", format!("Image cache HTTP {} for {}.", response.status(), url)).await;
-                return;
+        let (content_type, bytes) = if is_kick {
+            let mut request = self.kick_http.get(url)
+                .header("User-Agent", AVATAR_USER_AGENT)
+                .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Origin", KICK_MAIN)
+                .header("Referer", "https://kick.com/")
+                .header("Sec-Fetch-Dest", "image")
+                .header("Sec-Fetch-Mode", "no-cors")
+                .header("Sec-Fetch-Site", "cross-site")
+                .timeout(Duration::from_secs(15));
+            if host == "files.kick.com" && !kick_token.is_empty() {
+                request = request.bearer_auth(&kick_token).header("Cookie", format!("session_token={}", kick_token));
             }
-            Err(error) => {
-                self.log("DEBUG", format!("Image cache request failed for {}: {}", url, error)).await;
-                return;
-            }
-        };
-        if response.content_length().unwrap_or(0) > 4 * 1024 * 1024 {
-            self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
-            return;
-        }
-        let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default()
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
-        let mut stream = response.bytes_stream();
-        let mut bytes = Vec::new();
-        while let Some(chunk) = stream.next().await {
-            let chunk = match chunk {
-                Ok(value) => value,
+            let response = match request.send().await {
+                Ok(response) if response.status().is_success() => response,
+                Ok(response) => {
+                    self.log("DEBUG", format!("Kick image API: HTTP {} for {}.", response.status(), url)).await;
+                    return;
+                }
                 Err(error) => {
-                    self.log("DEBUG", format!("Image cache stream failed for {}: {}", url, error)).await;
+                    self.log("DEBUG", format!("Kick image API request failed for {}: {}", url, error)).await;
                     return;
                 }
             };
-            if bytes.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+            if response.content_length().unwrap_or(0) > 4 * 1024 * 1024 {
                 self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
                 return;
             }
-            bytes.extend_from_slice(&chunk);
+            let content_type = response.headers().get("content-type")
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            let bytes = match response.bytes().await {
+                Ok(value) => value.to_vec(),
+                Err(error) => {
+                    self.log("DEBUG", format!("Kick image response read failed for {}: {}", url, error)).await;
+                    return;
+                }
+            };
+            (content_type, bytes)
+        } else {
+            let response = match self.http.get(url)
+                .header("User-Agent", AVATAR_USER_AGENT)
+                .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                .header("Referer", "https://www.twitch.tv/")
+                .header("Origin", "https://www.twitch.tv")
+                .header("Sec-Fetch-Dest", "image")
+                .header("Sec-Fetch-Mode", "no-cors")
+                .header("Sec-Fetch-Site", "cross-site")
+                .timeout(Duration::from_secs(15))
+                .send().await {
+                Ok(response) if response.status().is_success() => response,
+                Ok(response) => {
+                    self.log("DEBUG", format!("Image cache HTTP {} for {}.", response.status(), url)).await;
+                    return;
+                }
+                Err(error) => {
+                    self.log("DEBUG", format!("Image cache request failed for {}: {}", url, error)).await;
+                    return;
+                }
+            };
+            if response.content_length().unwrap_or(0) > 4 * 1024 * 1024 {
+                self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
+                return;
+            }
+            let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .unwrap_or_default()
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase();
+            let mut stream = response.bytes_stream();
+            let mut bytes = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                let chunk = match chunk {
+                    Ok(value) => value,
+                    Err(error) => {
+                        self.log("DEBUG", format!("Image cache stream failed for {}: {}", url, error)).await;
+                        return;
+                    }
+                };
+                if bytes.len().saturating_add(chunk.len()) > 4 * 1024 * 1024 {
+                    self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
+                    return;
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            (content_type, bytes)
+        };
+        if bytes.len() > 4 * 1024 * 1024 {
+            self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
+            return;
         }
         let svg_sample = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_lowercase();
         let is_svg = svg_sample.contains("<svg");
@@ -827,28 +888,66 @@ impl AppState {
     }
 
     async fn kick_request(&self, token: &str, method: Method, url: &str, payload: Option<Value>) -> Result<Value, String> {
-        let mut request = self.http.request(method, url)
+        self.kick_request_with_headers(token, method, url, payload, &[], 20).await
+    }
+
+    async fn kick_request_with_headers(
+        &self,
+        token: &str,
+        method: Method,
+        url: &str,
+        payload: Option<Value>,
+        extra_headers: &[(&str, &str)],
+        timeout_seconds: u64,
+    ) -> Result<Value, String> {
+        let method_name = method.as_str().to_string();
+        let browser_method = wreq::Method::from_bytes(method_name.as_bytes()).map_err(|error| error.to_string())?;
+        let mut request = self.kick_http.request(browser_method, url)
             .header("Accept", "application/json")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header("Origin", KICK_MAIN)
             .header("Referer", "https://kick.com/")
             .header("User-Agent", AVATAR_USER_AGENT)
             .header("x-app-platform", "web")
-            .timeout(Duration::from_secs(30));
+            .timeout(Duration::from_secs(timeout_seconds));
         if !token.is_empty() {
-            request = request.bearer_auth(token).header("Cookie", format!("session_token={}", token));
+            request = request.bearer_auth(token);
+        }
+        for &(name, value) in extra_headers {
+            request = request.header(name, value);
         }
         if let Some(payload) = payload {
             request = request.json(&payload);
         }
         let response = request.send().await.map_err(|error| format!("Ошибка связи с Kick: {}", error))?;
         let status = response.status();
+        let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+        let server = response.headers().get("server").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+        let cf_ray = response.headers().get("cf-ray").and_then(|value| value.to_str().ok()).unwrap_or("нет").to_string();
+        let route = Url::parse(url).map(|value| format!("{}{}", value.host_str().unwrap_or_default(), value.path())).unwrap_or_else(|_| url.to_string());
         let body = response.text().await.unwrap_or_default();
+        self.log(
+            if status.is_success() { "INFO" } else { "WARNING" },
+            format!(
+                "Kick API: {} {} → HTTP {}; Content-Type={}; Server={}; CF-Ray={}; Authorization={}; Cookie=client cookie store; X-XSRF-TOKEN=отсутствует; {}",
+                method_name,
+                route,
+                status,
+                content_type,
+                server,
+                cf_ray,
+                if token.is_empty() { "нет" } else { "Bearer" },
+                kick_api_response_details(&body)
+            )
+        ).await;
         if status.as_u16() == 401 {
             return Err("Сессия Kick истекла или отозвана. Подключи аккаунт заново.".to_string());
         }
         if status.as_u16() == 429 {
             return Err("Kick временно ограничил запросы. Подожди и повтори.".to_string());
+        }
+        if status.as_u16() == 403 {
+            return Err(format!("Kick вернул HTTP 403 Forbidden: {}", body.chars().take(220).collect::<String>()));
         }
         if !status.is_success() {
             return Err(format!("Kick вернул HTTP {}: {}", status, body.chars().take(220).collect::<String>()));
@@ -859,8 +958,67 @@ impl AppState {
         serde_json::from_str(&body).map_err(|error| format!("Kick вернул некорректный JSON: {}", error))
     }
 
+    async fn kick_cloudflare_get(&self, token: &str, url: &str, authenticated: bool, timeout_seconds: u64) -> Result<Value, String> {
+        let client = wreq::Client::builder()
+            .emulation(Emulation::Chrome138)
+            .user_agent(AVATAR_USER_AGENT)
+            .cookie_store(true)
+            .build()
+            .map_err(|error| format!("Не удалось создать Chrome-сессию Kick: {}", error))?;
+        let mut request = client.get(url)
+            .header("Accept", "application/json")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Origin", KICK_MAIN)
+            .header("Referer", "https://kick.com/")
+            .header("User-Agent", AVATAR_USER_AGENT)
+            .header("x-app-platform", "web")
+            .timeout(Duration::from_secs(timeout_seconds));
+        if authenticated {
+            if token.is_empty() {
+                return Err("Для защищённого запроса Kick отсутствует session_token.".to_string());
+            }
+            request = request.bearer_auth(token).header("Cookie", format!("session_token={}", token));
+        }
+        let response = request.send().await.map_err(|error| format!("Ошибка запроса Kick через Chrome TLS: {}", error))?;
+        let status = response.status();
+        let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+        let server = response.headers().get("server").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
+        let cf_ray = response.headers().get("cf-ray").and_then(|value| value.to_str().ok()).unwrap_or("нет").to_string();
+        let route = Url::parse(url).map(|value| format!("{}{}", value.host_str().unwrap_or_default(), value.path())).unwrap_or_else(|_| url.to_string());
+        let body = response.text().await.unwrap_or_default();
+        self.log(
+            if status.is_success() { "INFO" } else { "WARNING" },
+            format!(
+                "Kick Cloudflare API: GET {} → HTTP {}; Content-Type={}; Server={}; CF-Ray={}; Authorization={}; Cookie={}; X-XSRF-TOKEN=отсутствует; {}",
+                route,
+                status,
+                content_type,
+                server,
+                cf_ray,
+                if authenticated { "Bearer" } else { "нет" },
+                if authenticated { "session_token" } else { "нет" },
+                kick_api_response_details(&body)
+            )
+        ).await;
+        if status.as_u16() == 401 {
+            return Err("Сессия Kick истекла или отозвана.".to_string());
+        }
+        if status.as_u16() == 429 {
+            return Err("Kick временно ограничил запросы. Подожди и повтори.".to_string());
+        }
+        if status.as_u16() == 403 {
+            return Err(format!("Kick Cloudflare API вернул HTTP 403 Forbidden: {}", body.chars().take(220).collect::<String>()));
+        }
+        if !status.is_success() {
+            return Err(format!("Kick Cloudflare API вернул HTTP {}: {}", status, body.chars().take(220).collect::<String>()));
+        }
+        if body.trim().is_empty() {
+            return Ok(Value::Object(Default::default()));
+        }
+        serde_json::from_str(&body).map_err(|error| format!("Kick Cloudflare API вернул некорректный JSON: {}", error))
+    }
+
     async fn kick_live_channels_for_category(&self, category_id: &str, category_slug: &str, category_name: &str) -> Vec<Value> {
-        let token = self.inner.lock().await.kick_token.clone();
         if category_id.is_empty() {
             self.log("WARNING", format!("Kick Drops: для категории {} отсутствует ID.", category_name)).await;
             return Vec::new();
@@ -875,7 +1033,7 @@ impl AppState {
         if !category_id.is_empty() {
             endpoint.query_pairs_mut().append_pair("category_id", category_id);
         }
-        let payload = match self.kick_request(&token, Method::GET, endpoint.as_str(), None).await {
+        let payload = match self.kick_cloudflare_get("", endpoint.as_str(), false, 35).await {
             Ok(value) => value,
             Err(error) => {
                 self.log("WARNING", format!("Kick Drops: не удалось получить эфиры категории {}: {}", category_name, error)).await;
@@ -994,16 +1152,60 @@ impl AppState {
         }
     }
 
+    async fn mark_kick_profile_validation_failed(&self, message: &str) {
+        {
+            let mut inner = self.inner.lock().await;
+            inner.kick_auth_state = "failed".to_string();
+            inner.kick_auth_error = message.to_string();
+            inner.kick_auth_code.clear();
+            inner.kick_auth_uuid.clear();
+            inner.kick_auth_url.clear();
+            inner.kick_auth_qr.clear();
+            inner.kick_auth_failures = 0;
+            inner.kick_auth_expires_at = 0;
+            inner.kick_farm_status = "KICK ТОКЕН СОХРАНЁН · ПРОФИЛЬ НЕ ПРОВЕРЕН".to_string();
+        }
+        let _ = self.persist().await;
+        self.emit_state().await;
+        self.log("WARNING", format!("Kick: токен сохранён в DPAPI/config.json, polling QR остановлен; проверка профиля не завершилась: {}", message)).await;
+    }
+
     async fn kick_complete_login(&self, token: &str) -> Result<(), String> {
         let token = percent_encoding::percent_decode_str(token).decode_utf8_lossy().trim().to_string();
         if token.len() < 20 {
             return Err("Kick вернул неполный session_token.".to_string());
         }
-        let payload = self.kick_request(&token, Method::GET, "https://kick.com/api/v1/user", None).await?;
+        let encrypted = protect_data(token.as_bytes())?;
+        write_atomic(&app_dir().join("kick.session"), &encrypted)?;
+        {
+            let mut inner = self.inner.lock().await;
+            inner.kick_token = token.clone();
+            inner.config.kick_session = STANDARD.encode(&encrypted);
+            inner.kick_auth_code.clear();
+            inner.kick_auth_uuid.clear();
+            inner.kick_auth_url.clear();
+            inner.kick_auth_qr.clear();
+            inner.kick_auth_failures = 0;
+            inner.kick_auth_state = "validating".to_string();
+            inner.kick_auth_error.clear();
+            inner.kick_auth_expires_at = 0;
+        }
+        self.persist().await?;
+        self.emit_state().await;
+        self.log("INFO", "Kick: session_token сохранён через DPAPI; GET /api/v1/user выполняется Chrome TLS-профилем wreq. Authorization: Bearer присутствует; Cookie использует cookie store; X-XSRF-TOKEN не используется по эталону kick_api.py.").await;
+        let payload = match self.kick_request(&token, Method::GET, "https://kick.com/api/v1/user", None).await {
+            Ok(value) => value,
+            Err(error) => {
+                self.mark_kick_profile_validation_failed(&error).await;
+                return Err(error);
+            }
+        };
         let user = payload.get("data").filter(|value| value.is_object()).unwrap_or(&payload);
         let id = value_to_string(user.get("id").unwrap_or(&Value::Null));
         if id.is_empty() {
-            return Err("Kick не подтвердил токен сессии. Попробуй подключить аккаунт заново.".to_string());
+            let error = "Kick не подтвердил токен сессии: /api/v1/user не вернул ID аккаунта.".to_string();
+            self.mark_kick_profile_validation_failed(&error).await;
+            return Err(error);
         }
         let nested = user.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
         let profile = user.get("profile").filter(|value| value.is_object()).unwrap_or(&Value::Null);
@@ -1029,23 +1231,13 @@ impl AppState {
                 ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
             }
         }
-        let encrypted = protect_data(token.as_bytes())?;
-        write_atomic(&app_dir().join("kick.session"), &encrypted)?;
-        let encrypted_config = STANDARD.encode(&encrypted);
         {
             let mut inner = self.inner.lock().await;
-            inner.kick_token = token.clone();
             inner.kick_username = username.clone();
             inner.kick_user_id = id.clone();
-            inner.config.kick_session = encrypted_config;
             inner.config.kick_username = username.clone();
             inner.config.kick_user_id = id.clone();
             inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"avatar_url":avatar_url,"error":""});
-            inner.kick_auth_code.clear();
-            inner.kick_auth_uuid.clear();
-            inner.kick_auth_url.clear();
-            inner.kick_auth_qr.clear();
-            inner.kick_auth_failures = 0;
             inner.kick_auth_state = "completed".to_string();
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
@@ -1054,13 +1246,15 @@ impl AppState {
         self.persist().await?;
         self.emit_state().await;
         self.cache_avatars(vec![avatar_url]).await;
-        self.log("SUCCESS", format!("Аккаунт Kick подключён: @{}", username)).await;
-        let _ = self.refresh_kick_profiles().await;
+        self.log("SUCCESS", format!("Kick: профиль подтверждён, аккаунт подключён: @{}", username)).await;
+        if let Err(error) = self.refresh_kick_profiles().await {
+            self.log("WARNING", format!("Kick: ошибка загрузки профилей каналов: {}", error)).await;
+        }
         if let Err(error) = self.refresh_kick_followers().await {
-            self.log("WARNING", format!("Не удалось загрузить подписки Kick: {}", error)).await;
+            self.log("WARNING", format!("Kick: ошибка загрузки подписок: {}", error)).await;
         }
         if let Err(error) = self.refresh_kick_drops().await {
-            self.log("WARNING", format!("Не удалось загрузить Kick Drops: {}", error)).await;
+            self.log("WARNING", format!("Kick: ошибка загрузки Drops: {}", error)).await;
         }
         self.persist().await?;
         self.emit_state().await;
@@ -1100,20 +1294,7 @@ impl AppState {
             }
         };
         if let Err(error) = self.kick_complete_login(&token).await {
-            self.log("WARNING", format!("Не удалось восстановить сессию Kick: {}", error)).await;
-            let mut inner = self.inner.lock().await;
-            inner.kick_auth_state = "failed".to_string();
-            inner.kick_auth_error = error;
-            inner.kick_token.clear();
-            inner.kick_username.clear();
-            inner.kick_user_id.clear();
-            inner.kick_account_profile = Value::Null;
-            inner.config.kick_session.clear();
-            inner.config.kick_username.clear();
-            inner.config.kick_user_id.clear();
-            drop(inner);
-            let _ = fs::remove_file(&path);
-            let _ = self.persist().await;
+            self.log("WARNING", format!("Не удалось проверить сохранённую сессию Kick; зашифрованный токен оставлен для следующей попытки: {}", error)).await;
         }
     }
 
@@ -1226,7 +1407,7 @@ impl AppState {
             if !cursor.is_empty() {
                 url.query_pairs_mut().append_pair("cursor", &cursor);
             }
-            let payload = match self.kick_request(&token, Method::GET, url.as_str(), None).await {
+            let payload = match self.kick_cloudflare_get(&token, url.as_str(), true, 25).await {
                 Ok(value) => value,
                 Err(_) if page == 0 => {
                     endpoint = format!("{}/api/v1/channels/followed", KICK_MAIN);
@@ -1234,7 +1415,7 @@ impl AppState {
                     if !cursor.is_empty() {
                         fallback.query_pairs_mut().append_pair("cursor", &cursor);
                     }
-                    self.kick_request(&token, Method::GET, fallback.as_str(), None).await?
+                    self.kick_cloudflare_get(&token, fallback.as_str(), true, 25).await?
                 }
                 Err(error) => return Err(error)
             };
@@ -1297,8 +1478,9 @@ impl AppState {
         if token.is_empty() {
             return Err("Подключи аккаунт Kick для загрузки Drops.".to_string());
         }
-        let campaigns_payload = self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/campaigns", None).await?;
-        let progress_payload = match self.kick_request(&token, Method::GET, "https://web.kick.com/api/v1/drops/progress", None).await {
+        self.log("INFO", "Kick Drops: запрашиваю список кампаний без авторизации и прогресс с Bearer + Cookie через Chrome TLS.").await;
+        let campaigns_payload = self.kick_cloudflare_get("", "https://web.kick.com/api/v1/drops/campaigns", false, 35).await?;
+        let progress_payload = match self.kick_cloudflare_get(&token, "https://web.kick.com/api/v1/drops/progress", true, 25).await {
             Ok(value) => value,
             Err(error) => {
                 self.log("WARNING", format!("Kick Drops: прогресс временно недоступен: {}", error)).await;
@@ -1344,7 +1526,7 @@ impl AppState {
             if game_id.is_empty() && !game_slug.is_empty() {
                 let safe_slug: String = url::form_urlencoded::byte_serialize(game_slug.as_bytes()).collect();
                 let category_url = format!("{}/api/v1/subcategories/{}", KICK_MAIN, safe_slug);
-                if let Ok(category_payload) = self.kick_request(&token, Method::GET, &category_url, None).await {
+                if let Ok(category_payload) = self.kick_cloudflare_get("", &category_url, false, 20).await {
                     let category_data = category_payload.get("data").filter(|value| value.is_object()).unwrap_or(&category_payload);
                     game_id = category_data.get("kick_id").or_else(|| category_data.get("id")).or_else(|| category_data.get("category_id")).map(value_to_string).unwrap_or_default();
                     if let Some(slug) = category_data.get("slug").and_then(Value::as_str) {
@@ -2554,14 +2736,15 @@ impl AppState {
                 .header("Accept", "application/json")
                 .timeout(Duration::from_secs(15))
                 .send().await;
-            let viewer_token_payload = match token_response {
-                Ok(response) if response.status().is_success() => response.json::<Value>().await.unwrap_or(Value::Null),
-                Ok(response) => {
-                    self.log("WARNING", format!("Kick viewer token HTTP {}", response.status())).await;
-                    sleep(Duration::from_secs(backoff)).await;
-                    backoff = (backoff.saturating_mul(17) / 10).min(60);
-                    continue;
-                }
+            let viewer_token_payload = match self.kick_request_with_headers(
+                &token,
+                Method::GET,
+                &format!("{}/viewer/v1/token", KICK_WS_API),
+                None,
+                &[("X-CLIENT-TOKEN", KICK_WS_CLIENT_TOKEN)],
+                15,
+            ).await {
+                Ok(value) => value,
                 Err(error) => {
                     self.log("WARNING", format!("Kick viewer token: {}", error)).await;
                     sleep(Duration::from_secs(backoff)).await;
@@ -2628,6 +2811,7 @@ impl AppState {
                     break;
                 }
                 active.insert(profile.login.clone(), profile.clone());
+                self.log("INFO", format!("Kick viewer: первичный watch heartbeat отправлен для @{} (channel_id={}, livestream_id={}).", profile.login.trim_start_matches("kick:"), profile.channel_id, profile.broadcast_id)).await;
                 sleep(Duration::from_millis(150)).await;
             }
             if failed {
@@ -2661,6 +2845,7 @@ impl AppState {
                             failed = true;
                             break;
                         }
+                        self.log("INFO", format!("Kick viewer: watch heartbeat отправлен для @{}.", profile.login.trim_start_matches("kick:"))).await;
                         sleep(Duration::from_millis(150)).await;
                     }
                     next_event = tokio::time::Instant::now() + Duration::from_secs(interval_seconds);
@@ -4410,8 +4595,8 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
 async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
     let (setup_uuid, code, expires_at) = {
         let inner = state.inner.lock().await;
-        if inner.kick_auth_uuid.is_empty() || inner.kick_auth_code.is_empty() {
-            return Err("Нет активного запроса авторизации Kick.".to_string());
+        if inner.kick_auth_state != "waiting" || inner.kick_auth_uuid.is_empty() || inner.kick_auth_code.is_empty() {
+            return Err("Запрос авторизации Kick уже завершён или отсутствует.".to_string());
         }
         (inner.kick_auth_uuid.clone(), inner.kick_auth_code.clone(), inner.kick_auth_expires_at)
     };
@@ -4475,14 +4660,26 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
         status, content_type, server, cf_ray, details, KICK_MAIN
     )).await;
     if let Some((token, token_path)) = token_result {
-        state.log("SUCCESS", format!("Kick TV: токен обнаружен в поле {} (HTTP {}). Проверяю профиль аккаунта.", token_path, status)).await;
         {
             let mut inner = state.inner.lock().await;
+            if inner.kick_auth_uuid != setup_uuid || inner.kick_auth_state != "waiting" {
+                return Err("Kick TV polling уже завершён; повторное использование UUID запрещено.".to_string());
+            }
+            inner.kick_auth_code.clear();
+            inner.kick_auth_uuid.clear();
+            inner.kick_auth_url.clear();
+            inner.kick_auth_qr.clear();
             inner.kick_auth_failures = 0;
+            inner.kick_auth_state = "validating".to_string();
+            inner.kick_auth_error.clear();
+            inner.kick_auth_expires_at = 0;
         }
+        state.emit_state().await;
+        state.log("SUCCESS", format!("Kick TV: токен обнаружен в поле {} (HTTP {}). UUID немедленно погашен; polling остановлен до проверки профиля.", token_path, status)).await;
         if let Err(error) = state.kick_complete_login(&token).await {
-            state.log("ERROR", format!("Kick TV: токен получен, но проверка аккаунта завершилась ошибкой: {}", error)).await;
-            return state.kick_auth_failure(error, 5).await;
+            state.mark_kick_profile_validation_failed(&error).await;
+            state.log("ERROR", format!("Kick TV: токен уже сохранён, повторный polling запрещён; проверка профиля завершилась ошибкой: {}", error)).await;
+            return Err(error);
         }
         return Ok(json!({"pending":false,"authenticated":true}));
     }
