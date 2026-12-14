@@ -189,6 +189,11 @@ filter_value:numberValue("betFilterValue",200)
 }
 
 function renderBetSettings() {
+const disabled = state.running;
+["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","saveBets","savePreset","deletePreset"].forEach(id => {
+const element = document.getElementById(id);
+if (element) element.disabled = disabled;
+});
 if (state.betFormDirty) return;
 const settings = state.betSettings || {};
 const values = {
@@ -221,11 +226,6 @@ option.textContent = name;
 preset.appendChild(option);
 });
 preset.value = state.selectedPreset || "Оптимальный";
-const disabled = state.running;
-["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","saveBets","savePreset","deletePreset"].forEach(id => {
-const element = document.getElementById(id);
-if (element) element.disabled = disabled;
-});
 }
 
 async function pullBackendState() {

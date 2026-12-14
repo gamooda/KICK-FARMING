@@ -160,6 +160,7 @@ struct PredictionState {
     prediction_window_seconds: f64,
     outcomes: Vec<PredictionOutcome>,
     bet_placed: bool,
+    bet_submitting: bool,
     bet_confirmed: bool,
     decision_index: Option<usize>,
     decision_amount: u64,
@@ -1586,6 +1587,9 @@ impl AppState {
             (inner.config.options.clone(), inner.profiles.clone())
         };
         let mut topics = vec![format!("community-points-user-v1.{}", user_id)];
+        if options.get("make_predictions").copied().unwrap_or(true) {
+            topics.push(format!("predictions-user-v1.{}", user_id));
+        }
         for login in channels {
             if let Some(profile) = profiles.get(&login) {
                 if !profile.channel_id.is_empty() {
@@ -1598,7 +1602,6 @@ impl AppState {
                     }
                     if options.get("make_predictions").copied().unwrap_or(true) {
                         topics.push(format!("predictions-channel-v1.{}", profile.channel_id));
-                        topics.push(format!("predictions-user-v1.{}", profile.channel_id));
                     }
                 }
             }
@@ -1757,14 +1760,21 @@ impl AppState {
                 prediction_window_seconds: window,
                 outcomes,
                 bet_placed: false,
+                bet_submitting: false,
                 bet_confirmed: false,
                 decision_index: None,
                 decision_amount: 0,
             };
             {
                 let mut inner = self.inner.lock().await;
-                if inner.predictions.get(&event_id).map(|item| item.bet_placed).unwrap_or(false) {
+                if inner.predictions.contains_key(&event_id) {
                     return;
+                }
+                inner.predictions.retain(|_, item| item.status != "RESOLVED" || item.created_at >= unix_now().saturating_sub(86400));
+                if inner.predictions.len() >= 512 {
+                    if let Some(oldest) = inner.predictions.values().min_by_key(|item| item.created_at).map(|item| item.event_id.clone()) {
+                        inner.predictions.remove(&oldest);
+                    }
                 }
                 inner.predictions.insert(event_id.clone(), prediction);
             }
@@ -1789,6 +1799,13 @@ impl AppState {
         }
     }
 
+    async fn reset_prediction_submission(&self, event_id: &str) {
+        let mut inner = self.inner.lock().await;
+        if let Some(prediction) = inner.predictions.get_mut(event_id) {
+            prediction.bet_submitting = false;
+        }
+    }
+
     async fn place_prediction_bet(&self, event_id: &str) -> Result<bool, String> {
         let (prediction, token, balance, settings, running, enabled) = {
             let inner = self.inner.lock().await;
@@ -1806,7 +1823,7 @@ impl AppState {
                 inner.config.options.get("make_predictions").copied().unwrap_or(true)
             )
         };
-        if !running || !enabled || prediction.bet_placed || prediction.status != "ACTIVE" {
+        if !running || !enabled || prediction.bet_placed || prediction.bet_submitting || prediction.status != "ACTIVE" {
             return Ok(false);
         }
         if token.is_empty() {
@@ -1899,25 +1916,54 @@ impl AppState {
             return Ok(false);
         }
         let outcome_title = if outcome.title.is_empty() { format!("Вариант {}", choice + 1) } else { outcome.title.clone() };
-        let response = self.gql(&token, "MakePrediction", HASH_MAKE_PREDICTION, json!({
+        {
+            let mut inner = self.inner.lock().await;
+            if !inner.farm_running || !inner.config.options.get("make_predictions").copied().unwrap_or(true) {
+                return Ok(false);
+            }
+            let Some(active) = inner.predictions.get_mut(event_id) else {
+                return Ok(false);
+            };
+            if active.bet_placed || active.bet_submitting || active.status != "ACTIVE" {
+                return Ok(false);
+            }
+            active.bet_submitting = true;
+        }
+        let response_result = self.gql(&token, "MakePrediction", HASH_MAKE_PREDICTION, json!({
             "input":{
                 "eventID":prediction.event_id,
                 "outcomeID":outcome.id,
                 "points":amount,
                 "transactionID":Uuid::new_v4().simple().to_string()
             }
-        })).await?;
+        })).await;
+        let response = match response_result {
+            Ok(response) => response,
+            Err(error) => {
+                self.reset_prediction_submission(event_id).await;
+                return Err(error);
+            }
+        };
         if let Some(errors) = response.get("errors").and_then(Value::as_array).filter(|items| !items.is_empty()) {
+            self.reset_prediction_submission(event_id).await;
             return Err(format!("Twitch отклонил ставку @{}: {}", prediction.login, errors[0].get("message").and_then(Value::as_str).unwrap_or("GraphQL error")));
         }
-        let make_prediction = response.pointer("/data/makePrediction").ok_or("Twitch не подтвердил размещение прогноза.")?;
+        let make_prediction = match response.pointer("/data/makePrediction") {
+            Some(value) => value,
+            None => {
+                self.reset_prediction_submission(event_id).await;
+                return Err("Twitch не подтвердил размещение прогноза.".to_string());
+            }
+        };
         if !make_prediction.get("error").unwrap_or(&Value::Null).is_null() {
+            self.reset_prediction_submission(event_id).await;
             return Err(format!("Twitch не принял прогноз @{}: {}", prediction.login, make_prediction.pointer("/error/code").and_then(Value::as_str).unwrap_or("неизвестная ошибка")));
         }
         {
             let mut inner = self.inner.lock().await;
             if let Some(event) = inner.predictions.get_mut(event_id) {
                 event.bet_placed = true;
+                event.bet_submitting = false;
                 event.decision_index = Some(choice);
                 event.decision_amount = amount;
             }
