@@ -58,7 +58,7 @@ channels:[],followers:[],drops:[],slots:[null,null],kickSlots:[null,null],watchS
 running:false,seconds:0,sessionStartedAt:0,gainedTotal:0,eventTotal:0,selectedToMove:null,channelMoveHint:null,
 dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authenticated:false,authState:"idle",
 authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},options:{},appSettings:{},
-betSettings:{},backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
+betSettings:{},customPresets:{},selectedPreset:"Оптимальный",betFormDirty:false,backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
 soundVolume:Number(localStorage.getItem("tf-volume") || "15"),timerId:null,toastId:null,tutorialStep:0,
 audioContext:null,soundBuffers:{},authPollId:null,statePollId:null,channelGridObserver:null
 };
@@ -97,6 +97,8 @@ state.eventTotal = Number(snapshot.event_total || 0);
 state.options = snapshot.options || {};
 state.appSettings = snapshot.app_settings || {};
 state.betSettings = snapshot.bet_settings || {};
+state.customPresets = snapshot.custom_presets || {};
+state.selectedPreset = snapshot.selected_preset || "Оптимальный";
 state.logs = Array.isArray(snapshot.logs) ? snapshot.logs : [];
 state.rewards = Array.isArray(snapshot.rewards) ? snapshot.rewards : [];
 state.events = Array.isArray(snapshot.events) ? snapshot.events : [];
@@ -149,12 +151,13 @@ if (volumeLabel) volumeLabel.textContent = state.soundVolume + "%";
 if (soundToggle) soundToggle.checked = state.soundEnabled;
 const settingLanguage = document.getElementById("settingsLanguage");
 if (settingLanguage) settingLanguage.value = state.language;
-const optionIds = {claim_drops:"optionClaimDrops",claim_moments:"optionClaimMoments",follow_raid:"optionFollowRaids",watch_streak:"optionWatchStreaks"};
+const optionIds = {claim_drops:"optionClaimDrops",claim_moments:"optionClaimMoments",follow_raid:"optionFollowRaids",watch_streak:"optionWatchStreaks",make_predictions:"optionMakePredictions"};
 Object.entries(optionIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = state.options[key] !== false;});
 const appIds = {minimize_to_tray:"settingMinimizeTray",auto_start_farm:"settingAutoStart"};
 Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = Boolean(state.appSettings[key]);});
 const pointsTotal = document.getElementById("pointsTotal");
 if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
+renderBetSettings();
 syncFarmControls();
 renderChannels();
 renderSlots();
@@ -162,6 +165,67 @@ renderDrops();
 renderFollowers();
 renderLogs();
 renderFeeds();
+}
+
+function collectBetSettings() {
+const numberValue = (id,fallback) => {
+const value = Number(document.getElementById(id).value);
+return Number.isFinite(value) ? value : fallback;
+};
+return {
+strategy:document.getElementById("betStrategy").value,
+percentage:numberValue("betPercentage",5),
+percentage_gap:numberValue("betPercentageGap",20),
+max_points:Math.max(0,Math.floor(numberValue("betMaxPoints",50000))),
+minimum_points:Math.max(0,Math.floor(numberValue("betMinimumPoints",0))),
+stealth_mode:document.getElementById("betStealthMode").checked,
+delay:Math.max(0,numberValue("betDelay",6)),
+delay_mode:document.getElementById("betDelayMode").value,
+filter_enabled:document.getElementById("filterToggle").checked,
+filter_by:document.getElementById("betFilterBy").value,
+filter_condition:document.getElementById("betFilterCondition").value,
+filter_value:numberValue("betFilterValue",200)
+};
+}
+
+function renderBetSettings() {
+if (state.betFormDirty) return;
+const settings = state.betSettings || {};
+const values = {
+betStrategy:settings.strategy || "SMART",
+betPercentage:settings.percentage ?? 5,
+betPercentageGap:settings.percentage_gap ?? 20,
+betMaxPoints:settings.max_points ?? 50000,
+betMinimumPoints:settings.minimum_points ?? 0,
+betStealthMode:Boolean(settings.stealth_mode),
+betDelay:settings.delay ?? 6,
+betDelayMode:settings.delay_mode || "FROM_END",
+filterToggle:Boolean(settings.filter_enabled),
+betFilterBy:settings.filter_by || "TOTAL_USERS",
+betFilterCondition:settings.filter_condition || "GT",
+betFilterValue:settings.filter_value ?? 200
+};
+Object.entries(values).forEach(([id,value]) => {
+const element = document.getElementById(id);
+if (!element) return;
+if (element.type === "checkbox") element.checked = Boolean(value);
+else element.value = String(value);
+});
+document.getElementById("filterFields").classList.toggle("enabled",Boolean(settings.filter_enabled));
+const preset = document.getElementById("betPreset");
+preset.replaceChildren();
+["Оптимальный",...Object.keys(state.customPresets || {}).sort((a,b) => a.localeCompare(b))].forEach(name => {
+const option = document.createElement("option");
+option.value = name;
+option.textContent = name;
+preset.appendChild(option);
+});
+preset.value = state.selectedPreset || "Оптимальный";
+const disabled = state.running;
+["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","saveBets","savePreset","deletePreset"].forEach(id => {
+const element = document.getElementById(id);
+if (element) element.disabled = disabled;
+});
 }
 
 async function pullBackendState() {
@@ -944,7 +1008,8 @@ const options = {
 claim_drops:document.getElementById("optionClaimDrops").checked,
 claim_moments:document.getElementById("optionClaimMoments").checked,
 follow_raid:document.getElementById("optionFollowRaids").checked,
-watch_streak:document.getElementById("optionWatchStreaks").checked
+watch_streak:document.getElementById("optionWatchStreaks").checked,
+make_predictions:document.getElementById("optionMakePredictions").checked
 };
 const app_settings = {
 minimize_to_tray:document.getElementById("settingMinimizeTray").checked,
@@ -957,11 +1022,45 @@ showToast(T("toastSaved"));
 } catch (error) { showToast(String(error)); }
 });
 document.getElementById("saveBets").addEventListener("click",async () => {
-try { await invokeBackend("save_settings",{input:{betSettings:state.betSettings}});showToast(T("toastSaved")); }
-catch (error) { showToast(String(error)); }
+const settings = collectBetSettings();
+try {
+await invokeBackend("save_settings",{input:{betSettings:settings,selectedPreset:state.selectedPreset}});
+state.betFormDirty = false;
+await pullBackendState();
+showToast(T("toastSaved"));
+} catch (error) { showToast(String(error)); }
 });
-document.getElementById("savePreset").addEventListener("click",() => showToast(T("toastSaved")));
-document.getElementById("deletePreset").addEventListener("click",() => showToast(T("toastDemo")));
+document.getElementById("savePreset").addEventListener("click",async () => {
+const name = document.getElementById("presetName").value.trim();
+try {
+await invokeBackend("save_bet_preset",{name,settings:collectBetSettings()});
+state.betFormDirty = false;
+document.getElementById("presetName").value = "";
+await pullBackendState();
+showToast(T("toastSaved"));
+} catch (error) { showToast(String(error)); }
+});
+document.getElementById("deletePreset").addEventListener("click",async () => {
+const name = document.getElementById("betPreset").value;
+try {
+await invokeBackend("delete_bet_preset",{name});
+state.betFormDirty = false;
+await pullBackendState();
+showToast(T("toastSaved"));
+} catch (error) { showToast(String(error)); }
+});
+document.getElementById("betPreset").addEventListener("change",async event => {
+try {
+await invokeBackend("select_bet_preset",{name:event.target.value});
+state.betFormDirty = false;
+await pullBackendState();
+} catch (error) { showToast(String(error)); }
+});
+document.querySelectorAll(".bet-grid input,.bet-grid select").forEach(element => {
+element.addEventListener("input",() => {state.betFormDirty = true;});
+element.addEventListener("change",() => {state.betFormDirty = true;});
+});
+
 document.getElementById("twitchLoginBtn").addEventListener("click",async () => {
 const username = document.getElementById("twitchUsername").value.trim();
 try {
