@@ -5239,7 +5239,6 @@ async fn add_channel(login: String, state: State<'_, AppState>) -> Result<Value,
         inner.profiles.entry(login.clone()).or_insert_with(||ChannelProfile::new(&login));
     }
     state.log("INFO",format!("Канал добавлен: @{}",login)).await;
-    state.emit_state().await;
     let app_state = state.inner().clone();
     let background_login = login.clone();
     tauri::async_runtime::spawn(async move {

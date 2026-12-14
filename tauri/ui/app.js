@@ -1406,8 +1406,36 @@ if (action === "remove") confirmRemoveChannel(id);
 const follow = event.target.closest("[data-follow-add]");
 if (follow) {
 if (state.running) {showToast(T("toastMoveBlocked"));return;}
-try {await invokeBackend("add_channel",{login:follow.dataset.followAdd});await pullBackendState();showToast(T("toastAdded"));}
-catch (error) {showToast(String(error));}
+const login = follow.dataset.followAdd;
+if (state.channels.some(channel => channel.login === login)) return;
+const follower = state.followers.find(item => item.login === login) || {};
+const platform = follower.platform === "kick" || String(login).startsWith("kick:") ? "kick" : "twitch";
+const displayName = follower.display_name || login.replace(/^kick:/,"");
+state.channels = [...state.channels,{
+id:login,
+login,
+platform,
+display_name:displayName,
+name:displayName,
+is_live:Boolean(follower.is_live),
+live:Boolean(follower.is_live),
+avatar_url:follower.avatar_url || "",
+avatar_data_url:follower.avatar_data_url || "",
+game_name:follower.game_name || "",
+viewer_count:Number(follower.viewer_count || 0),
+balance:0,
+currency_name:platform === "kick" ? "KICK POINTS" : "Channel Points",
+loading:true
+}];
+renderChannels();
+renderFollowers();
+try {await invokeBackend("add_channel",{login});showToast(T("toastAdded"));}
+catch (error) {
+state.channels = state.channels.filter(channel => channel.login !== login);
+renderChannels();
+renderFollowers();
+showToast(String(error));
+}
 }
 const dropChannel = event.target.closest("[data-drop-channel]");
 if (dropChannel) {
