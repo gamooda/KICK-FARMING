@@ -1438,7 +1438,7 @@ impl AppState {
         let mut endpoint = format!("{}/api/v2/channels/followed", KICK_MAIN);
         let mut current_url: Option<Url> = None;
         let mut cursor = String::new();
-        let mut page = None;
+        let mut page: Option<u64> = None;
         let mut seen_cursors = HashSet::new();
         let mut seen_urls = HashSet::new();
         let mut seen_pages = HashSet::new();
