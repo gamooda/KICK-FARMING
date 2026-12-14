@@ -134,6 +134,7 @@
 <label class="switch-row"><span data-i18n="autoMoments">Собирать моменты</span><input type="checkbox" id="optionClaimMoments" checked><i></i></label>
 <label class="switch-row"><span data-i18n="followRaids">Переходить по рейдам</span><input type="checkbox" id="optionFollowRaids" checked><i></i></label>
 <label class="switch-row"><span data-i18n="streaks">Собирать серии просмотров</span><input type="checkbox" id="optionWatchStreaks" checked><i></i></label>
+<label class="switch-row"><span data-i18n="makePredictions">Автоматически участвовать в прогнозах</span><input type="checkbox" id="optionMakePredictions" checked><i></i></label>
 </div>
 </section>
 </div>
@@ -161,25 +162,25 @@
 <section class="page" id="page-bets" data-page="bets">
 <div class="page-heading"><div><h1 data-i18n="betsTitle">Настройки прогнозов</h1><p data-i18n="betsSubtitle">Автоматическое размещение ставок и фильтры участников.</p></div></div>
 <div class="page-body">
-<section class="setting-card preset-card"><div class="setting-eyebrow" data-i18n="presets">ПРЕСЕТЫ</div><div class="preset-row"><select class="field" id="betPreset"><option>Оптимальный</option><option>Осторожный</option><option>Агрессивный</option></select><input class="field" id="presetName" placeholder="Название пресета" data-i18n-placeholder="presetName"><button class="button button-secondary" id="savePreset"><span data-icon="save"></span><span data-i18n="save">Сохранить</span></button><button class="button button-danger" id="deletePreset"><span data-icon="trash"></span><span data-i18n="delete">Удалить</span></button></div></section>
+<section class="setting-card preset-card"><div class="setting-eyebrow" data-i18n="presets">ПРЕСЕТЫ</div><div class="preset-row"><select class="field" id="betPreset"><option>Оптимальный</option></select><input class="field" id="presetName" placeholder="Название пресета" data-i18n-placeholder="presetName"><button class="button button-secondary" id="savePreset"><span data-icon="save"></span><span data-i18n="save">Сохранить</span></button><button class="button button-danger" id="deletePreset"><span data-icon="trash"></span><span data-i18n="delete">Удалить</span></button></div></section>
 <div class="settings-grid bet-grid">
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="strategyLimits">СТРАТЕГИЯ И ЛИМИТЫ</div><p class="setting-description" data-i18n="betParams">Основные параметры ставки.</p>
-<label class="field-label" data-i18n="strategy">Стратегия</label><select class="field" id="betStrategy"><option>SMART</option><option>HIGHER_ODDS</option><option>LOWER_ODDS</option><option>RANDOM</option></select>
+<label class="field-label" data-i18n="strategy">Стратегия</label><select class="field" id="betStrategy"><option>SMART</option><option>MOST_VOTED</option><option>HIGH_ODDS</option><option>PERCENTAGE</option><option>SMART_MONEY</option><option>NUMBER_1</option><option>NUMBER_2</option><option>NUMBER_3</option><option>NUMBER_4</option><option>NUMBER_5</option><option>NUMBER_6</option><option>NUMBER_7</option><option>NUMBER_8</option></select>
 <div class="bet-fields">
-<label><span data-i18n="balancePercent">Процент баланса</span><input class="field" value="10"></label>
-<label><span data-i18n="percentGap">Разница процентов</span><input class="field" value="15"></label>
-<label><span data-i18n="maxPoints">Максимум баллов</span><input class="field" value="5000"></label>
-<label><span data-i18n="minPoints">Минимум баллов</span><input class="field" value="100"></label>
-<label><span data-i18n="delay">Задержка</span><input class="field" value="5"></label>
-<label><span data-i18n="delayMode">Отсчёт задержки</span><select class="field"><option>FROM_START</option><option>FROM_END</option><option>PERCENTAGE</option></select></label>
+<label><span data-i18n="balancePercent">Процент баланса</span><input class="field" id="betPercentage" type="number" min="0" max="100" value="5"></label>
+<label><span data-i18n="percentGap">Разница процентов</span><input class="field" id="betPercentageGap" type="number" min="0" max="100" value="20"></label>
+<label><span data-i18n="maxPoints">Максимум баллов</span><input class="field" id="betMaxPoints" type="number" min="10" value="50000"></label>
+<label><span data-i18n="minPoints">Минимум баллов</span><input class="field" id="betMinimumPoints" type="number" min="0" value="0"></label>
+<label><span data-i18n="delay">Задержка</span><input class="field" id="betDelay" type="number" min="0" step="0.1" value="6"></label>
+<label><span data-i18n="delayMode">Отсчёт задержки</span><select class="field" id="betDelayMode"><option>FROM_START</option><option selected>FROM_END</option><option>PERCENTAGE</option></select></label>
 </div>
-<label class="switch-row"><span data-i18n="stealthMode">Скрытый режим</span><input type="checkbox"><i></i></label>
+<label class="switch-row"><span data-i18n="stealthMode">Скрытый режим</span><input type="checkbox" id="betStealthMode"><i></i></label>
 </section>
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="participantFilters">ФИЛЬТР УЧАСТНИКОВ</div><p class="setting-description" data-i18n="participantFiltersDesc">Ставка размещается только при совпадении условия.</p>
 <label class="switch-row"><span data-i18n="enableFilter">Включить фильтр</span><input type="checkbox" id="filterToggle"><i></i></label>
-<div class="filter-fields" id="filterFields"><label><span data-i18n="metric">Показатель</span><select class="field"><option>total_users</option><option>total_points</option><option>top_predictor</option></select></label><div class="filter-pair"><label><span data-i18n="condition">Условие</span><select class="field"><option>GT</option><option>LT</option><option>GTE</option><option>LTE</option></select></label><label><span data-i18n="value">Значение</span><input class="field" placeholder="Значение" data-i18n-placeholder="value"></label></div></div>
+<div class="filter-fields" id="filterFields"><label><span data-i18n="metric">Показатель</span><select class="field" id="betFilterBy"><option>TOTAL_USERS</option><option>DECISION_USERS</option><option>TOTAL_POINTS</option><option>DECISION_POINTS</option><option>ODDS</option><option>ODDS_PERCENTAGE</option><option>PERCENTAGE_USERS</option><option>TOP_POINTS</option></select></label><div class="filter-pair"><label><span data-i18n="condition">Условие</span><select class="field" id="betFilterCondition"><option>GT</option><option>LT</option><option>GTE</option><option>LTE</option></select></label><label><span data-i18n="value">Значение</span><input class="field" id="betFilterValue" type="number" step="0.1" value="200" placeholder="Значение" data-i18n-placeholder="value"></label></div></div>
 </section>
 </div>
 <button class="button button-primary save-button" id="saveBets"><span data-icon="save"></span><span data-i18n="saveBets">Сохранить параметры прогнозов</span></button>
@@ -203,12 +204,12 @@
 </svg>
 </div>
 <div class="setting-eyebrow">TWITCH FARMING</div>
-<h2>Версия v1.0.0</h2>
-<div class="about-meta" data-i18n="aboutRuntime">Визуальная оболочка на Rust + Tauri v2</div>
+<h2>Версия v1.0.26</h2>
+<div class="about-meta" data-i18n="aboutRuntime">Rust + Tauri v2 · Twitch backend</div>
 <div class="about-meta">Автор и дизайн: Gamoda</div>
 <div class="about-meta">AI-ассистенты: ChatGPT & Google Gemini</div>
 <a class="button button-primary about-link" href="https://github.com/gamooda/KICK-FARMING" target="_blank" rel="noreferrer"><span data-icon="github"></span><span data-i18n="openRepository">Открыть репозиторий GitHub</span></a>
-<div class="about-note" data-i18n="mockNotice">Twitch OAuth, Channel Points, просмотр эфиров, Drops и локальное сохранение работают через Rust-бэкенд.</div>
+<div class="about-note" data-i18n="aboutBackendStatus">OAuth, Channel Points, эфиры, Drops, фолловеры и прогнозы обрабатываются Rust backend.</div>
 </section>
 <section class="setting-card tutorial-launch">
 <div class="setting-eyebrow" data-i18n="tutorialLabel">ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ</div>
