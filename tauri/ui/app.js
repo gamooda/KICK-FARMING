@@ -62,7 +62,7 @@ dropFilter:"active",focusedCampaign:null,logs:[],rewards:[],events:[],authentica
 authError:"",authCode:"",authUrl:"https://www.twitch.tv/activate",accountProfile:{},copiedAuthCode:"",copyAttemptedAuthCode:"",authPollInterval:5,
 kickAuthenticated:false,kickAuthState:"idle",kickAuthCode:"",kickAuthUrl:"",kickAuthQr:"",kickAuthError:"",kickUsername:"",kickProfile:{},kickFarmRunning:false,kickFarmStatus:"",kickCopiedAuthCode:"",kickAuthPollInterval:5,twitchFarmRunning:false,options:{},appSettings:{},
 betSettings:{},customPresets:{},selectedPreset:"Оптимальный",betFormDirty:false,backendReady:false,soundEnabled:localStorage.getItem("tf-sounds") !== "false",
-soundVolume:Number(localStorage.getItem("tf-volume") || "15"),timerId:null,toastId:null,tutorialStep:0,
+soundVolume:Number(localStorage.getItem("tf-volume") || "15"),settingsSaveTimer:null,settingsSavePending:false,settingsSaveSequence:0,settingsSaveIncludeBets:false,settingsSaveQueue:Promise.resolve(),timerId:null,toastId:null,tutorialStep:0,
 audioContext:null,soundBuffers:{},authPollId:null,kickAuthPollId:null,statePollId:null,channelGridObserver:null
 };
 
@@ -117,6 +117,10 @@ showToast(String(error));
 }
 }
 
+function isControlInteracting(element) {
+return Boolean(element && (document.activeElement === element || element.matches(":active")));
+}
+
 function formatElapsed(startedAt) {
 const seconds = Math.max(0,Math.floor(Date.now() / 1000 - Number(startedAt || 0)));
 return [Math.floor(seconds / 3600),Math.floor((seconds % 3600) / 60),seconds % 60].map(value => String(value).padStart(2,"0")).join(":");
@@ -154,17 +158,19 @@ state.statusText = snapshot.status_text || "";
 state.sessionStartedAt = Number(snapshot.session_started_at || 0);
 state.gainedTotal = Number(snapshot.gained_total || 0);
 state.eventTotal = Number(snapshot.event_total || 0);
+if (!state.settingsSavePending) {
 state.options = snapshot.options || {};
 state.appSettings = snapshot.app_settings || {};
+}
 state.betSettings = snapshot.bet_settings || {};
 state.customPresets = snapshot.custom_presets || {};
 state.selectedPreset = snapshot.selected_preset || "Оптимальный";
 state.logs = Array.isArray(snapshot.logs) ? snapshot.logs : [];
 state.rewards = Array.isArray(snapshot.rewards) ? snapshot.rewards : [];
 state.events = Array.isArray(snapshot.events) ? snapshot.events : [];
-if (snapshot.language) state.language = snapshot.language;
-if (snapshot.sound_enabled !== undefined) state.soundEnabled = Boolean(snapshot.sound_enabled);
-if (snapshot.sound_volume !== undefined) state.soundVolume = Number(snapshot.sound_volume);
+if (snapshot.language && !state.settingsSavePending && !isControlInteracting(document.getElementById("settingsLanguage")) && !isControlInteracting(document.getElementById("languageSelect"))) state.language = snapshot.language;
+if (snapshot.sound_enabled !== undefined && !state.settingsSavePending && !isControlInteracting(document.getElementById("soundToggle"))) state.soundEnabled = Boolean(snapshot.sound_enabled);
+if (snapshot.sound_volume !== undefined && !state.settingsSavePending && !isControlInteracting(document.getElementById("soundVolume"))) state.soundVolume = Number(snapshot.sound_volume);
 const profile = state.accountProfile || {};
 const username = state.authenticated ? (profile.display_name || profile.login || snapshot.authenticated_username || "АККАУНТ НЕ ПОДКЛЮЧЁН") : "АККАУНТ НЕ ПОДКЛЮЧЁН";
 const subtitle = state.authenticated ? "TWITCH · ПОДКЛЮЧЁН" : "Подключи аккаунт Twitch";
@@ -243,15 +249,15 @@ if (kickMessage) kickMessage.textContent = state.kickAuthError || (state.kickAut
 const volume = document.getElementById("soundVolume");
 const volumeLabel = document.getElementById("soundVolumeValue");
 const soundToggle = document.getElementById("soundToggle");
-if (volume) volume.value = String(state.soundVolume);
+if (volume && !state.settingsSavePending && !isControlInteracting(volume)) volume.value = String(state.soundVolume);
 if (volumeLabel) volumeLabel.textContent = state.soundVolume + "%";
-if (soundToggle) soundToggle.checked = state.soundEnabled;
+if (soundToggle && !state.settingsSavePending && !isControlInteracting(soundToggle)) soundToggle.checked = state.soundEnabled;
 const settingLanguage = document.getElementById("settingsLanguage");
-if (settingLanguage) settingLanguage.value = state.language;
+if (settingLanguage && !state.settingsSavePending && !isControlInteracting(settingLanguage)) settingLanguage.value = state.language;
 const optionIds = {claim_drops:"optionClaimDrops",claim_moments:"optionClaimMoments",follow_raid:"optionFollowRaids",watch_streak:"optionWatchStreaks",make_predictions:"optionMakePredictions"};
-Object.entries(optionIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = state.options[key] !== false;});
+Object.entries(optionIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = state.options[key] !== false;});
 const appIds = {minimize_to_tray:"settingMinimizeTray",auto_start_farm:"settingAutoStart"};
-Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element) element.checked = Boolean(state.appSettings[key]);});
+Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = Boolean(state.appSettings[key]);});
 const pointsTotal = document.getElementById("pointsTotal");
 if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
 renderBetSettings();
@@ -287,7 +293,7 @@ filter_value:numberValue("betFilterValue",200)
 
 function renderBetSettings() {
 const disabled = state.running;
-["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","saveBets","savePreset","deletePreset"].forEach(id => {
+["betStrategy","betPercentage","betPercentageGap","betMaxPoints","betMinimumPoints","betStealthMode","betDelay","betDelayMode","filterToggle","betFilterBy","betFilterCondition","betFilterValue","betPreset","savePreset","deletePreset"].forEach(id => {
 const element = document.getElementById(id);
 if (element) element.disabled = disabled;
 });
@@ -377,10 +383,14 @@ if (value) element.textContent = value;
 document.querySelectorAll("[data-i18n-placeholder]").forEach(element => {
 element.placeholder = T(element.dataset.i18nPlaceholder);
 });
-document.getElementById("languageSelect").value = state.language;
-document.getElementById("settingsLanguage").value = state.language;
-document.getElementById("soundToggle").checked = state.soundEnabled;
-document.getElementById("soundVolume").value = state.soundVolume;
+const titleLanguage = document.getElementById("languageSelect");
+if (!isControlInteracting(titleLanguage)) titleLanguage.value = state.language;
+const settingsLanguage = document.getElementById("settingsLanguage");
+const soundToggle = document.getElementById("soundToggle");
+const soundVolume = document.getElementById("soundVolume");
+if (!state.settingsSavePending && !isControlInteracting(settingsLanguage)) settingsLanguage.value = state.language;
+if (!state.settingsSavePending && !isControlInteracting(soundToggle)) soundToggle.checked = state.soundEnabled;
+if (!state.settingsSavePending && !isControlInteracting(soundVolume)) soundVolume.value = state.soundVolume;
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
 document.getElementById("farmButton").innerHTML = svgIcon(state.running ? "stop" : "play") + "<span>" + T(state.running ? "stopFarm" : "startFarm") + "</span>";
 document.getElementById("statusText").textContent = state.running ? (state.statusText || T("running")) : T("notStarted");
@@ -398,6 +408,7 @@ function setLanguage(language) {
 state.language = language === "en" ? "en" : "ru";
 localStorage.setItem("tf-language",state.language);
 applyLanguage();
+scheduleSettingsSave(false);
 playSound("select");
 }
 
@@ -571,7 +582,7 @@ status.classList.toggle("running",state.running);
 document.getElementById("statusText").textContent = state.running ? (state.statusText || T("running")) : T("notStarted");
 document.getElementById("activePanel").classList.toggle("visible",state.running && state.channels.length > 0);
 document.getElementById("addChannelBtn").disabled = state.running;
-document.getElementById("saveSettings").disabled = state.running;
+
 if (state.running) {
 if (!state.timerId) state.timerId = setInterval(() => {
 document.getElementById("sessionTimer").textContent = formatElapsed(state.sessionStartedAt);
@@ -1020,12 +1031,59 @@ tick();
 window.setInterval(tick,30);
 }
 
+function scheduleSettingsSave(includeBets = false) {
+clearTimeout(state.settingsSaveTimer);
+state.settingsSavePending = true;
+state.settingsSaveIncludeBets = state.settingsSaveIncludeBets || includeBets;
+state.settingsSaveTimer = window.setTimeout(() => {
+state.settingsSaveTimer = null;
+const options = {
+claim_drops:document.getElementById("optionClaimDrops").checked,
+claim_moments:document.getElementById("optionClaimMoments").checked,
+follow_raid:document.getElementById("optionFollowRaids").checked,
+watch_streak:document.getElementById("optionWatchStreaks").checked,
+make_predictions:document.getElementById("optionMakePredictions").checked
+};
+const appSettings = {
+minimize_to_tray:document.getElementById("settingMinimizeTray").checked,
+auto_start_farm:document.getElementById("settingAutoStart").checked
+};
+const input = {
+options,
+appSettings,
+language:state.language,
+soundEnabled:state.soundEnabled,
+soundVolume:state.soundVolume
+};
+const saveBets = state.settingsSaveIncludeBets || state.betFormDirty;
+state.settingsSaveIncludeBets = false;
+if (saveBets) {
+input.betSettings = collectBetSettings();
+input.selectedPreset = state.selectedPreset;
+state.betSettings = input.betSettings;
+}
+state.options = options;
+state.appSettings = appSettings;
+const sequence = ++state.settingsSaveSequence;
+const request = state.settingsSaveQueue.then(() => invokeBackend("save_settings",{input}));
+state.settingsSaveQueue = request.catch(() => {});
+request.then(() => {
+if (saveBets && sequence === state.settingsSaveSequence) state.betFormDirty = false;
+if (sequence === state.settingsSaveSequence && !state.settingsSaveTimer) state.settingsSavePending = false;
+}).catch(error => {
+if (sequence === state.settingsSaveSequence && !state.settingsSaveTimer) state.settingsSavePending = false;
+showToast(String(error));
+});
+},150);
+}
+
 function updateSoundSettings() {
 state.soundEnabled = document.getElementById("soundToggle").checked;
 state.soundVolume = Number(document.getElementById("soundVolume").value);
 localStorage.setItem("tf-sounds",String(state.soundEnabled));
 localStorage.setItem("tf-volume",String(state.soundVolume));
 document.getElementById("soundVolumeValue").textContent = state.soundVolume + "%";
+scheduleSettingsSave(false);
 }
 
 function animateSvgIcon(icon) {
@@ -1124,11 +1182,11 @@ else window.close();
 });
 const titlebar = document.getElementById("titlebar");
 titlebar.addEventListener("mousedown",event => {
-if (event.button !== 0 || event.target.closest("button,input,select")) return;
+if (event.button !== 0 || event.target.closest("button,input,select,textarea,a,[contenteditable=true]")) return;
 if (TAURI_WINDOW && event.detail === 1) TAURI_WINDOW.startDragging();
 });
 titlebar.addEventListener("dblclick",event => {
-if (event.target.closest("button,input,select")) return;
+if (event.target.closest("button,input,select,textarea,a,[contenteditable=true]")) return;
 if (TAURI_WINDOW) TAURI_WINDOW.toggleMaximize();
 });
 }
@@ -1174,6 +1232,10 @@ document.getElementById("nextTutorial").addEventListener("click",advanceTutorial
 document.getElementById("skipTutorial").addEventListener("click",endTutorial);
 document.getElementById("soundToggle").addEventListener("change",updateSoundSettings);
 document.getElementById("soundVolume").addEventListener("input",updateSoundSettings);
+document.getElementById("soundVolume").addEventListener("change",updateSoundSettings);
+document.querySelectorAll("#page-settings .switch-row input").forEach(input => input.addEventListener("change",() => {
+if (input.id !== "soundToggle") scheduleSettingsSave(false);
+}));
 document.getElementById("refreshDrops").addEventListener("click",async () => {
 try { await invokeBackend("refresh_drops"); await pullBackendState(); showToast(T("toastUpdated")); }
 catch (error) { showToast(String(error)); }
@@ -1191,33 +1253,6 @@ document.getElementById("filterToggle").addEventListener("change",event => docum
 document.getElementById("logSearch").addEventListener("input",renderLogs);
 document.getElementById("logLevel").addEventListener("change",renderLogs);
 document.getElementById("clearLogs").addEventListener("click",() => {state.logs = [];renderLogs();});
-document.getElementById("saveSettings").addEventListener("click",async () => {
-const options = {
-claim_drops:document.getElementById("optionClaimDrops").checked,
-claim_moments:document.getElementById("optionClaimMoments").checked,
-follow_raid:document.getElementById("optionFollowRaids").checked,
-watch_streak:document.getElementById("optionWatchStreaks").checked,
-make_predictions:document.getElementById("optionMakePredictions").checked
-};
-const app_settings = {
-minimize_to_tray:document.getElementById("settingMinimizeTray").checked,
-auto_start_farm:document.getElementById("settingAutoStart").checked
-};
-try {
-await invokeBackend("save_settings",{input:{options,appSettings:app_settings,language:state.language,soundEnabled:state.soundEnabled,soundVolume:state.soundVolume}});
-await pullBackendState();
-showToast(T("toastSaved"));
-} catch (error) { showToast(String(error)); }
-});
-document.getElementById("saveBets").addEventListener("click",async () => {
-const settings = collectBetSettings();
-try {
-await invokeBackend("save_settings",{input:{betSettings:settings,selectedPreset:state.selectedPreset}});
-state.betFormDirty = false;
-await pullBackendState();
-showToast(T("toastSaved"));
-} catch (error) { showToast(String(error)); }
-});
 document.getElementById("savePreset").addEventListener("click",async () => {
 const name = document.getElementById("presetName").value.trim();
 try {
@@ -1244,9 +1279,9 @@ state.betFormDirty = false;
 await pullBackendState();
 } catch (error) { showToast(String(error)); }
 });
-document.querySelectorAll(".bet-grid input,.bet-grid select").forEach(element => {
-element.addEventListener("input",() => {state.betFormDirty = true;});
-element.addEventListener("change",() => {state.betFormDirty = true;});
+document.querySelectorAll("#page-bets .bet-grid input,#page-bets .bet-grid select").forEach(element => {
+element.addEventListener("input",() => {state.betFormDirty = true;scheduleSettingsSave(true);});
+element.addEventListener("change",() => {state.betFormDirty = true;scheduleSettingsSave(true);});
 });
 
 document.getElementById("twitchLoginBtn").addEventListener("click",async () => {
