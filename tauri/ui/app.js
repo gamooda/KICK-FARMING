@@ -742,7 +742,7 @@ const viewerCount = channel.viewers !== undefined ? channel.viewers : channel.vi
 const viewersText = [gameName ? String(gameName).slice(0,42) : "",money(viewerCount) + " " + T("viewers")].filter(Boolean).join(" · ");
 const streamTitle = channel.streamTitle || channel.stream_title || gameName;
 const viewers = isLive ? '<div class="channel-viewers" title="' + escapeHTML(streamTitle) + '">' + escapeHTML(viewersText) + '</div>' : "";
-return '<article class="channel-card' + (isLive ? " live" : " offline") + selected + cardState + (loading ? " loading" : "") + '" draggable="false" data-channel="' + escapeHTML(channel.id) + '"><div class="channel-top">' + topBadge + queueBadge + platformBadge + actions + '</div>' + badges + '<div class="channel-middle">' + avatar + '</div><div class="channel-name">' + escapeHTML(name) + '</div><div class="channel-login">@' + escapeHTML(displayLogin) + '</div>' + balance + viewers + '</article>';
+return '<article class="channel-card' + (isLive ? " live" : " offline") + selected + cardState + (loading ? " loading" : "") + '" draggable="false" data-channel="' + escapeHTML(channel.id) + '"><div class="channel-top">' + topBadge + queueBadge + actions + platformBadge + '</div>' + badges + '<div class="channel-middle">' + avatar + '</div><div class="channel-name">' + escapeHTML(name) + '</div><div class="channel-login">@' + escapeHTML(displayLogin) + '</div>' + balance + viewers + '</article>';
 }).join("");
 if (!list.length) grid.innerHTML = '<div class="empty-state">' + T("noChannelsFound") + '</div>';
 grid.querySelectorAll(".channel-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
