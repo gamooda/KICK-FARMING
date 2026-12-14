@@ -421,8 +421,11 @@ else if (level === "REWARD" || level === "DROP") playSound("reward");
 }
 
 function renderFeeds() {
+const signature = JSON.stringify([state.rewards,state.events,state.language]);
+if (signature === state.renderCache.feeds) return;
+state.renderCache.feeds = signature;
 const rewardFeed = document.getElementById("rewardFeed");
-const rewards = state.rewards.slice(-5).reverse();
+const rewards = state.rewards.filter(item => String(item.title || "").startsWith("@") && /^\\+\\s*\\d/.test(String(item.description || ""))).slice(-5).reverse();
 rewardFeed.innerHTML = rewards.length ? rewards.map(item => {
 const title = item.title || item.channel || "Награда";
 const amount = item.description || [item.amount || "",item.currency || ""].filter(Boolean).join(" ") || item.channel || "";
@@ -443,6 +446,9 @@ return '<div class="qt-event-row ' + kind + '">' + escapeHTML(message) + '</div>
 function renderChannels() {
 const grid = document.getElementById("channelsGrid");
 const query = document.getElementById("channelSearch").value.trim().toLowerCase();
+const signature = JSON.stringify([state.channels,state.selectedToMove,state.watchSlots,state.kickSlots,state.running,state.kickFarmRunning,state.language,query]);
+if (signature === state.renderCache.channels) return;
+state.renderCache.channels = signature;
 const list = state.channels.filter(channel => !query || (channel.display_name + " " + channel.login).toLowerCase().includes(query));
 const selectedChannel = state.channels.find(channel => channel.id === state.selectedToMove);
 const hint = document.querySelector("#page-channels .section-hint");
@@ -450,7 +456,7 @@ if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login
 grid.innerHTML = list.map(channel => {
 const channelPlatform = channel.platform || "twitch";
 const activeSlots = channelPlatform === "kick" ? state.kickSlots : state.slots;
-const slotIndex = activeSlots.indexOf(channel.id);
+const slotIndex = activeSlots.findIndex(login => String(login).toLowerCase() === String(channel.id).toLowerCase());
 const platformRunning = channelPlatform === "kick" ? state.kickFarmRunning : state.twitchFarmRunning;
 const isLive = Boolean(channel.live !== undefined ? channel.live : channel.is_live);
 const loading = Boolean(channel.loading);
@@ -502,7 +508,8 @@ if (kickStatus) kickStatus.textContent = state.kickFarmStatus || (state.kickAuth
 }
 const grid = document.getElementById(gridId);
 grid.innerHTML = [0,1].map(index => {
-const channel = state.channels.find(item => item.id === slots[index] && (item.platform || "twitch") === platform);
+const selectedLogin = String(slots[index] || "").toLowerCase();
+const channel = state.channels.find(item => String(item.id || item.login || "").toLowerCase() === selectedLogin && (item.platform || "twitch") === platform);
 if (!channel) return '<div class="slot-card" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-overline">СЛОТ ' + (index + 1) + '</div><div class="slot-empty"><span class="slot-empty-icon">' + svgIcon("play") + '</span><span>' + T("dropChannelHere") + '</span></div><span class="slot-empty-status">' + T("slotEmpty") + '</span></div>';
 const platformLabel = platform === "kick" ? "KICK" : "TWITCH";
 const avatarUrl = channel.avatar_data_url || channel.avatar_url || channel.avatarUrl || "";
@@ -513,6 +520,9 @@ grid.querySelectorAll(".slot-avatar img").forEach(image => image.addEventListene
 }
 
 function renderSlots() {
+const signature = JSON.stringify([state.channels,state.slots,state.kickSlots,state.running,state.kickFarmRunning,state.kickFarmStatus,state.language]);
+if (signature === state.renderCache.slots) return;
+state.renderCache.slots = signature;
 renderSlotGroup("twitch","slotsGrid","activePanel",state.slots);
 renderSlotGroup("kick","kickSlotsGrid","kickActivePanel",state.kickSlots);
 }
@@ -590,6 +600,9 @@ showToast(String(error));
 }
 }
 function renderDrops() {
+const signature = JSON.stringify([state.drops,state.dropFilter,state.authenticated,state.kickAuthenticated,state.language]);
+if (signature === state.renderCache.drops) return;
+state.renderCache.drops = signature;
 const active = state.drops.filter(drop => state.dropFilter === "all" || drop.rewards.some(reward => !reward.received));
 document.getElementById("activeCampaignCount").textContent = String(state.drops.filter(drop => drop.rewards.some(reward => !reward.received)).length);
 document.getElementById("progressRewardCount").textContent = String(state.drops.reduce((total,drop) => total + drop.rewards.filter(reward => !reward.received).length,0));
@@ -624,7 +637,22 @@ document.querySelectorAll("[data-drop-filter]").forEach(button => button.classLi
 function renderFollowers() {
 const grid = document.getElementById("followersGrid");
 const q = document.getElementById("followerInput").value.trim().toLowerCase();
-grid.innerHTML = state.followers.filter(follower => !q || (follower.display_name + " " + follower.login).toLowerCase().includes(q)).map((follower,index) => {
+const sorted = state.followers.slice().sort((first,second) => {
+const liveOrder = Number(Boolean(second.is_live)) - Number(Boolean(first.is_live));
+if (liveOrder) return liveOrder;
+const firstPlatform = first.platform === "kick" || String(first.login).startsWith("kick:") ? 1 : 0;
+const secondPlatform = second.platform === "kick" || String(second.login).startsWith("kick:") ? 1 : 0;
+if (firstPlatform !== secondPlatform) return firstPlatform - secondPlatform;
+const firstName = String(first.display_name || first.login || "");
+const secondName = String(second.display_name || second.login || "");
+return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || String(first.login).localeCompare(String(second.login));
+});
+const visible = sorted.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
+document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
+const signature = JSON.stringify([visible,state.channels.map(channel => channel.login),state.running,state.language]);
+if (signature === state.renderCache.followers) return;
+state.renderCache.followers = signature;
+grid.innerHTML = visible.map((follower,index) => {
 const login = follower.login;
 const platform = follower.platform === "kick" || String(login).startsWith("kick:") ? "kick" : "twitch";
 const displayLogin = String(login).replace(/^kick:/,"");
@@ -638,11 +666,14 @@ const avatar = avatarUrl ? '<img src="' + escapeHTML(avatarUrl) + '" alt="">' : 
 return '<article class="follower-card ' + (added ? "added " : "") + (follower.is_live ? "live" : "") + '"><div class="follower-avatar tone-' + (index % 4) + '">' + avatar + '</div><div class="follower-content"><div class="follower-title-row"><strong class="follower-name">' + escapeHTML(follower.display_name || login) + '</strong><span class="follower-platform-badge ' + platform + '">' + platform.toUpperCase() + '</span>' + liveBadge + '</div><span class="follower-meta">' + escapeHTML(meta.join(" · ")) + '</span></div>' + button + '</article>';
 }).join("");
 if (!state.followers.length) grid.innerHTML = '<div class="empty-state">' + (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers")) + '</div>';
-document.getElementById("followerCount").textContent = state.followers.length + (state.language === "ru" ? " каналов" : " channels");
+if (!visible.length) grid.innerHTML = '<div class="empty-state">' + (state.followers.length ? T("noChannelsFound") : (state.authenticated || state.kickAuthenticated ? T("noFollowers") : T("connectForFollowers"))) + '</div>';
 }
 function renderLogs() {
 const search = document.getElementById("logSearch").value.trim().toLowerCase();
 const level = document.getElementById("logLevel").value;
+const signature = JSON.stringify([state.logs,search,level,state.language]);
+if (signature === state.renderCache.logs) return;
+state.renderCache.logs = signature;
 const filtered = state.logs.filter(line => {
 const matchesText = !search || line.message.toLowerCase().includes(search);
 const matchesLevel = level === "all" || (level === "important" ? line.level === "INFO" || line.level === "WARNING" || line.level === "ERROR" : line.level === level);
