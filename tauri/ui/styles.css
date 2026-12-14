@@ -430,17 +430,12 @@ button{cursor:pointer}
 
 
 .account-avatar img,.identity-avatar img{width:100%;height:100%;display:block;object-fit:cover;border-radius:50%}
-.auth-code-panel{display:flex;flex-direction:column;align-items:center;gap:9px;margin:9px 0 10px;padding:13px;border:1px solid #6d4b9d;border-radius:9px;background:#211b31}
+.auth-code-panel{display:flex;flex-direction:column;align-items:center;gap:6px;margin:8px 0 10px;padding:12px;border:1px solid #6d4b9d;border-radius:9px;background:#211b31}
 .auth-code-panel[hidden]{display:none}
 .auth-code-heading{color:#b596ff;font-size:9px;font-weight:900;letter-spacing:1px}
-.auth-code-panel strong{color:#fff;font-family:Consolas,monospace;font-size:25px;line-height:32px;letter-spacing:4px}
-.auth-code-actions{width:100%;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px}
-.auth-code-actions .button{min-height:28px;padding:5px 10px;font-size:10px}
-.auth-code-panel a{color:#c9aeff;font-size:10px;text-decoration:none}
-.auth-code-panel a:hover{color:#fff;text-decoration:underline}
-.auth-code-status{display:flex;align-items:center;justify-content:center;gap:7px;min-height:18px;color:#b9afca;font-size:10px;text-align:center}
-.auth-code-status i{width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#a36bff;box-shadow:0 0 9px #a36bff88;animation:authCodePulse 1.15s ease-in-out infinite alternate}
-@keyframes authCodePulse{from{opacity:.45;transform:scale(.82)}to{opacity:1;transform:scale(1.12)}}
+.auth-code-panel strong{color:#fff;font-family:Consolas,monospace;font-size:24px;letter-spacing:4px}
+.auth-code-panel a{color:#c9aeff;font-size:10px}
+.auth-code-panel span{color:#b9afca;font-size:10px;text-align:center}
 .slot-avatar img{width:100%;height:100%;display:block;border-radius:50%;object-fit:cover}
 .drop-claim{min-height:24px;padding:3px 8px;font-size:9px}
 .reward-row .drop-claim{margin-left:6px;flex:0 0 auto}

@@ -2627,10 +2627,16 @@ async fn twitch_login_start(username: String, state: State<'_, AppState>) -> Res
         return Err(message);
     }
     let expires_in = payload.get("expires_in").and_then(Value::as_u64).unwrap_or(1800);
+    let verification_uri = payload.get("verification_uri").and_then(Value::as_str).unwrap_or("https://www.twitch.tv/activate").to_string();
+    let verification_uri = if verification_uri.contains("device-code=") {
+        verification_uri
+    } else {
+        format!("https://www.twitch.tv/activate?public=true&device-code={}", user_code)
+    };
     let device = DeviceAuth {
         device_code,
         user_code: user_code.clone(),
-        verification_uri: payload.get("verification_uri").and_then(Value::as_str).unwrap_or("https://www.twitch.tv/activate").to_string(),
+        verification_uri,
         interval: payload.get("interval").and_then(Value::as_u64).unwrap_or(5).max(1),
         expires_at: unix_now() + expires_in,
         username,
