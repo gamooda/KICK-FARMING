@@ -958,7 +958,7 @@ impl AppState {
             }
         }
         let mut campaign_ids = HashSet::new();
-        let mut campaigns = Vec::new();
+        let mut campaigns: Vec<DropCampaign> = Vec::new();
         dashboard_rows.retain(|row| {
             row.get("id")
                 .and_then(Value::as_str)
@@ -1056,7 +1056,7 @@ impl AppState {
                 let claimed = progress.get("isClaimed").and_then(Value::as_bool).unwrap_or(false);
                 let instance = progress.get("dropInstanceID").and_then(Value::as_str).or_else(|| progress.get("dropInstanceId").and_then(Value::as_str)).unwrap_or_default().to_string();
                 let claimable = !claimed && !instance.is_empty();
-                let percentage = if required == 0 { if claimed { 100 } else { 0 } } else { ((watched.saturating_mul(100) / required).min(100)) };
+                let percentage = if required == 0 { if claimed { 100 } else { 0 } } else { (watched.saturating_mul(100) / required).min(100) };
                 let reward_id = drop.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                 let reward_name = drop.get("name").and_then(Value::as_str).unwrap_or("Награда").to_string();
                 let benefit_image = drop.pointer("/benefitEdges/0/benefit/imageAssetURL").or_else(|| drop.pointer("/benefitEdges/0/benefit/imageURL")).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -1383,7 +1383,7 @@ impl AppState {
             }
         }
         if gained > 0 {
-            self.reward(&format!("@{}", login), format!("+{} {}", gained, currency_name), &currency_icon).await;
+            self.reward(&format!("@{}", login), &format!("+{} {}", gained, currency_name), &currency_icon).await;
             self.log("SUCCESS", format!("+{} {} · @{}", gained, currency_name, login)).await;
         }
         if !claim_id.is_empty() {
@@ -1714,7 +1714,7 @@ impl AppState {
                     }
                 }
                 if kind == "points-earned" && actual_gained > 0 {
-                    self.reward(&format!("@{}",login),format!("+{} · {}",actual_gained,reason),"").await;
+                    self.reward(&format!("@{}",login),&format!("+{} · {}",actual_gained,reason),"").await;
                     self.log("SUCCESS",format!("+{} Channel Points · @{}",actual_gained,login)).await;
                 } else {
                     self.emit_state().await;
@@ -1753,8 +1753,8 @@ impl AppState {
             }
         } else if topic.starts_with("raid.") {
             if payload.get("type").and_then(Value::as_str) == Some("raid_update_v2") {
-                let raid_id = payload.pointer("/data/raid/id").and_then(Value::as_str).unwrap_or_default().to_string();
-                let target_login = payload.pointer("/data/raid/target_login").and_then(Value::as_str).unwrap_or_default().to_string();
+                let raid_id = payload.pointer("/raid/id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let target_login = payload.pointer("/raid/target_login").and_then(Value::as_str).unwrap_or_default().to_string();
                 let channel_id = topic.rsplit('.').next().unwrap_or_default().to_string();
                 if !raid_id.is_empty() && !target_login.is_empty() {
                     let (token, source_login, should_follow) = {
@@ -2019,8 +2019,8 @@ fn unprotect_data(data: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-async fn get_app_state(state: State<'_, AppState>) -> Value {
-    state.snapshot().await
+async fn get_app_state(state: State<'_, AppState>) -> Result<Value, String> {
+    Ok(state.snapshot().await)
 }
 
 #[tauri::command]
