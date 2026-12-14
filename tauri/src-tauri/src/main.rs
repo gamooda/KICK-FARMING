@@ -467,6 +467,23 @@ struct AppState {
     app: AppHandle,
 }
 
+fn is_farming_event(message: &str) -> bool {
+    let value = message.to_lowercase();
+    if ["image cache", "image api", "banner", "баннер", "кэш изображения", "загрузка изображения", "cache skipped", "unsupported format"].iter().any(|needle| value.contains(needle)) {
+        return false;
+    }
+    [
+        "запуск фарма", "запущен twitch-фарм", "запущен kick-фарм",
+        "проверка статуса", "проверен статус", "инициализация channel points",
+        "подготовка channel points", "подключение pubsub", "channel points",
+        "бонусный сундук", "в эфире", "не в эфире", "офлайн", "слот просмотра",
+        "слот 1", "minute-watched", "watch_status", "pubsub",
+        "синхронизация drops", "drops: прогресс", "drops progress",
+        "drops: claim", "drop claim", "claim подтверждён", "фарм остановлен",
+        "ожидание эфиров", "фарм работает", "monitoring started", "loading channel"
+    ].iter().any(|needle| value.contains(needle))
+}
+
 impl AppState {
     fn new(app: AppHandle) -> Self {
         let config = load_config();
@@ -730,6 +747,14 @@ impl AppState {
             let jobs = batch.iter().map(|url| self.cache_avatar(url));
             futures_util::future::join_all(jobs).await;
         }
+    }
+
+    fn cache_avatars_background(&self, urls: Vec<String>) {
+        let state = self.clone();
+        tauri::async_runtime::spawn(async move {
+            state.cache_avatars(urls).await;
+            state.emit_state().await;
+        });
     }
 
     async fn cache_avatar(&self, url: &str) {
@@ -1245,7 +1270,7 @@ impl AppState {
         }
         self.persist().await?;
         self.emit_state().await;
-        self.cache_avatars(vec![avatar_url]).await;
+        self.cache_avatars_background(vec![avatar_url]);
         self.log("SUCCESS", format!("Kick: профиль подтверждён, аккаунт подключён: @{}", username)).await;
         if let Err(error) = self.refresh_kick_profiles().await {
             self.log("WARNING", format!("Kick: ошибка загрузки профилей каналов: {}", error)).await;
@@ -1387,7 +1412,7 @@ impl AppState {
             let inner = self.inner.lock().await;
             channels.iter().filter_map(|login| inner.profiles.get(login)).flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
-        self.cache_avatars(avatar_urls).await;
+        self.cache_avatars_background(avatar_urls);
         self.persist().await?;
         self.emit_state().await;
         Ok(())
@@ -1660,11 +1685,11 @@ impl AppState {
                 .chain(campaign.rewards.iter().map(|reward| reward.image_url.clone()))
                 .chain(campaign.streamers.iter().filter_map(|streamer| streamer.get("avatar_url").and_then(Value::as_str).map(str::to_string)))
         }).filter(|url| !url.is_empty()).collect::<Vec<_>>();
-        self.cache_avatars(image_urls).await;
         {
             let mut inner = self.inner.lock().await;
             inner.kick_drops = result;
         }
+        self.cache_avatars_background(image_urls);
         self.persist().await?;
         self.emit_state().await;
         self.log("INFO", format!("Kick Drops: загружено кампаний {}", self.inner.lock().await.kick_drops.len())).await;
@@ -1681,10 +1706,13 @@ impl AppState {
     async fn log(&self, level: &str, message: impl Into<String>) {
         let message = message.into();
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
+        let feed = is_farming_event(&message);
         {
             let mut inner = self.inner.lock().await;
             inner.logs.push(json!({"time":stamp,"level":level,"message":message}));
-            inner.events.push(json!({"message":message,"kind":level.to_lowercase(),"time":stamp}));
+            if feed {
+                inner.events.push(json!({"message":message,"kind":level.to_lowercase(),"time":stamp}));
+            }
             if inner.logs.len() > 500 {
                 let remove = inner.logs.len() - 500;
                 inner.logs.drain(0..remove);
@@ -1694,13 +1722,16 @@ impl AppState {
                 inner.events.drain(0..remove);
             }
         }
-        let _ = self.app.emit("twitch-event", json!({"level":level,"message":message,"time":stamp}));
-        self.emit_state().await;
+        let _ = self.app.emit("twitch-event", json!({"level":level,"message":message,"time":stamp,"feed":feed}));
     }
 
     async fn reward(&self, title: &str, description: &str, icon_url: &str) {
-        if icon_url.starts_with("https://") {
-            self.cache_avatar(icon_url).await;
+        let amount = description.trim().strip_prefix('+')
+            .and_then(|value| value.split_whitespace().next())
+            .and_then(|value| value.replace(',', "").parse::<u64>().ok())
+            .unwrap_or(0);
+        if !title.starts_with('@') || amount == 0 {
+            return;
         }
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
         let item = json!({
@@ -1713,20 +1744,19 @@ impl AppState {
         {
             let mut inner = self.inner.lock().await;
             inner.rewards.push(item.clone());
-            inner.events.push(json!({"message":format!("Получена награда: {} · {}",title,description),"kind":"success","time":stamp}));
             if inner.rewards.len() > 100 {
                 let remove = inner.rewards.len() - 100;
                 inner.rewards.drain(0..remove);
             }
-            if inner.events.len() > 100 {
-                let remove = inner.events.len() - 100;
-                inner.events.drain(0..remove);
-            }
         }
         let _ = self.app.emit("twitch-reward", item);
         self.emit_state().await;
+        if icon_url.starts_with("https://") {
+            self.cache_avatars_background(vec![icon_url.to_string()]);
+        }
     }
 
+    
     async fn helix(&self, token: &str, endpoint: &str, params: &[(String, String)]) -> Result<Value, String> {
         let url = format!("https://api.twitch.tv/helix/{}", endpoint);
         let mut response = self.http.get(&url)
@@ -2028,7 +2058,7 @@ impl AppState {
                 inner.config.username = user.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
                 drop(inner);
                 if !avatar_url.is_empty() {
-                    self.cache_avatars(vec![avatar_url]).await;
+                    self.cache_avatars_background(vec![avatar_url]);
                 }
             }
         }
@@ -2112,7 +2142,7 @@ impl AppState {
             inner.last_profile_update = unix_now();
             inner.profiles.values().flat_map(|profile| [profile.avatar_url.clone(), profile.currency_icon_url.clone()]).filter(|url| !url.is_empty()).collect::<Vec<_>>()
         };
-        self.cache_avatars(avatar_urls).await;
+        self.cache_avatars_background(avatar_urls);
         let _ = self.refresh_kick_profiles().await;
         let _ = self.persist().await;
         self.emit_state().await;
@@ -2347,7 +2377,7 @@ impl AppState {
                 let watched = progress.get("currentMinutesWatched").and_then(Value::as_u64).unwrap_or_else(|| drop.get("currentMinutesWatched").and_then(Value::as_u64).unwrap_or(0));
                 let claimed = progress.get("isClaimed").and_then(Value::as_bool).unwrap_or(false);
                 let instance = progress.get("dropInstanceID").and_then(Value::as_str).or_else(|| progress.get("dropInstanceId").and_then(Value::as_str)).unwrap_or_default().to_string();
-                let claimable = !claimed && !instance.is_empty();
+                let claimable = !claimed && !instance.is_empty() && required > 0 && watched >= required;
                 let percentage = if required == 0 { if claimed { 100 } else { 0 } } else { (watched.saturating_mul(100) / required).min(100) };
                 let reward_id = drop.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                 let reward_name = drop.get("name").and_then(Value::as_str).unwrap_or("Награда").to_string();
@@ -2387,12 +2417,12 @@ impl AppState {
             });
         }
         let reward_images = result.iter().flat_map(|campaign| std::iter::once(campaign.image_url.clone()).chain(campaign.rewards.iter().map(|reward| reward.image_url.clone()))).filter(|url| !url.is_empty()).collect::<Vec<_>>();
-        self.cache_avatars(reward_images).await;
         {
             let mut inner = self.inner.lock().await;
             inner.drops = result;
             inner.drops_updated_at = unix_now();
         }
+        self.cache_avatars_background(reward_images);
         let _ = self.persist().await;
         self.log("INFO", format!("Twitch Drops: загружено кампаний {}", self.inner.lock().await.drops.len())).await;
         let auto_claim = auto_claim && self.inner.lock().await.config.options.get("claim_drops").copied().unwrap_or(true);
@@ -2407,46 +2437,64 @@ impl AppState {
     }
 
     async fn claim_drop_internal(&self, instance_id: &str) -> Result<bool, String> {
-        let token = self.inner.lock().await.token.clone();
+        let (token, progress_state) = {
+            let inner = self.inner.lock().await;
+            let token = inner.token.clone();
+            let progress = inner.drops.iter().find_map(|campaign| {
+                campaign.rewards.iter().find(|reward| reward.drop_instance_id == instance_id).map(|reward| {
+                    (reward.minutes_required, reward.minutes_watched, reward.received, reward.name.clone(), campaign.title.clone())
+                })
+            });
+            (token, progress)
+        };
         if token.is_empty() {
             return Err("Аккаунт Twitch не подключён.".to_string());
         }
+        let Some((required, watched, received, reward_name, campaign_title)) = progress_state else {
+            return Err("Награда Drops не найдена в актуальном инвентаре.".to_string());
+        };
+        if received {
+            return Ok(true);
+        }
+        if required == 0 || watched < required {
+            return Err("Прогресс Drops ещё не завершён. Claim не отправлен.".to_string());
+        }
         let result = self.gql(&token, "DropsPage_ClaimDropRewards", HASH_DROP_CLAIM, json!({"input":{"dropInstanceID":instance_id}})).await?;
+        if result.get("errors").and_then(Value::as_array).map(|items| !items.is_empty()).unwrap_or(false) {
+            return Err("Twitch вернул ошибку при claim Drops.".to_string());
+        }
         let status = result.pointer("/data/claimDropRewards/status").and_then(Value::as_str).unwrap_or_default();
         let claimed = status == "ELIGIBLE_FOR_ALL" || status == "DROP_INSTANCE_ALREADY_CLAIMED";
-        if claimed {
-            let (reward_info, newly_received) = {
-                let mut inner = self.inner.lock().await;
-                let mut found = None;
-                let mut was_received = false;
-                for campaign in inner.drops.iter_mut() {
-                    let campaign_title = campaign.title.clone();
-                    for reward in campaign.rewards.iter_mut() {
-                        if reward.drop_instance_id == instance_id {
-                            was_received = reward.received;
-                            reward.received = true;
-                            reward.claimable = false;
-                            reward.progress = 100;
-                            found = Some((campaign_title.clone(), reward.name.clone(), reward.image_url.clone()));
-                        }
+        if !claimed {
+            return Ok(false);
+        }
+        let newly_received = {
+            let mut inner = self.inner.lock().await;
+            let mut newly_received = false;
+            for campaign in inner.drops.iter_mut() {
+                for reward in campaign.rewards.iter_mut() {
+                    if reward.drop_instance_id == instance_id {
+                        newly_received = !reward.received && status == "ELIGIBLE_FOR_ALL";
+                        reward.received = true;
+                        reward.claimable = false;
+                        reward.progress = 100;
+                        reward.minutes_watched = reward.minutes_required;
                     }
                 }
-                (found, status == "ELIGIBLE_FOR_ALL" && !was_received)
-            };
-            if newly_received {
-                {
-                    let mut inner = self.inner.lock().await;
-                    inner.event_total = inner.event_total.saturating_add(1);
-                }
-                if let Some((campaign, reward_name, image_url)) = reward_info {
-                    self.reward(&campaign, &reward_name, &image_url).await;
-                } else {
-                    self.reward("Twitch Drops", "Награда получена", "").await;
-                }
             }
+            if newly_received {
+                inner.event_total = inner.event_total.saturating_add(1);
+            }
+            newly_received
+        };
+        if newly_received {
+            self.log("SUCCESS", format!("Twitch Drops: claim подтверждён · {} · {}", campaign_title, reward_name)).await;
         }
-        Ok(claimed)
+        let _ = self.persist().await;
+        self.emit_state().await;
+        Ok(true)
     }
+
 
     async fn start_farm(&self) -> Result<(), String> {
         let (run_twitch, run_kick) = {
