@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' asset: http://asset.localhost; img-src 'self' data: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' asset: http://asset.localhost; img-src 'self' data: https: asset: http://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost">
 <title>Twitch Farming</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -15,7 +15,7 @@
 <input id="channelSearch" type="search" placeholder="Поиск каналов..." autocomplete="off" data-i18n-placeholder="searchChannels">
 </div>
 <div class="titlebar-spacer" data-tauri-drag-region></div>
-<div class="title-status" id="titleStatus" data-tauri-drag-region><span class="status-dot" data-tauri-drag-region></span><span id="statusText" data-i18n="notStarted" data-tauri-drag-region>НЕ ЗАПУЩЕН</span></div>
+<div class="title-status" id="titleStatus" data-tauri-drag-region><span id="statusText" data-i18n="notStarted" data-tauri-drag-region>НЕ ЗАПУЩЕН</span></div>
 <div class="title-points" data-tauri-drag-region><span class="coin-icon" data-icon="coin" data-tauri-drag-region></span><span id="pointsTotal" data-tauri-drag-region>+1 570 очков</span></div>
 <div class="title-timer" id="sessionTimer" data-tauri-drag-region>00:00:00</div>
 <select class="language-select" id="languageSelect" aria-label="Язык интерфейса">
@@ -44,6 +44,7 @@
 </div>
 <nav class="navigation" aria-label="Главное меню">
 <button class="nav-button active" data-page="channels"><span class="nav-icon" data-icon="channels"></span><span data-i18n="navChannels">Каналы</span></button>
+<button class="nav-button" data-page="categories"><span class="nav-icon" data-icon="categories"></span><span data-i18n="navCategories">Категории</span></button>
 <button class="nav-button" data-page="drops"><span class="nav-icon" data-icon="drops"></span><span data-i18n="navDrops">Инвентарь Drops</span></button>
 <button class="nav-button" data-page="followers"><span class="nav-icon" data-icon="followers"></span><span data-i18n="navFollowers">Фолловеры</span></button>
 <button class="nav-button" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="navSettings">Настройки</span></button>
@@ -91,6 +92,15 @@
 </div>
 </div>
 </section>
+<section class="page" id="page-categories" data-page="categories">
+<div class="page-heading"><div><h1 data-i18n="categoriesTitle">Категории</h1><p data-i18n="categoriesSubtitle">Приоритетный фарм Twitch Drops по выбранным играм.</p></div></div>
+<div class="page-body categories-body">
+<div class="categories-search-row"><input id="categorySearchInput" class="field" type="search" placeholder="Поиск игр и категорий Twitch..." data-i18n-placeholder="categorySearchPlaceholder" autocomplete="off"><span id="categorySearchStatus" class="section-hint" data-i18n="categorySearchHint">Введи название игры для поиска.</span></div>
+<div class="categories-results-grid" id="categorySearchResults"></div>
+<div class="section-line"><h2 data-i18n="selectedCategories">Категории для фарма</h2><span class="section-hint" id="categoryCount">0</span></div>
+<div class="categories-selected-grid" id="selectedCategoriesGrid"></div>
+</div>
+</section>
 <section class="page" id="page-drops" data-page="drops">
 <div class="page-heading"><div><h1 data-i18n="dropsTitle">Инвентарь Drops</h1><p data-i18n="dropsSubtitle">Кампании Twitch и Kick с наградами за просмотр. Источник каждой кампании помечен отдельно.</p></div></div>
 <div class="page-body">
@@ -120,15 +130,15 @@
 <div class="settings-column">
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="twitchAccount">АККАУНТ TWITCH</div><p class="setting-description" data-i18n="accountConnect">Подключение и сохранённая сессия.</p>
-<div class="identity-row"><div class="identity-avatar" id="twitchAvatar">T</div><div><strong id="twitchIdentityName">Не подключён</strong><span class="identity-status"><i></i><span id="twitchIdentityStatus">Ожидает подключения</span></span></div></div>
+<div class="identity-row"><div class="identity-avatar" id="twitchAvatar">T</div><div><strong id="twitchIdentityName">Не подключён</strong><span class="identity-status"><span id="twitchIdentityStatus">Ожидает подключения</span></span></div></div>
 <div class="inline-fields"><input class="field" id="twitchUsername" placeholder="Логин Twitch" data-i18n-placeholder="twitchLogin"><button class="button button-primary" id="twitchLoginBtn"><span data-i18n="connect">Подключить</span></button></div>
-<div id="twitchAuthCodePanel" class="auth-code-panel" hidden><div class="auth-code-heading">КОД ПОДТВЕРЖДЕНИЯ TWITCH</div><strong id="twitchAuthCode"></strong><div class="auth-code-actions"><button class="button button-secondary" id="copyTwitchAuthCode" type="button" aria-label="Скопировать код подтверждения Twitch">Скопировать код</button><a id="twitchAuthLink" href="https://www.twitch.tv/activate" rel="noreferrer">Открыть twitch.tv/activate</a></div><div class="auth-code-status"><i></i><span id="twitchAuthMessage">Ожидаю подтверждения Twitch.</span></div></div>
+<div id="twitchAuthCodePanel" class="auth-code-panel" hidden><div class="auth-code-heading">КОД ПОДТВЕРЖДЕНИЯ TWITCH</div><strong id="twitchAuthCode"></strong><div class="auth-code-actions"><button class="button button-secondary" id="copyTwitchAuthCode" type="button" aria-label="Скопировать код подтверждения Twitch">Скопировать код</button><a id="twitchAuthLink" href="https://www.twitch.tv/activate" rel="noreferrer">Открыть twitch.tv/activate</a></div><div class="auth-code-status"><span id="twitchAuthMessage">Ожидаю подтверждения Twitch.</span></div></div>
 <button class="button button-secondary full-width" id="disconnectTwitch" data-i18n="disconnect" disabled>Отключить аккаунт</button>
 <div class="setting-divider"></div>
 <div class="setting-eyebrow" data-i18n="kickAccount">АККАУНТ KICK</div><p class="setting-description" data-i18n="kickConnect">Подключи аккаунт Kick для профиля, подписок, фарма и Drops.</p>
-<div class="identity-row"><div class="identity-avatar kick-avatar" id="kickAvatar">K</div><div><strong id="kickIdentityName">Kick</strong><span class="identity-status kick-status"><i></i><span id="kickIdentityStatus">KICK НЕ ПОДКЛЮЧЁН</span></span></div></div>
+<div class="identity-row"><div class="identity-avatar kick-avatar" id="kickAvatar">K</div><div><strong id="kickIdentityName">Kick</strong><span class="identity-status kick-status"><span id="kickIdentityStatus">KICK НЕ ПОДКЛЮЧЁН</span></span></div></div>
 <div class="inline-fields"><button class="button button-primary" id="kickLoginBtn" type="button"><span>Подключить Kick</span></button><button class="button button-secondary" id="disconnectKick" type="button" disabled><span data-i18n="disconnect">Отключить аккаунт</span></button></div>
-<div id="kickAuthCodePanel" class="auth-code-panel" hidden><div class="auth-code-heading">ОТСКАНИРУЙ QR-КОД В ПРИЛОЖЕНИИ KICK</div><img id="kickAuthQr" class="auth-code-qr" alt="QR-код для входа в Kick" hidden><strong id="kickAuthCode"></strong><div class="auth-code-status"><i></i><span id="kickAuthMessage">Ожидаю подтверждения на телефоне в приложении Kick.</span></div></div>
+<div id="kickAuthCodePanel" class="auth-code-panel" hidden><div class="auth-code-heading">ОТСКАНИРУЙ QR-КОД В ПРИЛОЖЕНИИ KICK</div><img id="kickAuthQr" class="auth-code-qr" alt="QR-код для входа в Kick" hidden><strong id="kickAuthCode"></strong><div class="auth-code-status"><span id="kickAuthMessage">Ожидаю подтверждения на телефоне в приложении Kick.</span></div></div>
 </section>
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="farmActions">ДЕЙСТВИЯ ФАРМА</div><p class="setting-description" data-i18n="farmActionsDesc">Включи только нужные автоматические действия.</p>
