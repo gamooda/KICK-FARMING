@@ -1,4 +1,3 @@
-import array
 import ctypes
 import hashlib
 import html
@@ -11,7 +10,6 @@ import re
 import sys
 import time
 import urllib.request
-import wave
 from urllib.parse import urlsplit, urlunsplit
 import weakref
 from datetime import datetime
@@ -19,19 +17,13 @@ from datetime import datetime
 import qrcode
 from pathlib import Path
 
-try:
-    import winsound
-except ImportError:
-    winsound = None
-
 from PySide6.QtCore import QByteArray, QEvent, QEasingCurve, QPoint, QPointF, QRect, QRectF, QPropertyAnimation, Property, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal, QObject, QUrl
 from PySide6.QtGui import QAction, QColor, QCursor, QDesktopServices, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF, QPixmap, QIcon, QIconEngine
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox as QtComboBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel as QtLabel, QLineEdit as QtLineEdit, QMainWindow, QMenu, QProgressBar, QPushButton as QtPushButton, QScrollArea, QScrollBar, QSizePolicy, QSlider, QStackedWidget, QSystemTrayIcon, QTextEdit, QToolTip, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QButtonGroup, QCheckBox, QComboBox as QtComboBox, QFrame, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QLabel as QtLabel, QLineEdit as QtLineEdit, QMainWindow, QMenu, QProgressBar, QPushButton as QtPushButton, QScrollArea, QScrollBar, QSizePolicy QStackedWidget, QSystemTrayIcon, QTextEdit, QToolTip, QVBoxLayout, QWidget
 
 from backend import APP_DIR, APP_VERSION, DEFAULT_APP_SETTINGS, DEFAULT_BET_SETTINGS, DEFAULT_OPTIONS, FILTER_KEYS, ICON_FILE, OPTION_NAMES, STRATEGIES, TwitchFarmingApi
 from i18n import get_language, set_language, translate_text
-from generate_ui_sounds import generate_sounds as generate_ui_sounds
 
 
 APP_TITLE = "Twitch Farming"
@@ -41,247 +33,7 @@ RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 UI_ICON_ATLAS = RESOURCE_ROOT / "assets" / "ui_icons.png"
 UI_ICON_CELLS = {"logo": 0, "channels": 1, "drops": 2, "bonuses": 3, "rewards": 4, "predictions": 5, "irc": 6, "events": 7, "settings": 8}
 APP_ICON_FILE = RESOURCE_ROOT / "assets" / "app.ico"
-UI_PREFERENCES_FILE = APP_DIR / "ui_preferences.json"
-UI_SOUND_FILES = {
-    "tap": "kenney_click1.wav",
-    "nav": "kenney_mouserelease1.wav",
-    "card": "kenney_click2.wav",
-    "action": "kenney_click3.wav",
-    "toggle_on": "kenney_switch1.wav",
-    "toggle_off": "kenney_switch2.wav",
-    "select": "kenney_rollover1.wav",
-    "notification": "kenney_rollover2.wav",
-    "success": "kenney_click3.wav",
-    "error": "kenney_click2.wav",
-}
-UI_SOUND_DEFAULT_VOLUME = 15
-UI_SOUND_DURATIONS = {
-    "tap": 103,
-    "nav": 86,
-    "card": 57,
-    "action": 89,
-    "toggle_on": 324,
-    "toggle_off": 318,
-    "select": 237,
-    "notification": 62,
-    "success": 89,
-    "error": 57,
-}
-UI_BUTTON_SOUND_MAP = {
-    "navButton": "nav",
-    "primaryButton": "action",
-    "secondaryButton": "tap",
-    "dangerButton": "tap",
-    "cardAction": "card",
-    "dropAddButton": "action",
-    "followerAddButton": "action",
-    "followerAddedButton": "tap",
-    "softButton": "card",
-    "windowControl": "nav",
-    "dropsFocusClearButton": "card",
-}
 _INSTANCE_MUTEX_HANDLE = None
-_UI_SOUND_PLAYER = None
-
-
-class WaveFormatEx(ctypes.Structure):
-    _fields_ = [
-        ("wFormatTag", ctypes.c_ushort),
-        ("nChannels", ctypes.c_ushort),
-        ("nSamplesPerSec", ctypes.c_uint),
-        ("nAvgBytesPerSec", ctypes.c_uint),
-        ("nBlockAlign", ctypes.c_ushort),
-        ("wBitsPerSample", ctypes.c_ushort),
-        ("cbSize", ctypes.c_ushort),
-    ]
-
-
-class WaveHeader(ctypes.Structure):
-    _fields_ = [
-        ("lpData", ctypes.c_void_p),
-        ("dwBufferLength", ctypes.c_uint),
-        ("dwBytesRecorded", ctypes.c_uint),
-        ("dwUser", ctypes.c_size_t),
-        ("dwFlags", ctypes.c_uint),
-        ("dwLoops", ctypes.c_uint),
-        ("lpNext", ctypes.c_void_p),
-        ("reserved", ctypes.c_size_t),
-    ]
-
-
-class UISoundPlayer:
-    def __init__(self, enabled=True, volume=UI_SOUND_DEFAULT_VOLUME):
-        self.enabled = bool(enabled)
-        self.volume = max(0, min(100, int(volume)))
-        self.directory = RESOURCE_ROOT / "assets" / "sounds"
-        self._voices = {}
-        self._next_voice_id = 0
-        self._pcm_cache = {}
-        self._winmm = None
-        self.timer = QTimer()
-        self.timer.setInterval(25)
-        self.timer.timeout.connect(self._cleanup_finished)
-        self._initialize_wave_output()
-
-    def _initialize_wave_output(self):
-        if sys.platform != "win32":
-            return
-        try:
-            winmm = ctypes.WinDLL("winmm", use_last_error=True)
-            winmm.waveOutOpen.argtypes = [
-                ctypes.POINTER(ctypes.c_void_p),
-                ctypes.c_uint,
-                ctypes.POINTER(WaveFormatEx),
-                ctypes.c_size_t,
-                ctypes.c_size_t,
-                ctypes.c_uint,
-            ]
-            winmm.waveOutOpen.restype = ctypes.c_uint
-            winmm.waveOutPrepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
-            winmm.waveOutPrepareHeader.restype = ctypes.c_uint
-            winmm.waveOutWrite.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
-            winmm.waveOutWrite.restype = ctypes.c_uint
-            winmm.waveOutUnprepareHeader.argtypes = [ctypes.c_void_p, ctypes.POINTER(WaveHeader), ctypes.c_uint]
-            winmm.waveOutUnprepareHeader.restype = ctypes.c_uint
-            winmm.waveOutReset.argtypes = [ctypes.c_void_p]
-            winmm.waveOutReset.restype = ctypes.c_uint
-            winmm.waveOutClose.argtypes = [ctypes.c_void_p]
-            winmm.waveOutClose.restype = ctypes.c_uint
-            self._winmm = winmm
-        except (AttributeError, OSError, TypeError):
-            self._winmm = None
-
-    def set_volume(self, value):
-        self.volume = max(0, min(100, int(value)))
-        self._pcm_cache.clear()
-
-    def _load_pcm(self, sound):
-        key = (sound, self.volume)
-        cached = self._pcm_cache.get(key)
-        if cached is not None:
-            return cached
-        path = self.directory / UI_SOUND_FILES[sound]
-        if not path.is_file() or self.volume <= 0:
-            return None
-        try:
-            with wave.open(str(path), "rb") as source:
-                channels = source.getnchannels()
-                sample_rate = source.getframerate()
-                sample_width = source.getsampwidth()
-                frame_count = source.getnframes()
-                if (
-                    source.getcomptype() != "NONE"
-                    or sample_width != 2
-                    or channels not in (1, 2)
-                    or sample_rate <= 0
-                    or frame_count <= 0
-                ):
-                    return None
-                samples = array.array("h")
-                samples.frombytes(source.readframes(frame_count))
-            if samples.itemsize != 2 or len(samples) != frame_count * channels:
-                return None
-            if sys.byteorder != "little":
-                samples.byteswap()
-            gain = self.volume / 100.0
-            fade_frames = min(max(1, int(sample_rate * 0.004)), max(1, frame_count // 2))
-            for frame in range(frame_count):
-                envelope = min(1.0, (frame + 1) / fade_frames, (frame_count - frame) / fade_frames)
-                multiplier = gain * envelope
-                offset = frame * channels
-                for channel in range(channels):
-                    index = offset + channel
-                    value = int(round(samples[index] * multiplier))
-                    samples[index] = max(-32768, min(32767, value))
-            if sys.byteorder != "little":
-                samples.byteswap()
-            pcm = samples.tobytes()
-            result = (channels, sample_rate, pcm)
-            self._pcm_cache[key] = result
-            return result
-        except (OSError, EOFError, wave.Error, OverflowError, ValueError):
-            return None
-
-    def play(self, name):
-        sound = str(name or "")
-        if not self.enabled or self.volume <= 0 or self._winmm is None or sound not in UI_SOUND_FILES:
-            return False
-        if len(self._voices) >= 24:
-            self._cleanup_finished()
-        if len(self._voices) >= 24:
-            return False
-        audio = self._load_pcm(sound)
-        if audio is None:
-            return False
-        channels, sample_rate, pcm = audio
-        wave_format = WaveFormatEx(1, channels, sample_rate, sample_rate * channels * 2, channels * 2, 16, 0)
-        handle = ctypes.c_void_p()
-        result = self._winmm.waveOutOpen(
-            ctypes.byref(handle),
-            0xFFFFFFFF,
-            ctypes.byref(wave_format),
-            0,
-            0,
-            0,
-        )
-        if result != 0 or not handle.value:
-            return False
-        buffer = ctypes.create_string_buffer(pcm)
-        header = WaveHeader()
-        header.lpData = ctypes.cast(buffer, ctypes.c_void_p)
-        header.dwBufferLength = len(pcm)
-        header.dwBytesRecorded = 0
-        header.dwUser = 0
-        header.dwFlags = 0
-        header.dwLoops = 0
-        header.lpNext = None
-        header.reserved = 0
-        header_size = ctypes.sizeof(WaveHeader)
-        prepared = self._winmm.waveOutPrepareHeader(handle, ctypes.byref(header), header_size) == 0
-        if not prepared:
-            self._winmm.waveOutClose(handle)
-            return False
-        if self._winmm.waveOutWrite(handle, ctypes.byref(header), header_size) != 0:
-            self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size)
-            self._winmm.waveOutClose(handle)
-            return False
-        self._next_voice_id += 1
-        self._voices[self._next_voice_id] = (handle, buffer, header)
-        if not self.timer.isActive():
-            self.timer.start()
-        return True
-
-    def _cleanup_finished(self):
-        if self._winmm is None:
-            self._voices.clear()
-            self.timer.stop()
-            return
-        header_size = ctypes.sizeof(WaveHeader)
-        for voice_id, (handle, buffer, header) in tuple(self._voices.items()):
-            if not header.dwFlags & 1:
-                continue
-            if self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size) == 0:
-                self._winmm.waveOutClose(handle)
-                self._voices.pop(voice_id, None)
-        if not self._voices:
-            self.timer.stop()
-
-    def shutdown(self):
-        self.timer.stop()
-        if self._winmm is None:
-            self._voices.clear()
-            return
-        header_size = ctypes.sizeof(WaveHeader)
-        for handle, buffer, header in tuple(self._voices.values()):
-            self._winmm.waveOutReset(handle)
-            self._winmm.waveOutUnprepareHeader(handle, ctypes.byref(header), header_size)
-            self._winmm.waveOutClose(handle)
-        self._voices.clear()
-
-
-def _play_ui_sound(name):
-    if _UI_SOUND_PLAYER is not None:
-        _UI_SOUND_PLAYER.play(name)
 
 
 class QLabel(QtLabel):
@@ -326,7 +78,6 @@ class QComboBox(QtComboBox):
     def __init__(self, *args, **kwargs):
         self._i18n_item_sources = []
         super().__init__(*args, **kwargs)
-        self.activated.connect(lambda index: _play_ui_sound("select"))
 
     def addItem(self, *args, **kwargs):
         values = list(args)
@@ -588,7 +339,6 @@ def _svg_icon_pixmap(name, color, size, device_pixel_ratio=1.0):
 class QPushButton(QtPushButton):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.clicked.connect(lambda checked=False: self._play_button_sound(checked))
         self._i18n_source_text = None
         if args and isinstance(args[0], str):
             self._i18n_source_text = args[0]
@@ -603,12 +353,6 @@ class QPushButton(QtPushButton):
         self._icon_animation_started = 0.0
         self._icon_animation_duration = 0.28
         self._ripple_waves = []
-
-    def _play_button_sound(self, checked=False):
-        if self.isCheckable():
-            _play_ui_sound("toggle_on" if checked else "toggle_off")
-            return
-        _play_ui_sound(UI_BUTTON_SOUND_MAP.get(self.objectName(), "tap"))
 
     def setText(self, value):
         self._i18n_source_text = str(value or "")
@@ -1224,7 +968,6 @@ class SwitchCheckBox(QCheckBox):
     def __init__(self, text="", parent=None):
         self._i18n_source_text = str(text or "")
         super().__init__(translate_text(self._i18n_source_text), parent)
-        self.clicked.connect(lambda checked=False: _play_ui_sound("toggle_on" if checked else "toggle_off"))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(28)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -2352,10 +2095,6 @@ class MainWindow(QMainWindow):
         self.resize(1140, 760)
         self._primary_screen_centered = False
         self._initial_show_center_pending = True
-        global _UI_SOUND_PLAYER
-        self.ui_sounds_enabled = self._load_ui_sound_preference()
-        self.ui_sound_volume = self._load_ui_sound_volume()
-        _UI_SOUND_PLAYER = UISoundPlayer(self.ui_sounds_enabled, self.ui_sound_volume)
         self.api = TwitchFarmingApi()
         self.pool = QThreadPool(self)
         self.pool.setMaxThreadCount(8)
@@ -2423,53 +2162,6 @@ class MainWindow(QMainWindow):
         self._setup_timers()
         self._setup_tray()
         self._run_task("startup", self.api._startup_tasks, (), self._startup_finished)
-
-    def _load_ui_sound_preference(self):
-        try:
-            data = json.loads(UI_PREFERENCES_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return bool(data.get("sounds_enabled", True))
-        except (OSError, json.JSONDecodeError, TypeError):
-            pass
-        return True
-
-    def _load_ui_sound_volume(self):
-        try:
-            data = json.loads(UI_PREFERENCES_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return max(0, min(100, int(data.get("sound_volume", UI_SOUND_DEFAULT_VOLUME))))
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            pass
-        return UI_SOUND_DEFAULT_VOLUME
-
-    def _save_ui_sound_preference(self):
-        try:
-            APP_DIR.mkdir(parents=True, exist_ok=True)
-            temporary = UI_PREFERENCES_FILE.with_suffix(".tmp")
-            temporary.write_text(
-                json.dumps({
-                    "sounds_enabled": self.ui_sounds_enabled,
-                    "sound_volume": self.ui_sound_volume,
-                }, ensure_ascii=False),
-                encoding="utf-8",
-            )
-            temporary.replace(UI_PREFERENCES_FILE)
-        except (OSError, TypeError, ValueError):
-            logging.getLogger("twitch_farming.ui").exception("Не удалось сохранить настройку звуков интерфейса")
-
-    def _set_ui_sounds_enabled(self, enabled):
-        self.ui_sounds_enabled = bool(enabled)
-        if _UI_SOUND_PLAYER is not None:
-            _UI_SOUND_PLAYER.enabled = self.ui_sounds_enabled
-        self._save_ui_sound_preference()
-
-    def _set_ui_sound_volume(self, value):
-        self.ui_sound_volume = max(0, min(100, int(value)))
-        if _UI_SOUND_PLAYER is not None:
-            _UI_SOUND_PLAYER.set_volume(self.ui_sound_volume)
-        if hasattr(self, "ui_sound_volume_label"):
-            self.ui_sound_volume_label.setText(str(self.ui_sound_volume) + "%")
-        self._save_ui_sound_preference()
 
     def _load_drop_reward_cache(self):
         try:
@@ -3346,14 +3038,6 @@ class MainWindow(QMainWindow):
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width:0; border:0; }
         QScrollBar::up-arrow:vertical, QScrollBar::down-arrow:vertical, QScrollBar::left-arrow:horizontal, QScrollBar::right-arrow:horizontal { width:0; height:0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical, QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background:transparent; }
-        QSlider#uiSoundVolume { background:transparent; min-height:22px; }
-        QSlider#uiSoundVolume::groove:horizontal { height:6px; background:#282436; border:1px solid #393249; border-radius:4px; }
-        QSlider#uiSoundVolume::sub-page:horizontal { background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #7040C0,stop:1 #B17BFF); border-radius:3px; }
-        QSlider#uiSoundVolume::add-page:horizontal { background:#211F2D; border-radius:3px; }
-        QSlider#uiSoundVolume::handle:horizontal { background:#F4EDFF; border:2px solid #A76BFF; width:13px; height:13px; margin:-5px 0; border-radius:8px; }
-        QSlider#uiSoundVolume::handle:horizontal:hover { background:#FFFFFF; border-color:#C49AFF; }
-        QSlider#uiSoundVolume::handle:horizontal:pressed { background:#DCC4FF; border-color:#8C50E8; }
-        QSlider#uiSoundVolume:disabled::handle:horizontal { background:#6D6878; border-color:#464151; }
         QPushButton#dropsFilter { background:#171720; border:1px solid #302D3A; color:#AFAABD; padding:6px 8px; border-radius:7px; font-size:10px; font-weight:700; }
         QPushButton#dropsFilter:hover { background:#211D2D; border-color:#514064; color:#E6D9FF; }
         QPushButton#dropsFilter:checked { background:#302345; border-color:#7655A5; color:#E1D0FF; }
@@ -3877,27 +3561,6 @@ class MainWindow(QMainWindow):
         self.settings_language_combo.setMinimumWidth(110)
         language_row.addWidget(self.settings_language_combo)
         app_settings.layout().addLayout(language_row)
-        self.ui_sounds_check = SwitchCheckBox("Звуки интерфейса")
-        self.ui_sounds_check.setChecked(self.ui_sounds_enabled)
-        self.ui_sounds_check.toggled.connect(self._set_ui_sounds_enabled)
-        app_settings.layout().addWidget(self.ui_sounds_check)
-        sound_volume_row = QHBoxLayout()
-        sound_volume_label = QLabel("Громкость звуков")
-        sound_volume_label.setObjectName("statusHint")
-        sound_volume_row.addWidget(sound_volume_label, 1)
-        self.ui_sound_volume_slider = QSlider(Qt.Orientation.Horizontal)
-        self.ui_sound_volume_slider.setObjectName("uiSoundVolume")
-        self.ui_sound_volume_slider.setRange(0, 100)
-        self.ui_sound_volume_slider.setFixedWidth(165)
-        self.ui_sound_volume_slider.setValue(self.ui_sound_volume)
-        self.ui_sound_volume_slider.setToolTip("Громкость звуков интерфейса")
-        self.ui_sound_volume_slider.valueChanged.connect(self._set_ui_sound_volume)
-        sound_volume_row.addWidget(self.ui_sound_volume_slider)
-        self.ui_sound_volume_label = QLabel(str(self.ui_sound_volume) + "%")
-        self.ui_sound_volume_label.setObjectName("statusHint")
-        self.ui_sound_volume_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.ui_sound_volume_label.setFixedWidth(34)
-        sound_volume_row.addWidget(self.ui_sound_volume_label)
         app_settings.layout().addLayout(sound_volume_row)
         self.app_setting_checks = {}
         app_labels = {
@@ -6020,13 +5683,6 @@ class MainWindow(QMainWindow):
         self.toast.show()
         self._position_toast()
         self.toast.raise_()
-        message = self._toast_current_text.casefold()
-        if any(value in message for value in ("ошиб", "не удалось", "не получилось", "сбой", "error")):
-            _play_ui_sound("error")
-        elif any(value in message for value in ("получен", "сохран", "добавлен", "запущен", "завершен", "успеш", "подключен", "обновлен", "установлен", "награда", "готово")):
-            _play_ui_sound("success")
-        else:
-            _play_ui_sound("notification")
         duration = min(10000, max(4000, 3000 + len(self._toast_current_text) * 18))
         self.toast_timer.start(duration)
 
@@ -6081,8 +5737,6 @@ class MainWindow(QMainWindow):
         self._shutdown_and_exit()
 
     def _shutdown_and_exit(self):
-        if _UI_SOUND_PLAYER is not None:
-            _UI_SOUND_PLAYER.shutdown()
         self.poll_timer.stop()
         self.clock_timer.stop()
         self._run_task("shutdown", self.api.shutdown, (), lambda result, error: QApplication.quit())
@@ -6158,8 +5812,6 @@ def main():
         sys.argv = [sys.argv[0]] + [value for value in sys.argv[1:] if value != "--restore-window"]
     if not acquire_single_instance():
         return
-    if not getattr(sys, "frozen", False):
-        generate_ui_sounds(Path(__file__).resolve().parent / "assets" / "sounds")
     QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     app.setApplicationName(APP_TITLE)

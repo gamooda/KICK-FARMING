@@ -53,6 +53,7 @@ const HASH_MAKE_PREDICTION: &str = "b44682ecc88358817009f20e69d75081b1e58825bb40
 const HASH_PLAYBACK: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
 const HASH_STREAM_LIVE: &str = "04e46329a6786ff3a81c01c50bfa5d725902507a0deb83b0edbf7abe7a3716ea";
 const DEVICE_SCOPES: &str = "channel_read chat:read user_blocks_edit user_blocks_read user_follows_edit user_read user:read:follows";
+const WATCH_ROTATION_INTERVAL: u64 = 330;
 
 #[derive(Clone, Serialize, Deserialize)]
 struct ChannelProfile {
@@ -176,6 +177,8 @@ struct DropCampaign {
     watch: bool,
     status: String,
     rewards: Vec<DropReward>,
+    #[serde(default)]
+    in_inventory: bool,
     #[serde(default)]
     streamers: Vec<Value>,
 }
@@ -360,8 +363,6 @@ struct PersistedConfig {
     selected_preset: String,
     channel_points_branding: HashMap<String, Value>,
     language: String,
-    sound_enabled: bool,
-    sound_volume: u8,
     cached_profiles: Vec<ChannelProfile>,
     cached_followers: Vec<Follower>,
     cached_drops: Vec<DropCampaign>,
@@ -407,8 +408,6 @@ impl Default for PersistedConfig {
             selected_preset: "Оптимальный".to_string(),
             channel_points_branding: HashMap::new(),
             language: "ru".to_string(),
-            sound_enabled: true,
-            sound_volume: 15,
             cached_profiles: Vec::new(),
             cached_followers: Vec::new(),
             cached_drops: Vec::new(),
@@ -473,6 +472,10 @@ struct Inner {
     last_profile_update: u64,
     rotation_cursor: usize,
     rotation_started_at: u64,
+    rotation_signature: String,
+    rotation_online_count: usize,
+    rotation_can_rotate: bool,
+    rotation_all_online_in_slots: bool,
 }
 
 #[derive(Clone)]
@@ -583,6 +586,10 @@ impl AppState {
                 last_profile_update: 0,
                 rotation_cursor: 0,
                 rotation_started_at: unix_now(),
+                rotation_signature: String::new(),
+                rotation_online_count: 0,
+                rotation_can_rotate: false,
+                rotation_all_online_in_slots: false,
             })),
             http: Client::builder()
                 .user_agent(USER_AGENT)
@@ -721,6 +728,12 @@ impl AppState {
             "drops_updated_at": inner.drops_updated_at,
             "followers_updated_at": inner.followers_updated_at,
             "watch_slots": inner.watch_slots,
+            "watch_rotation": {
+                "online_count": inner.rotation_online_count,
+                "can_rotate": inner.rotation_can_rotate,
+                "all_online_in_slots": inner.rotation_all_online_in_slots,
+                "deadline_unix": if inner.twitch_farm_active && inner.rotation_can_rotate { inner.rotation_started_at.saturating_add(WATCH_ROTATION_INTERVAL) } else { 0 }
+            },
             "running": inner.farm_running,
             "twitch_farm_running": inner.twitch_farm_active,
             "session_running": inner.farm_running,
@@ -745,8 +758,6 @@ impl AppState {
             "custom_presets": inner.config.custom_presets,
             "selected_preset": inner.config.selected_preset,
             "language": inner.config.language,
-            "sound_enabled": inner.config.sound_enabled,
-            "sound_volume": inner.config.sound_volume
         })
     }
 
@@ -795,6 +806,12 @@ impl AppState {
             "kick_farm_running":inner.kick_farm_running,
             "kick_farm_status":inner.kick_farm_status,
             "watch_slots":inner.watch_slots,
+            "watch_rotation": {
+                "online_count": inner.rotation_online_count,
+                "can_rotate": inner.rotation_can_rotate,
+                "all_online_in_slots": inner.rotation_all_online_in_slots,
+                "deadline_unix": if inner.twitch_farm_active && inner.rotation_can_rotate { inner.rotation_started_at.saturating_add(WATCH_ROTATION_INTERVAL) } else { 0 }
+            },
             "categories":inner.config.categories,
             "category_watch_slot":inner.category_watch_slot,
             "kick_watch_slots":inner.kick_watch_slots,
@@ -825,8 +842,6 @@ impl AppState {
             "custom_presets":inner.config.custom_presets,
             "selected_preset":inner.config.selected_preset,
             "language":inner.config.language,
-            "sound_enabled":inner.config.sound_enabled,
-            "sound_volume":inner.config.sound_volume
         })
     }
 
@@ -1888,6 +1903,7 @@ impl AppState {
                 game_slug,
                 game_id,
                 game_image_url,
+                in_inventory: false,
                 title: name,
                 description: campaign.get("description").and_then(Value::as_str).unwrap_or_default().to_string(),
                 image_url,
@@ -2580,6 +2596,8 @@ impl AppState {
                 .unwrap_or("Twitch").to_string();
             let title = campaign.get("name").or_else(|| campaign.get("title")).and_then(Value::as_str).unwrap_or(&game).to_string();
             let description = campaign.get("description").and_then(Value::as_str).unwrap_or_default().to_string();
+            let game_id = campaign.pointer("/game/id").or_else(|| campaign.get("gameId")).or_else(|| campaign.get("gameID")).map(value_to_string).unwrap_or_default();
+            let in_inventory = inventory_by_id.contains_key(&id);
             let image_url = normalize_twitch_asset_url(&find_image_url(&campaign));
             let drops = campaign.get("timeBasedDrops").and_then(Value::as_array)
                 .or_else(|| campaign.get("drops").and_then(Value::as_array))
@@ -2622,8 +2640,9 @@ impl AppState {
                 id,
                 game,
                 game_slug: String::new(),
-                game_id: String::new(),
+                game_id,
                 game_image_url: String::new(),
+                in_inventory,
                 title,
                 description,
                 image_url,
@@ -2823,6 +2842,10 @@ impl AppState {
             inner.kick_watch_slots.clear();
             inner.rotation_cursor = 0;
             inner.rotation_started_at = unix_now();
+            inner.rotation_signature.clear();
+            inner.rotation_online_count = 0;
+            inner.rotation_can_rotate = false;
+            inner.rotation_all_online_in_slots = false;
             (run_twitch, run_kick)
         };
         self.log("INFO", "Запуск фарма: проверка каналов и инициализация.").await;
@@ -2857,6 +2880,12 @@ impl AppState {
             inner.watch_slots.clear();
             inner.category_watch_slot = None;
             inner.kick_watch_slots.clear();
+            inner.rotation_cursor = 0;
+            inner.rotation_started_at = unix_now();
+            inner.rotation_signature.clear();
+            inner.rotation_online_count = 0;
+            inner.rotation_can_rotate = false;
+            inner.rotation_all_online_in_slots = false;
             inner.kick_farm_status = "ФАРМ KICK НЕ ЗАПУЩЕН".to_string();
             inner.status_text = "НЕ ЗАПУЩЕН".to_string();
             for profile in inner.profiles.values_mut() {
@@ -3102,12 +3131,67 @@ impl AppState {
                 .filter(|profile| profile.is_live && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
                 .cloned()
                 .collect::<Vec<_>>();
-            let selected = {
+            let (selected, old_selected, rotation_due, rotation_state_changed) = {
                 let mut inner = self.inner.lock().await;
-                let slot_limit = if enabled_categories.is_empty() { 2 } else { 1 };
-                let selected = online.iter().take(slot_limit).map(|profile| profile.login.clone()).collect::<Vec<_>>();
-                inner.rotation_cursor = 0;
-                inner.rotation_started_at = now;
+                let old_selected = inner.watch_slots.clone();
+                let old_signature = inner.rotation_signature.clone();
+                let old_started_at = inner.rotation_started_at;
+                let old_online_count = inner.rotation_online_count;
+                let old_can_rotate = inner.rotation_can_rotate;
+                let old_all_online = inner.rotation_all_online_in_slots;
+                let slot_limit = if enabled_categories.is_empty() { 2usize } else { 1usize };
+                let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(true);
+                let fixed_priorities = if claim_drops_enabled {
+                    online.iter().find(|profile| {
+                        !profile.game_id.is_empty() && inner.drops.iter().any(|campaign| {
+                            campaign.platform == "twitch"
+                                && campaign.in_inventory
+                                && campaign.game_id == profile.game_id
+                                && campaign.rewards.iter().any(|reward| !reward.received)
+                        })
+                    }).map(|profile| profile.login.clone()).into_iter().collect::<Vec<_>>()
+                } else {
+                    Vec::new()
+                };
+                let rotating_streamers = online.iter()
+                    .map(|profile| profile.login.clone())
+                    .filter(|login| !fixed_priorities.contains(login))
+                    .collect::<Vec<_>>();
+                let rotating_slots = slot_limit.saturating_sub(fixed_priorities.len());
+                let selected_capacity = fixed_priorities.len() + rotating_slots.min(rotating_streamers.len());
+                inner.rotation_online_count = online.len();
+                inner.rotation_can_rotate = rotating_slots > 0 && rotating_streamers.len() > rotating_slots;
+                inner.rotation_all_online_in_slots = selected_capacity >= online.len();
+                let signature = format!("{}|{}|{}", slot_limit, fixed_priorities.join(","), rotating_streamers.join(","));
+                let mut rotation_due = false;
+                let selected = if online.is_empty() {
+                    inner.rotation_cursor = 0;
+                    if !inner.rotation_signature.is_empty() || old_online_count > 0 || old_can_rotate || old_all_online || !old_selected.is_empty() {
+                        inner.rotation_started_at = now;
+                    }
+                    inner.rotation_signature.clear();
+                    inner.rotation_online_count = 0;
+                    inner.rotation_can_rotate = false;
+                    inner.rotation_all_online_in_slots = false;
+                    Vec::new()
+                } else {
+                    if inner.rotation_signature != signature {
+                        inner.rotation_signature = signature;
+                        inner.rotation_cursor = 0;
+                        inner.rotation_started_at = now;
+                    } else if inner.rotation_can_rotate && now.saturating_sub(inner.rotation_started_at) >= WATCH_ROTATION_INTERVAL {
+                        inner.rotation_cursor = (inner.rotation_cursor + rotating_slots) % rotating_streamers.len();
+                        inner.rotation_started_at = now;
+                        rotation_due = true;
+                    }
+                    let mut current = fixed_priorities.clone();
+                    let selected_count = rotating_slots.min(rotating_streamers.len());
+                    for offset in 0..selected_count {
+                        let index = (inner.rotation_cursor + offset) % rotating_streamers.len();
+                        current.push(rotating_streamers[index].clone());
+                    }
+                    current
+                };
                 inner.watch_slots = selected.clone();
                 for profile in inner.profiles.values_mut() {
                     if profile.platform == "kick" {
@@ -3123,9 +3207,20 @@ impl AppState {
                         profile.watch_state.clear();
                     }
                 }
-                selected
+                let rotation_state_changed = old_signature != inner.rotation_signature
+                    || old_started_at != inner.rotation_started_at
+                    || old_online_count != inner.rotation_online_count
+                    || old_can_rotate != inner.rotation_can_rotate
+                    || old_all_online != inner.rotation_all_online_in_slots;
+                (selected, old_selected, rotation_due, rotation_state_changed)
             };
-            if previous_slots.as_ref() != Some(&selected) {
+            if rotation_due && old_selected != selected {
+                let from = old_selected.iter().map(|login| format!("@{}", login)).collect::<Vec<_>>().join(", ");
+                let to = selected.iter().map(|login| format!("@{}", login)).collect::<Vec<_>>().join(", ");
+                self.log("INFO", format!("Ротация Twitch: {} → {}.", if from.is_empty() { "пустые слоты" } else { &from }, if to.is_empty() { "пустые слоты" } else { &to })).await;
+            }
+            let slots_changed = previous_slots.as_ref() != Some(&selected);
+            if slots_changed {
                 previous_slots = Some(selected.clone());
                 let status = if selected.is_empty() && category_profile.is_none() { "ОЖИДАНИЕ ЭФИРОВ" } else { "ФАРМ РАБОТАЕТ" };
                 {
@@ -3147,6 +3242,8 @@ impl AppState {
                         self.log("INFO", format!("Приоритетный слот 1 · {} · @{}.", category.game_name, category.login)).await;
                     }
                 }
+            }
+            if slots_changed || rotation_state_changed {
                 self.emit_state().await;
             }
             if now.saturating_sub(last_points) >= 180 {
@@ -3220,7 +3317,7 @@ impl AppState {
                     }
                 }
             }
-            sleep(Duration::from_secs(10)).await;
+            sleep(Duration::from_secs(1)).await;
         }
         {
             let mut inner = self.inner.lock().await;
@@ -4305,7 +4402,7 @@ impl AppState {
                     let mut inner = self.inner.lock().await;
                     let streaks_enabled = inner.config.options.get("watch_streak").copied().unwrap_or(true);
                     if streaks_enabled && inner.watch_slots.iter().any(|slot| slot == &login) {
-                        inner.rotation_started_at = unix_now();
+                        inner.rotation_started_at = unix_now().saturating_sub(WATCH_ROTATION_INTERVAL);
                     }
                 }
                 if kind == "points-earned" && actual_gained > 0 {
@@ -6205,8 +6302,6 @@ struct SettingsInput {
     bet_settings: Option<Value>,
     selected_preset: Option<String>,
     language: Option<String>,
-    sound_enabled: Option<bool>,
-    sound_volume: Option<u8>,
 }
 
 #[tauri::command]
@@ -6252,12 +6347,6 @@ async fn save_settings(input: SettingsInput, state: State<'_, AppState>) -> Resu
         }
         if let Some(language) = input.language {
             inner.config.language = if language == "en" {"en".to_string()} else {"ru".to_string()};
-        }
-        if let Some(enabled) = input.sound_enabled {
-            inner.config.sound_enabled = enabled;
-        }
-        if let Some(volume) = input.sound_volume {
-            inner.config.sound_volume = volume.min(100);
         }
     }
     state.persist().await?;

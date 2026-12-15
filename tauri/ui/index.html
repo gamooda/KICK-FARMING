@@ -71,7 +71,7 @@
 <div class="page-body channels-body">
 <div class="toolbar"><div class="toolbar-spacer"></div><button class="button button-secondary" id="addChannelBtn"><span data-icon="plus"></span><span data-i18n="addChannel">Добавить канал</span></button><button class="button button-primary" id="farmButton"><span data-icon="play"></span><span data-i18n="startFarm">Запустить фарм</span></button></div>
 <section class="active-panel" id="activePanel">
-<div class="panel-heading"><span data-i18n="activeFarm">АКТИВНЫЙ ФАРМ СЕЙЧАС</span><span class="panel-meta" id="rotationCaption">РОТАЦИЯ · 30:00</span></div>
+<div class="panel-heading"><span data-i18n="activeFarm">АКТИВНЫЙ ФАРМ СЕЙЧАС</span><span class="panel-meta" id="rotationCaption" hidden></span></div>
 <div class="slots-grid" id="slotsGrid">
 <div class="slot-card" data-slot="0" data-slot-platform="twitch"><div class="slot-overline">СЛОТ 1</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="waitingForChannel">Ожидание канала</span></div></div>
 <div class="slot-card" data-slot="1" data-slot-platform="twitch"><div class="slot-overline">СЛОТ 2</div><div class="slot-empty"><span class="slot-empty-icon" data-icon="play"></span><span data-i18n="waitingForChannel">Ожидание канала</span></div></div>
@@ -161,8 +161,6 @@
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="appOptions">ПРИЛОЖЕНИЕ</div><p class="setting-description" data-i18n="appOptionsDesc">Поведение окна и локальные параметры интерфейса.</p>
 <div class="setting-row"><span data-i18n="interfaceLanguage">Язык интерфейса</span><select class="field compact-select" id="settingsLanguage"><option value="ru">Русский</option><option value="en">English</option></select></div>
-<label class="switch-row"><span data-i18n="interfaceSounds">Звуки интерфейса</span><input type="checkbox" id="soundToggle" checked><i></i></label>
-<div class="setting-row volume-row"><span data-i18n="soundVolume">Громкость звуков</span><input type="range" id="soundVolume" min="0" max="100" value="15"><strong id="soundVolumeValue">15%</strong></div>
 <div class="setting-divider"></div>
 <label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox" id="settingAutoStart"><i></i></label>
 <div class="button-grid"><button class="button button-secondary" id="clearAvatars"><span data-icon="image"></span><span data-i18n="avatarCache">Кэш аватарок</span></button><button class="button button-secondary" id="clearCurrency"><span data-icon="trash"></span><span data-i18n="currencyCache">Кэш валют</span></button><button class="button button-secondary wide" id="refreshBranding"><span data-icon="palette"></span><span data-i18n="refreshCurrency">Обновить валюты</span></button></div>
