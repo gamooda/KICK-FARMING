@@ -522,11 +522,11 @@ button{cursor:pointer}
 .accounts-badges-column::-webkit-scrollbar{width:5px}
 .accounts-badges-column::-webkit-scrollbar-thumb{background:#393347;border-radius:5px}
 .accounts-badges-column::-webkit-scrollbar-track{background:transparent}
-.account-badges-panel{min-height:145px;flex:0 0 auto}
-.account-badges-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:10px}
-.account-badge{min-width:0;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 7px;border:1px solid #39314f;border-radius:9px;background:linear-gradient(145deg,#211b31,#171521);transition:border-color .16s,background .16s,transform .16s}
+.account-badges-panel{min-height:100px;flex:0 0 auto}
+.account-badges-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:6px;margin-top:8px}
+.account-badge{min-width:0;min-height:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:5px 4px;border:1px solid #39314f;border-radius:8px;background:linear-gradient(145deg,#211b31,#171521);transition:border-color .16s,background .16s,transform .16s}
 .account-badge:hover{border-color:#8967bd;background:linear-gradient(145deg,#302342,#1b1727);transform:translateY(-1px)}
-.account-badge-image{width:38px;height:38px;display:grid;place-items:center;overflow:hidden;border:1px solid #51416e;border-radius:10px;background:#282139;color:#d9c6ff;font-size:13px;font-weight:900}
+.account-badge-image{width:38px;height:38px;display:grid;place-items:center;overflow:hidden;border:1px solid #51416e;border-radius:9px;background:#282139;color:#d9c6ff;font-size:13px;font-weight:900}
 .account-badge-image img{max-width:100%;max-height:100%;width:100%;height:100%;display:block;object-fit:contain}
 .account-badge-name{width:100%;overflow:hidden;color:#e5def1;font-size:9px;font-weight:750;text-align:center;text-overflow:ellipsis;white-space:nowrap}
 .badge-empty{grid-column:1/-1;min-height:76px;display:grid;place-items:center;padding:14px;border:1px dashed #443858;border-radius:9px;background:#191624;color:#928aa5;font-size:10px;text-align:center}

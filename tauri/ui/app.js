@@ -159,9 +159,14 @@ function isBroadcasterBadge(badge) {
 return ["id","set_id","setID","title","name","label","type","badge_type"].some(key => String(badge && badge[key] || "").toLowerCase().replace(/[^a-z0-9]/g,"").includes("broadcaster"));
 }
 
+function isTwitchTechnicalBadge(badge) {
+const technicalIds = ["noaudio","nosound","watchingwithoutaudio","listeningonly"];
+return ["id","set_id","setID","title","name","label","type","badge_type"].some(key => technicalIds.includes(String(badge && badge[key] || "").toLowerCase().replace(/[^a-z0-9]/g,"")));
+}
+
 function renderAccountBadges() {
 const sections = [
-{id:"twitchBadgesGrid",connected:state.authenticated,badges:(state.twitchBadges || []).filter(badge => !isBroadcasterBadge(badge))},
+{id:"twitchBadgesGrid",connected:state.authenticated,badges:(state.twitchBadges || []).filter(badge => !isBroadcasterBadge(badge) && !isTwitchTechnicalBadge(badge))},
 {id:"kickBadgesGrid",connected:state.kickAuthenticated,badges:(state.kickBadges || []).filter(badge => !isBroadcasterBadge(badge))}
 ];
 sections.forEach(section => {
@@ -1677,6 +1682,13 @@ document.querySelectorAll(".nav-button").forEach(button => button.addEventListen
 document.getElementById("sidebarAvatar").addEventListener("click",() => openAccountProfile("twitch"));
 document.getElementById("twitchAvatar").addEventListener("click",() => openAccountProfile("twitch"));
 document.getElementById("kickAvatar").addEventListener("click",() => openAccountProfile("kick"));
+document.getElementById("openRepository").addEventListener("click",async () => {
+try {
+await invokeBackend("open_external_url",{url:"https://github.com/gamooda/KICK-FARMING"});
+} catch (error) {
+showToast(String(error));
+}
+});
 [["sidebarAvatar","twitch"],["twitchAvatar","twitch"],["kickAvatar","kick"]].forEach(([id,platform]) => {
 document.getElementById(id).addEventListener("keydown",event => {
 if (event.key === "Enter" || event.key === " ") {event.preventDefault();openAccountProfile(platform);}

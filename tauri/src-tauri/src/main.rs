@@ -6036,6 +6036,15 @@ fn open_channel_in_browser(login: String, platform: String, state: State<'_, App
     Ok(json!({"ok":true,"url":url}))
 }
 
+#[tauri::command]
+fn open_external_url(url: String, app: AppHandle) -> Result<Value, String> {
+    if url != "https://github.com/gamooda/KICK-FARMING" {
+        return Err("Адрес внешней ссылки не разрешён.".to_string());
+    }
+    app.opener().open_url(url.clone(), None::<&str>).map_err(|error| format!("Не удалось открыть ссылку в системном браузере: {}", error))?;
+    Ok(json!({"ok":true,"url":url}))
+}
+
 fn emit_update_progress(state: &AppState, phase: &str, percent: u8, downloaded_bytes: u64, total_bytes: u64, extracted_bytes: u64, extracted_total_bytes: u64, message: &str) {
     let _ = state.app.emit("update-progress", json!({
         "phase":phase,
@@ -7148,8 +7157,8 @@ fn cursor_position(fallback: PhysicalPosition<f64>) -> PhysicalPosition<i32> {
 }
 
 fn tray_popup_position(app: &AppHandle, cursor: PhysicalPosition<i32>) -> PhysicalPosition<i32> {
-    let width = 158;
-    let height = 78;
+    let width = 132;
+    let height = 60;
     let mut x = cursor.x.saturating_sub(width);
     let mut y = cursor.y.saturating_sub(height + 8);
     if let Ok(monitors) = app.available_monitors() {
@@ -7203,9 +7212,10 @@ fn main() {
                 WebviewUrl::App("tray-menu.html".into()),
             )
             .title("Twitch Farming")
-            .inner_size(158.0, 78.0)
+            .inner_size(132.0, 60.0)
             .resizable(false)
             .decorations(false)
+            .shadow(false)
             .always_on_top(true)
             .skip_taskbar(true)
             .transparent(true)
@@ -7266,6 +7276,7 @@ fn main() {
             get_runtime_state,
             check_updates,
             open_channel_in_browser,
+            open_external_url,
             install_update,
             open_twitch_activation,
             twitch_login_start,
