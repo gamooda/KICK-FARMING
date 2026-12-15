@@ -1131,7 +1131,8 @@ impl AppState {
             return Err("Аккаунт Kick не подключён.".to_string());
         }
         let cached = load_cached_badges("kick", &user_id);
-        if !cached.is_empty() {
+        let has_cached = !cached.is_empty();
+        if has_cached {
             self.inner.lock().await.kick_badges = cached;
             self.emit_state().await;
         }
@@ -1157,7 +1158,7 @@ impl AppState {
             }
         }
         let Some(payload) = payload else {
-            if !cached.is_empty() {
+            if has_cached {
                 return Ok(());
             }
             return Err(if last_error.is_empty() { "Kick не вернул данные значков профиля.".to_string() } else { last_error });
