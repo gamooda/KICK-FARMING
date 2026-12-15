@@ -514,3 +514,20 @@ button{cursor:pointer}
 .update-progress-meta{margin-top:6px;color:#948ba5;font-size:9px;font-weight:600}
 .category-slot-card .slot-overline{color:#d2b9ff}
 @media(max-width:1180px){.categories-results-grid,.categories-selected-grid{grid-template-columns:minmax(0,1fr)}}
+
+.accounts-grid{display:grid;grid-template-columns:minmax(320px,.9fr) minmax(360px,1.1fr);gap:10px;align-items:start}
+.accounts-body{padding-top:12px}
+.accounts-badges-column{min-width:0}
+.account-badges-panel{min-height:145px}
+.account-badges-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:10px}
+.account-badge{min-width:0;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 7px;border:1px solid #39314f;border-radius:9px;background:linear-gradient(145deg,#211b31,#171521);transition:border-color .16s,background .16s,transform .16s}
+.account-badge:hover{border-color:#8967bd;background:linear-gradient(145deg,#302342,#1b1727);transform:translateY(-1px)}
+.account-badge-image{width:38px;height:38px;display:grid;place-items:center;overflow:hidden;border:1px solid #51416e;border-radius:10px;background:#282139;color:#d9c6ff;font-size:13px;font-weight:900}
+.account-badge-image img{max-width:100%;max-height:100%;width:100%;height:100%;display:block;object-fit:contain}
+.account-badge-name{width:100%;overflow:hidden;color:#e5def1;font-size:9px;font-weight:750;text-align:center;text-overflow:ellipsis;white-space:nowrap}
+.badge-empty{grid-column:1/-1;min-height:76px;display:grid;place-items:center;padding:14px;border:1px dashed #443858;border-radius:9px;background:#191624;color:#928aa5;font-size:10px;text-align:center}
+#sidebarAvatar.is-clickable,.identity-avatar.is-clickable{cursor:pointer;transition:transform .16s,border-color .16s,box-shadow .16s}
+#sidebarAvatar.is-clickable:hover,.identity-avatar.is-clickable:hover{transform:scale(1.06);border-color:#a17bdb;box-shadow:0 0 0 3px #8b5cf622}
+#sidebarAvatar[aria-disabled=true],.identity-avatar[aria-disabled=true]{cursor:default}
+#sidebarAvatar[aria-disabled=true]:hover,.identity-avatar[aria-disabled=true]:hover{transform:none;box-shadow:none}
+@media(max-width:1120px){.accounts-grid{grid-template-columns:minmax(280px,.85fr) minmax(300px,1.15fr)}}
