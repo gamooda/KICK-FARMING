@@ -1063,18 +1063,20 @@ impl AppState {
             self.inner.lock().await.twitch_badges = cached;
             self.emit_state().await;
         }
-        let query = "query AccountBadges($id: ID!, $viewerId: ID!) { currentUser { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } } user(id: $id) { displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } channelViewer(id: $viewerId) { earnedBadges { id setID version title description imageURL(size: QUADRUPLE) } } }";
-        let viewer_id = format!("{}:{}", user_id, user_id);
+        let query = "query AccountBadges($id: ID!) { currentUser { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } displayBadges { id setID version title description imageURL(size: QUADRUPLE) } self { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } } user(id: $id) { displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } currentChannelViewer(channelID: $id) { earnedBadges { id setID version title description imageURL(size: QUADRUPLE) } } }";
         let payload = self.gql_raw(&token, json!({
             "operationName":"AccountBadges",
             "query":query,
-            "variables":{"id":user_id,"viewerId":viewer_id}
+            "variables":{"id":user_id}
         })).await?;
         let mut source_badges = Vec::new();
         for pointer in [
             "/data/currentUser/availableBadges",
+            "/data/currentUser/displayBadges",
+            "/data/currentUser/self/availableBadges",
+            "/data/currentUser/self/displayBadges",
             "/data/user/displayBadges",
-            "/data/channelViewer/earnedBadges"
+            "/data/currentChannelViewer/earnedBadges"
         ] {
             if let Some(items) = payload.pointer(pointer).and_then(Value::as_array) {
                 source_badges.extend(items.iter().cloned());
