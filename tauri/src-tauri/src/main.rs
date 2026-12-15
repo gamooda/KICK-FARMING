@@ -353,6 +353,7 @@ struct DeviceAuth {
 #[serde(default)]
 struct PersistedConfig {
     username: String,
+    twitch_user_id: String,
     channels: Vec<String>,
     categories: Vec<TwitchCategory>,
     #[serde(alias = "settings")]
@@ -386,6 +387,7 @@ impl Default for PersistedConfig {
         app_settings.insert("auto_start_farm".to_string(), false);
         Self {
             username: String::new(),
+            twitch_user_id: String::new(),
             channels: Vec::new(),
             categories: Vec::new(),
             options,
@@ -548,7 +550,7 @@ impl AppState {
                 kick_username: config.kick_username.clone(),
                 kick_user_id: config.kick_user_id.clone(),
                 kick_account_profile: Value::Null,
-                twitch_badges: Vec::new(),
+                twitch_badges: load_cached_badges("twitch", &config.twitch_user_id),
                 kick_badges: load_cached_badges("kick", &config.kick_user_id),
                 kick_auth_code: String::new(),
                 kick_auth_uuid: String::new(),
@@ -1036,17 +1038,7 @@ impl AppState {
                 object.insert("image_data_url".to_string(), Value::String(format!("data:{};base64,{}", mime, STANDARD.encode(data))));
             }
         }
-        let stored_badges = badges.iter().map(|badge| {
-            let mut value = badge.clone();
-            if let Some(object) = value.as_object_mut() {
-                object.remove("image_data_url");
-            }
-            value
-        }).collect::<Vec<_>>();
-        let metadata = json!({"owner_id":owner_id,"badges":stored_badges});
-        if let Ok(data) = serde_json::to_vec_pretty(&metadata) {
-            let _ = write_atomic(&badge_cache_metadata_path(platform, owner_id), &data);
-        }
+        save_cached_badges(platform, owner_id, &badges);
         badges
     }
 
@@ -1060,7 +1052,7 @@ impl AppState {
         }
         let cached = load_cached_badges("twitch", &user_id);
         if !cached.is_empty() {
-            self.inner.lock().await.twitch_badges = cached;
+            self.inner.lock().await.twitch_badges = cached.clone();
             self.emit_state().await;
         }
         let query = "query AccountBadges($id: ID!) { currentUser { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } displayBadges { id setID version title description imageURL(size: QUADRUPLE) } self { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } } user(id: $id) { displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } currentChannelViewer(channelID: $id) { earnedBadges { id setID version title description imageURL(size: QUADRUPLE) } } }";
@@ -1096,7 +1088,7 @@ impl AppState {
                 .filter(|value| !value.is_empty())
                 .unwrap_or_else(|| format!("{}:{}", set_id, version));
             let key = if id.is_empty() { format!("{}|{}", title, version) } else { id.clone() };
-            if title.is_empty() || !seen.insert(key) {
+            if title.is_empty() || is_broadcaster_badge(&badge) || !seen.insert(key) {
                 continue;
             }
             let image_url = badge.get("imageURL").or_else(|| badge.get("image_url")).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -1112,6 +1104,10 @@ impl AppState {
                 "platform":"twitch"
             }));
         }
+        if badges.is_empty() && !cached.is_empty() {
+            return Ok(());
+        }
+        let badges = merge_account_badges(cached, badges);
         let badges = self.cache_account_badge_images("twitch", &user_id, badges).await;
         self.inner.lock().await.twitch_badges = badges;
         self.emit_state().await;
@@ -1135,7 +1131,7 @@ impl AppState {
         let cached = load_cached_badges("kick", &user_id);
         let has_cached = !cached.is_empty();
         if has_cached {
-            self.inner.lock().await.kick_badges = cached;
+            self.inner.lock().await.kick_badges = cached.clone();
             self.emit_state().await;
         }
         let safe_channel_id: String = url::form_urlencoded::byte_serialize(channel_id.as_bytes()).collect();
@@ -1176,7 +1172,7 @@ impl AppState {
                 raw.get("badge_type"), raw.get("type")
             ].into_iter().flatten().filter_map(Value::as_str).map(str::trim).find(|value| !value.is_empty()).map(str::to_string)
                 .unwrap_or(text_value);
-            if title.is_empty() {
+            if title.is_empty() || is_broadcaster_badge(&raw) {
                 continue;
             }
             let image_url = [
@@ -1205,6 +1201,10 @@ impl AppState {
                 "platform":"kick"
             }));
         }
+        if badges.is_empty() && has_cached {
+            return Ok(());
+        }
+        let badges = merge_account_badges(cached, badges);
         let badges = self.cache_account_badge_images("kick", &user_id, badges).await;
         self.inner.lock().await.kick_badges = badges;
         self.emit_state().await;
@@ -1750,10 +1750,12 @@ impl AppState {
                 ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
             }
         }
-        {
+        let previous_badge_owner = {
             let mut inner = self.inner.lock().await;
+            let previous = inner.kick_user_id.clone();
             inner.kick_username = username.clone();
             inner.kick_user_id = id.clone();
+            inner.kick_badges = load_cached_badges("kick", &id);
             inner.config.kick_username = username.clone();
             inner.config.kick_user_id = id.clone();
             inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"slug":kick_slug,"channel_id":kick_channel_id,"avatar_url":avatar_url,"error":""});
@@ -1761,6 +1763,10 @@ impl AppState {
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
             inner.kick_farm_status = "KICK ПОДКЛЮЧЁН".to_string();
+            previous
+        };
+        if !previous_badge_owner.is_empty() && previous_badge_owner != id {
+            clear_cached_badges("kick", &previous_badge_owner);
         }
         self.persist().await?;
         self.emit_full_state().await;
@@ -1774,9 +1780,6 @@ impl AppState {
         }
         if let Err(error) = self.refresh_kick_drops().await {
             self.log("WARNING", format!("Kick: ошибка загрузки Drops: {}", error)).await;
-        }
-        if let Err(error) = self.refresh_kick_badges().await {
-            self.log("WARNING", format!("Kick: не удалось обновить значки профиля: {}", error)).await;
         }
         self.persist().await?;
         self.emit_state().await;
@@ -2384,15 +2387,22 @@ impl AppState {
         let validation = self.validate_token(&access_token).await?;
         let user_id = validation.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
         let scopes = validation.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
-        {
+        let previous_badge_owner = {
             let mut inner = self.inner.lock().await;
+            let previous = if inner.user_id.is_empty() { inner.config.twitch_user_id.clone() } else { inner.user_id.clone() };
             inner.token = access_token.clone();
             inner.refresh_token = next_refresh.clone();
-            inner.user_id = user_id;
+            inner.user_id = user_id.clone();
+            inner.config.twitch_user_id = user_id.clone();
+            inner.twitch_badges = load_cached_badges("twitch", &user_id);
             inner.scopes = scopes;
             if let Some(login) = validation.get("login").and_then(Value::as_str) {
                 inner.config.username = login.to_lowercase();
             }
+            previous
+        };
+        if !previous_badge_owner.is_empty() && previous_badge_owner != user_id {
+            clear_cached_badges("twitch", &previous_badge_owner);
         }
         self.save_session(&StoredSession {
             access_token: access_token.clone(),
@@ -2507,16 +2517,24 @@ impl AppState {
         }
         match validation {
             Ok(profile) => {
-                {
+                let restored_user_id = profile.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                let previous_badge_owner = {
                     let mut inner = self.inner.lock().await;
+                    let previous = if inner.user_id.is_empty() { inner.config.twitch_user_id.clone() } else { inner.user_id.clone() };
                     inner.token = token.clone();
                     inner.refresh_token = refresh_token.clone();
                     inner.device_id = device_id.clone();
-                    inner.user_id = profile.get("user_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    inner.user_id = restored_user_id.clone();
+                    inner.config.twitch_user_id = restored_user_id.clone();
+                    inner.twitch_badges = load_cached_badges("twitch", &restored_user_id);
                     inner.scopes = profile.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
                     inner.config.username = profile.get("login").and_then(Value::as_str).unwrap_or_default().to_string();
                     inner.auth_state = "completed".to_string();
                     inner.auth_error.clear();
+                    previous
+                };
+                if !previous_badge_owner.is_empty() && previous_badge_owner != restored_user_id {
+                    clear_cached_badges("twitch", &previous_badge_owner);
                 }
                 let _ = self.save_session(&StoredSession {
                     access_token: token,
@@ -2571,9 +2589,6 @@ impl AppState {
         }
         let _ = self.persist().await;
         self.emit_state().await;
-        if let Err(error) = self.refresh_twitch_badges().await {
-            self.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
-        }
     }
 
     async fn refresh_profiles(&self) -> Result<(), String> {
@@ -4924,7 +4939,11 @@ fn badge_cache_dir() -> PathBuf {
     app_dir().join("cache").join("badges")
 }
 
-fn badge_cache_metadata_path(platform: &str, owner_id: &str) -> PathBuf {
+fn badges_cache_path() -> PathBuf {
+    app_dir().join("cache").join("badges_cache.json")
+}
+
+fn legacy_badge_cache_metadata_path(platform: &str, owner_id: &str) -> PathBuf {
     let safe_platform = if platform == "kick" { "kick" } else { "twitch" };
     let safe_owner = owner_id.chars().filter(|value| value.is_ascii_alphanumeric()).collect::<String>();
     badge_cache_dir().join(format!("{}-{}.json", safe_platform, safe_owner))
@@ -4939,18 +4958,149 @@ fn badge_cache_image_filename(url: &str) -> String {
     format!("{:016x}.bin", hash)
 }
 
+static BADGE_CACHE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn badge_cache_account_key(platform: &str, owner_id: &str) -> String {
+    format!("{}:{}", if platform == "kick" { "kick" } else { "twitch" }, owner_id)
+}
+
+fn is_broadcaster_badge(badge: &Value) -> bool {
+    ["id", "set_id", "setID", "title", "name", "label", "type", "badge_type"]
+        .iter()
+        .filter_map(|key| badge.get(*key))
+        .filter_map(Value::as_str)
+        .any(|value| {
+            value.to_ascii_lowercase()
+                .chars()
+                .filter(|character| character.is_ascii_alphanumeric())
+                .collect::<String>()
+                .contains("broadcaster")
+        })
+}
+
+fn badge_merge_key(badge: &Value) -> String {
+    let id = ["id", "set_id", "setID", "badge_id"]
+        .iter()
+        .filter_map(|key| badge.get(*key))
+        .map(value_to_string)
+        .find(|value| !value.is_empty())
+        .unwrap_or_default();
+    if !id.is_empty() {
+        return format!("id:{}", id.to_ascii_lowercase());
+    }
+    let name = ["title", "name", "label", "type", "badge_type"]
+        .iter()
+        .filter_map(|key| badge.get(*key))
+        .filter_map(Value::as_str)
+        .find(|value| !value.trim().is_empty())
+        .unwrap_or_default();
+    let image = badge.get("image_url").or_else(|| badge.get("imageUrl")).and_then(Value::as_str).unwrap_or_default();
+    format!("name:{}|{}", name.to_ascii_lowercase(), image)
+}
+
+fn merge_account_badges(mut existing: Vec<Value>, incoming: Vec<Value>) -> Vec<Value> {
+    existing.retain(|badge| !is_broadcaster_badge(badge));
+    for badge in incoming.into_iter().filter(|badge| !is_broadcaster_badge(badge)) {
+        let key = badge_merge_key(&badge);
+        if let Some(index) = existing.iter().position(|current| badge_merge_key(current) == key) {
+            existing[index] = badge;
+        } else {
+            existing.push(badge);
+        }
+    }
+    existing
+}
+
+fn save_cached_badges(platform: &str, owner_id: &str, badges: &[Value]) {
+    if owner_id.is_empty() {
+        return;
+    }
+    let _guard = BADGE_CACHE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let path = badges_cache_path();
+    let _ = fs::create_dir_all(app_dir().join("cache"));
+    let mut cache = fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or_else(|| json!({"accounts":{}}));
+    if !cache.is_object() {
+        cache = json!({"accounts":{}});
+    }
+    let root = cache.as_object_mut().unwrap();
+    let accounts = root.entry("accounts".to_string()).or_insert_with(|| json!({}));
+    if !accounts.is_object() {
+        *accounts = json!({});
+    }
+    let stored_badges = badges.iter()
+        .filter(|badge| !is_broadcaster_badge(badge))
+        .map(|badge| {
+            let mut value = badge.clone();
+            if let Some(object) = value.as_object_mut() {
+                object.remove("image_data_url");
+            }
+            value
+        })
+        .collect::<Vec<_>>();
+    accounts.as_object_mut().unwrap().insert(
+        badge_cache_account_key(platform, owner_id),
+        json!({
+            "platform": if platform == "kick" { "kick" } else { "twitch" },
+            "owner_id": owner_id,
+            "updated_at": unix_now(),
+            "badges": stored_badges
+        })
+    );
+    if let Ok(data) = serde_json::to_vec_pretty(&cache) {
+        let _ = write_atomic(&path, &data);
+    }
+}
+
+fn clear_cached_badges(platform: &str, owner_id: &str) {
+    if owner_id.is_empty() {
+        return;
+    }
+    let _guard = BADGE_CACHE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let path = badges_cache_path();
+    if let Ok(bytes) = fs::read(&path) {
+        if let Ok(mut cache) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(accounts) = cache.get_mut("accounts").and_then(Value::as_object_mut) {
+                accounts.remove(&badge_cache_account_key(platform, owner_id));
+            }
+            if let Ok(data) = serde_json::to_vec_pretty(&cache) {
+                let _ = write_atomic(&path, &data);
+            }
+        }
+    }
+    let _ = fs::remove_file(legacy_badge_cache_metadata_path(platform, owner_id));
+}
+
 fn load_cached_badges(platform: &str, owner_id: &str) -> Vec<Value> {
     if owner_id.is_empty() {
         return Vec::new();
     }
-    let metadata = match fs::read(badge_cache_metadata_path(platform, owner_id)).ok().and_then(|data| serde_json::from_slice::<Value>(&data).ok()) {
-        Some(value) => value,
-        None => return Vec::new()
-    };
-    if metadata.get("owner_id").and_then(Value::as_str) != Some(owner_id) {
-        return Vec::new();
+    let _guard = BADGE_CACHE_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    let metadata = fs::read(badges_cache_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let key = badge_cache_account_key(platform, owner_id);
+    let mut cached = metadata
+        .as_ref()
+        .and_then(|value| value.get("accounts"))
+        .and_then(|value| value.get(key.as_str()))
+        .filter(|value| value.get("owner_id").and_then(Value::as_str) == Some(owner_id))
+        .and_then(|value| value.get("badges"))
+        .and_then(Value::as_array)
+        .cloned();
+    if cached.is_none() {
+        cached = fs::read(legacy_badge_cache_metadata_path(platform, owner_id))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .filter(|value| value.get("owner_id").and_then(Value::as_str) == Some(owner_id))
+            .and_then(|value| value.get("badges"))
+            .and_then(Value::as_array)
+            .cloned();
     }
-    let mut badges = metadata.get("badges").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut badges = cached.unwrap_or_default();
+    badges.retain(|badge| !is_broadcaster_badge(badge));
     for badge in badges.iter_mut() {
         let filename = badge.get("cache_file").and_then(Value::as_str).unwrap_or_default().to_string();
         if filename.len() != 20 || !filename.ends_with(".bin") || !filename.get(..16).map(|value| value.chars().all(|character| character.is_ascii_hexdigit())).unwrap_or(false) {
@@ -6144,6 +6294,9 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
             state.log("ERROR", format!("Kick TV: токен уже сохранён, повторный polling запрещён; проверка профиля завершилась ошибкой: {}", error)).await;
             return Err(error);
         }
+        if let Err(error) = state.refresh_kick_badges().await {
+            state.log("WARNING", format!("Kick: не удалось обновить значки профиля: {}", error)).await;
+        }
         return Ok(json!({"pending":false,"authenticated":true}));
     }
     let lowered = body.to_lowercase();
@@ -6224,7 +6377,7 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         }
         badge_owner
     };
-    let _ = fs::remove_file(badge_cache_metadata_path("kick", &badge_owner));
+    clear_cached_badges("kick", &badge_owner);
     let _ = fs::remove_file(app_dir().join("kick.session"));
     state.persist().await?;
     state.log("INFO", "Аккаунт Kick отключён.").await;
@@ -6414,11 +6567,14 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     let scopes = validated.get("scopes").and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>()).unwrap_or_default();
     let refresh_token = payload.get("refresh_token").and_then(Value::as_str).unwrap_or_default().to_string();
     let stored_session = StoredSession { access_token:token.clone(), refresh_token:refresh_token.clone(), device_id:device.device_id.clone() };
-    {
+    let previous_badge_owner = {
         let mut inner = state.inner.lock().await;
+        let previous = if inner.user_id.is_empty() { inner.config.twitch_user_id.clone() } else { inner.user_id.clone() };
         inner.token = token;
         inner.refresh_token = refresh_token;
-        inner.user_id = user_id;
+        inner.user_id = user_id.clone();
+        inner.config.twitch_user_id = user_id.clone();
+        inner.twitch_badges = load_cached_badges("twitch", &user_id);
         inner.scopes = scopes;
         inner.config.username = login.clone();
         inner.auth_device = None;
@@ -6426,9 +6582,16 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
         inner.auth_error.clear();
         inner.auth_code.clear();
         inner.device_id = device.device_id;
+        previous
+    };
+    if !previous_badge_owner.is_empty() && previous_badge_owner != user_id {
+        clear_cached_badges("twitch", &previous_badge_owner);
     }
     state.save_session(&stored_session).await?;
     state.fetch_account_profile().await;
+    if let Err(error) = state.refresh_twitch_badges().await {
+        state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
+    }
     let _ = state.refresh_profiles().await;
     if let Err(error) = state.refresh_followers().await {
         state.log("WARNING", error).await;
@@ -6450,10 +6613,11 @@ async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
         }
         let username = inner.config.username.clone();
         let session_file = token_path_for_username(&username);
-        let badge_owner = inner.user_id.clone();
+        let badge_owner = if inner.user_id.is_empty() { inner.config.twitch_user_id.clone() } else { inner.user_id.clone() };
         inner.token.clear();
         inner.refresh_token.clear();
         inner.user_id.clear();
+        inner.config.twitch_user_id.clear();
         inner.scopes.clear();
         inner.account_profile = Value::Null;
         inner.twitch_badges.clear();
@@ -6488,7 +6652,7 @@ async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
         inner.client_session = Uuid::new_v4().simple().to_string();
         (username, session_file, badge_owner)
     };
-    let _ = fs::remove_file(badge_cache_metadata_path("twitch", &badge_owner));
+    clear_cached_badges("twitch", &badge_owner);
     if !username.is_empty() {
         let _ = fs::remove_file(session_file);
     }
@@ -6921,6 +7085,23 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
 async fn restore_auth_task(state: AppState) {
     state.restore_auth().await;
     state.restore_kick_session().await;
+    let (twitch_connected, kick_connected) = {
+        let inner = state.inner.lock().await;
+        (!inner.token.is_empty() && !inner.user_id.is_empty(), !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty())
+    };
+    if twitch_connected || kick_connected {
+        let (twitch_result, kick_result) = tokio::join!(state.refresh_twitch_badges(), state.refresh_kick_badges());
+        if twitch_connected {
+            if let Err(error) = twitch_result {
+                state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
+            }
+        }
+        if kick_connected {
+            if let Err(error) = kick_result {
+                state.log("WARNING", format!("Kick: не удалось обновить значки профиля: {}", error)).await;
+            }
+        }
+    }
     state.prepare_channel_assets().await;
     let auto_start = {
         let inner = state.inner.lock().await;
@@ -6965,8 +7146,8 @@ fn cursor_position(fallback: PhysicalPosition<f64>) -> PhysicalPosition<i32> {
 }
 
 fn tray_popup_position(app: &AppHandle, cursor: PhysicalPosition<i32>) -> PhysicalPosition<i32> {
-    let width = 196;
-    let height = 108;
+    let width = 158;
+    let height = 78;
     let mut x = cursor.x.saturating_sub(width);
     let mut y = cursor.y.saturating_sub(height + 8);
     if let Ok(monitors) = app.available_monitors() {
@@ -7004,6 +7185,10 @@ fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+            let _ = app.emit("app-toast", "Приложение уже запущено");
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
@@ -7016,7 +7201,7 @@ fn main() {
                 WebviewUrl::App("tray-menu.html".into()),
             )
             .title("Twitch Farming")
-            .inner_size(196.0, 108.0)
+            .inner_size(158.0, 78.0)
             .resizable(false)
             .decorations(false)
             .always_on_top(true)

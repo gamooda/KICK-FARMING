@@ -515,10 +515,14 @@ button{cursor:pointer}
 .category-slot-card .slot-overline{color:#d2b9ff}
 @media(max-width:1180px){.categories-results-grid,.categories-selected-grid{grid-template-columns:minmax(0,1fr)}}
 
-.accounts-grid{display:grid;grid-template-columns:minmax(320px,.9fr) minmax(360px,1.1fr);gap:10px;align-items:start}
-.accounts-body{padding-top:12px}
-.accounts-badges-column{min-width:0}
-.account-badges-panel{min-height:145px}
+.accounts-grid{height:100%;min-height:0;display:grid;grid-template-columns:minmax(320px,.9fr) minmax(360px,1.1fr);gap:10px;align-items:stretch;overflow:hidden}
+.accounts-body{min-height:0;overflow:hidden;padding-top:12px}
+.settings-column{min-height:0;overflow:hidden}
+.accounts-badges-column{min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px;scrollbar-width:thin;scrollbar-color:#393347 transparent}
+.accounts-badges-column::-webkit-scrollbar{width:5px}
+.accounts-badges-column::-webkit-scrollbar-thumb{background:#393347;border-radius:5px}
+.accounts-badges-column::-webkit-scrollbar-track{background:transparent}
+.account-badges-panel{min-height:145px;flex:0 0 auto}
 .account-badges-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;margin-top:10px}
 .account-badge{min-width:0;min-height:88px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 7px;border:1px solid #39314f;border-radius:9px;background:linear-gradient(145deg,#211b31,#171521);transition:border-color .16s,background .16s,transform .16s}
 .account-badge:hover{border-color:#8967bd;background:linear-gradient(145deg,#302342,#1b1727);transform:translateY(-1px)}

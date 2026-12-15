@@ -155,15 +155,19 @@ showToast(String(error));
 }
 }
 
+function isBroadcasterBadge(badge) {
+return ["id","set_id","setID","title","name","label","type","badge_type"].some(key => String(badge && badge[key] || "").toLowerCase().replace(/[^a-z0-9]/g,"").includes("broadcaster"));
+}
+
 function renderAccountBadges() {
 const sections = [
-{id:"twitchBadgesGrid",connected:state.authenticated,badges:state.twitchBadges || []},
-{id:"kickBadgesGrid",connected:state.kickAuthenticated,badges:state.kickBadges || []}
+{id:"twitchBadgesGrid",connected:state.authenticated,badges:(state.twitchBadges || []).filter(badge => !isBroadcasterBadge(badge))},
+{id:"kickBadgesGrid",connected:state.kickAuthenticated,badges:(state.kickBadges || []).filter(badge => !isBroadcasterBadge(badge))}
 ];
 sections.forEach(section => {
 const grid = document.getElementById(section.id);
 if (!grid) return;
-if (!section.connected) {
+if (!section.connected && !section.badges.length) {
 grid.innerHTML = '<div class="badge-empty">' + escapeHTML(T("badgesNotConnected")) + '</div>';
 return;
 }
@@ -627,6 +631,7 @@ return;
 }
 if (window.__TAURI__.event && window.__TAURI__.event.listen) {
 await window.__TAURI__.event.listen("backend-state",event => applyBackendState(event.payload));
+await window.__TAURI__.event.listen("app-toast",event => showToast(String(event.payload || "Приложение уже запущено")));
 await window.__TAURI__.event.listen("update-progress",event => renderUpdateProgress(event.payload));
 await window.__TAURI__.event.listen("backend-delta",event => applyBackendDelta(event.payload));
 await window.__TAURI__.event.listen("backend-channels",event => {
