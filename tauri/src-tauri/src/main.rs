@@ -5091,9 +5091,11 @@ fn load_cached_badges(platform: &str, owner_id: &str) -> Vec<Value> {
         .and_then(Value::as_array)
         .cloned();
     if cached.is_none() {
-        cached = fs::read(legacy_badge_cache_metadata_path(platform, owner_id))
+        let legacy_metadata = fs::read(legacy_badge_cache_metadata_path(platform, owner_id))
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+        cached = legacy_metadata
+            .as_ref()
             .filter(|value| value.get("owner_id").and_then(Value::as_str) == Some(owner_id))
             .and_then(|value| value.get("badges"))
             .and_then(Value::as_array)
