@@ -432,6 +432,8 @@ struct Inner {
     kick_username: String,
     kick_user_id: String,
     kick_account_profile: Value,
+    twitch_badges: Vec<Value>,
+    kick_badges: Vec<Value>,
     kick_auth_code: String,
     kick_auth_uuid: String,
     kick_auth_url: String,
@@ -546,6 +548,8 @@ impl AppState {
                 kick_username: config.kick_username.clone(),
                 kick_user_id: config.kick_user_id.clone(),
                 kick_account_profile: Value::Null,
+                twitch_badges: Vec::new(),
+                kick_badges: load_cached_badges("kick", &config.kick_user_id),
                 kick_auth_code: String::new(),
                 kick_auth_uuid: String::new(),
                 kick_auth_url: String::new(),
@@ -700,7 +704,9 @@ impl AppState {
             "authenticated": !inner.token.is_empty() && !inner.user_id.is_empty(),
             "authenticated_username": authenticated_username,
             "account_profile": account_profile,
+            "twitch_badges": inner.twitch_badges,
             "kick_authenticated": !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty(),
+            "kick_badges": inner.kick_badges,
             "kick_username": inner.kick_username,
             "kick_account_profile": kick_account_profile,
             "kick_auth_code": inner.kick_auth_code,
@@ -793,6 +799,7 @@ impl AppState {
         }
         let mut kick_account_profile = json!({
             "login":inner.kick_account_profile.get("login").cloned().unwrap_or(Value::Null),
+            "slug":inner.kick_account_profile.get("slug").cloned().unwrap_or(Value::Null),
             "display_name":inner.kick_account_profile.get("display_name").cloned().unwrap_or(Value::Null),
             "avatar_url":inner.kick_account_profile.get("avatar_url").cloned().unwrap_or(Value::Null)
         });
@@ -822,7 +829,9 @@ impl AppState {
             "authenticated":!inner.token.is_empty() && !inner.user_id.is_empty(),
             "authenticated_username":account_profile.get("login").and_then(Value::as_str).unwrap_or(&inner.config.username),
             "account_profile":account_profile,
+            "twitch_badges":inner.twitch_badges,
             "kick_authenticated":!inner.kick_token.is_empty() && !inner.kick_user_id.is_empty(),
+            "kick_badges":inner.kick_badges,
             "kick_username":inner.kick_username,
             "kick_account_profile":kick_account_profile,
             "kick_auth_code":inner.kick_auth_code,
@@ -945,6 +954,249 @@ impl AppState {
         if !images.is_empty() {
             let _ = self.app.emit("avatar-cache-updated", images);
         }
+    }
+
+    async fn cache_account_badge_images(&self, platform: &str, owner_id: &str, mut badges: Vec<Value>) -> Vec<Value> {
+        let directory = badge_cache_dir();
+        let _ = fs::create_dir_all(&directory);
+        for badge in badges.iter_mut() {
+            let image_url = badge.get("image_url").or_else(|| badge.get("imageUrl")).and_then(Value::as_str).unwrap_or_default().to_string();
+            if image_url.is_empty() {
+                continue;
+            }
+            let parsed = match Url::parse(&image_url) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+            let trusted = if platform == "kick" {
+                host == "kick.com" || host.ends_with(".kick.com") || host.ends_with(".kickcdn.com") || host.ends_with(".kickcdn.net")
+            } else {
+                host == "jtvnw.net" || host.ends_with(".jtvnw.net") || host.ends_with(".twitchcdn.net")
+            };
+            if !trusted {
+                continue;
+            }
+            let filename = badge_cache_image_filename(&image_url);
+            let image_path = directory.join(&filename);
+            let mut mime = badge.get("image_mime").and_then(Value::as_str).unwrap_or_default().to_string();
+            let mut bytes = fs::read(&image_path).ok().filter(|value| !value.is_empty() && value.len() <= 2 * 1024 * 1024);
+            if bytes.is_none() {
+                if platform == "kick" {
+                    if let Ok(response) = self.kick_http.get(&image_url)
+                        .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                        .header("Origin", KICK_MAIN)
+                        .header("Referer", "https://kick.com/")
+                        .header("User-Agent", AVATAR_USER_AGENT)
+                        .timeout(Duration::from_secs(12))
+                        .send().await {
+                        if response.status().is_success() {
+                            mime = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+                            if mime.starts_with("image/") {
+                                if let Ok(data) = response.bytes().await {
+                                    if !data.is_empty() && data.len() <= 2 * 1024 * 1024 {
+                                        bytes = Some(data.to_vec());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if let Ok(response) = self.http.get(&image_url)
+                    .header("Accept", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8")
+                    .header("User-Agent", USER_AGENT)
+                    .timeout(Duration::from_secs(12))
+                    .send().await {
+                    if response.status().is_success() {
+                        mime = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or_default().split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+                        if mime.starts_with("image/") {
+                            if let Ok(data) = response.bytes().await {
+                                if !data.is_empty() && data.len() <= 2 * 1024 * 1024 {
+                                    bytes = Some(data.to_vec());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let Some(data) = bytes else {
+                continue;
+            };
+            if !mime.starts_with("image/") {
+                continue;
+            }
+            let _ = write_atomic(&image_path, &data);
+            if let Some(object) = badge.as_object_mut() {
+                object.insert("cache_file".to_string(), Value::String(filename));
+                object.insert("image_mime".to_string(), Value::String(mime.clone()));
+                object.insert("image_data_url".to_string(), Value::String(format!("data:{};base64,{}", mime, STANDARD.encode(data))));
+            }
+        }
+        let stored_badges = badges.iter().map(|badge| {
+            let mut value = badge.clone();
+            if let Some(object) = value.as_object_mut() {
+                object.remove("image_data_url");
+            }
+            value
+        }).collect::<Vec<_>>();
+        let metadata = json!({"owner_id":owner_id,"badges":stored_badges});
+        if let Ok(data) = serde_json::to_vec_pretty(&metadata) {
+            let _ = write_atomic(&badge_cache_metadata_path(platform, owner_id), &data);
+        }
+        badges
+    }
+
+    async fn refresh_twitch_badges(&self) -> Result<(), String> {
+        let (token, user_id) = {
+            let inner = self.inner.lock().await;
+            (inner.token.clone(), inner.user_id.clone())
+        };
+        if token.is_empty() || user_id.is_empty() {
+            return Err("Аккаунт Twitch не подключён.".to_string());
+        }
+        let cached = load_cached_badges("twitch", &user_id);
+        if !cached.is_empty() {
+            self.inner.lock().await.twitch_badges = cached;
+            self.emit_state().await;
+        }
+        let query = "query AccountBadges($id: ID!, $viewerId: ID!) { currentUser { availableBadges { id setID version title description imageURL(size: QUADRUPLE) } } user(id: $id) { displayBadges { id setID version title description imageURL(size: QUADRUPLE) } } channelViewer(id: $viewerId) { earnedBadges { id setID version title description imageURL(size: QUADRUPLE) } } }";
+        let viewer_id = format!("{}:{}", user_id, user_id);
+        let payload = self.gql_raw(&token, json!({
+            "operationName":"AccountBadges",
+            "query":query,
+            "variables":{"id":user_id,"viewerId":viewer_id}
+        })).await?;
+        let mut source_badges = Vec::new();
+        for pointer in [
+            "/data/currentUser/availableBadges",
+            "/data/user/displayBadges",
+            "/data/channelViewer/earnedBadges"
+        ] {
+            if let Some(items) = payload.pointer(pointer).and_then(Value::as_array) {
+                source_badges.extend(items.iter().cloned());
+            }
+        }
+        let has_errors = payload.get("errors").and_then(Value::as_array).map(|items| !items.is_empty()).unwrap_or(false);
+        if source_badges.is_empty() && has_errors {
+            return Err("Twitch GQL не вернул коллекцию значков профиля.".to_string());
+        }
+        let mut badges = Vec::new();
+        let mut seen = HashSet::new();
+        for badge in source_badges {
+            let title = badge.get("title").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+            let set_id = badge.get("setID").or_else(|| badge.get("set_id")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let version = badge.get("version").and_then(Value::as_str).unwrap_or_default().to_string();
+            let id = badge.get("id").and_then(Value::as_str).map(str::to_string)
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| format!("{}:{}", set_id, version));
+            let key = if id.is_empty() { format!("{}|{}", title, version) } else { id.clone() };
+            if title.is_empty() || !seen.insert(key) {
+                continue;
+            }
+            let image_url = badge.get("imageURL").or_else(|| badge.get("image_url")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let description = badge.get("description").and_then(Value::as_str).unwrap_or_default().to_string();
+            badges.push(json!({
+                "id":id,
+                "set_id":set_id,
+                "version":version,
+                "title":title,
+                "name":title,
+                "description":description,
+                "image_url":image_url,
+                "platform":"twitch"
+            }));
+        }
+        let badges = self.cache_account_badge_images("twitch", &user_id, badges).await;
+        self.inner.lock().await.twitch_badges = badges;
+        self.emit_state().await;
+        Ok(())
+    }
+
+    async fn refresh_kick_badges(&self) -> Result<(), String> {
+        let (token, user_id, username, slug) = {
+            let inner = self.inner.lock().await;
+            (
+                inner.kick_token.clone(),
+                inner.kick_user_id.clone(),
+                inner.kick_username.clone(),
+                inner.kick_account_profile.get("slug").and_then(Value::as_str).unwrap_or_default().to_string()
+            )
+        };
+        if token.is_empty() || user_id.is_empty() {
+            return Err("Аккаунт Kick не подключён.".to_string());
+        }
+        let cached = load_cached_badges("kick", &user_id);
+        if !cached.is_empty() {
+            self.inner.lock().await.kick_badges = cached;
+            self.emit_state().await;
+        }
+        let safe_id: String = url::form_urlencoded::byte_serialize(user_id.as_bytes()).collect();
+        let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
+        let safe_slug: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
+        let endpoints = [
+            format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_id, safe_username),
+            format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_slug, safe_username)
+        ];
+        let mut payload = None;
+        let mut last_error = String::new();
+        for endpoint in endpoints {
+            match self.kick_request(&token, Method::GET, &endpoint, None).await {
+                Ok(value) => {
+                    payload = Some(value);
+                    break;
+                }
+                Err(error) => last_error = error,
+            }
+        }
+        let Some(payload) = payload else {
+            if !cached.is_empty() {
+                return Ok(());
+            }
+            return Err(if last_error.is_empty() { "Kick не вернул данные значков профиля.".to_string() } else { last_error });
+        };
+        let raw_badges = collect_kick_badge_items(&payload);
+        let mut badges = Vec::new();
+        let mut seen = HashSet::new();
+        for raw in raw_badges {
+            let text_value = raw.as_str().unwrap_or_default().trim().to_string();
+            let metadata = raw.get("metadata").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let title = [
+                raw.get("title"), raw.get("name"), raw.get("text"), raw.get("label"),
+                raw.get("badge_type"), raw.get("type")
+            ].into_iter().flatten().filter_map(Value::as_str).map(str::trim).find(|value| !value.is_empty()).map(str::to_string)
+                .unwrap_or(text_value);
+            if title.is_empty() {
+                continue;
+            }
+            let image_url = [
+                raw.get("image_url"), raw.get("imageUrl"), raw.get("badge_image_url"),
+                raw.get("icon_url"), raw.get("iconUrl"), raw.get("image"), raw.get("icon"),
+                raw.get("url"), metadata.get("image_url"), metadata.get("imageUrl"),
+                metadata.get("icon_url"), metadata.get("image")
+            ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
+            let description = raw.get("description").or_else(|| metadata.get("description")).and_then(Value::as_str).unwrap_or(&title).to_string();
+            let badge_type = raw.get("badge_type").or_else(|| raw.get("type")).and_then(Value::as_str).unwrap_or_default().to_string();
+            let version = metadata.get("level").or_else(|| raw.get("level")).map(value_to_string).unwrap_or_default();
+            let id = raw.get("id").map(value_to_string).filter(|value| !value.is_empty())
+                .unwrap_or_else(|| format!("{}:{}", badge_type, version));
+            let key = format!("{}|{}|{}", id, title, image_url);
+            if !seen.insert(key) {
+                continue;
+            }
+            badges.push(json!({
+                "id":id,
+                "title":title,
+                "name":title,
+                "description":description,
+                "type":badge_type,
+                "version":version,
+                "image_url":image_url,
+                "platform":"kick"
+            }));
+        }
+        let badges = self.cache_account_badge_images("kick", &user_id, badges).await;
+        self.inner.lock().await.kick_badges = badges;
+        self.emit_state().await;
+        Ok(())
     }
 
     async fn cache_avatars(&self, urls: Vec<String>) {
@@ -1463,13 +1715,21 @@ impl AppState {
             user.get("profilepic"), user.get("profile_pic"), user.get("profile_picture"), user.get("profilePicture"), user.get("avatar"), user.get("avatar_url"), user.get("avatarUrl"),
             profile.get("profilepic"), profile.get("profile_pic"), profile.get("profile_picture"), profile.get("profilePicture"), profile.get("avatar"), profile.get("avatar_url"), profile.get("avatarUrl")
         ].into_iter().flatten().filter_map(Value::as_str).find(|value| value.starts_with("https://")).unwrap_or_default().to_string();
-        if avatar_url.is_empty() {
-            let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
-            let profile_url = format!("{}/api/v2/channels/{}/info", KICK_MAIN, safe_username);
-            if let Ok(profile_payload) = self.kick_request(&token, Method::GET, &profile_url, None).await {
-                let profile_data = profile_payload.get("data").filter(|value| value.is_object()).unwrap_or(&profile_payload);
-                let profile_user = profile_data.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
-                let profile_channel = profile_data.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+        let mut kick_slug = user.get("slug").or_else(|| user.get("username")).and_then(Value::as_str)
+            .map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty())
+            .unwrap_or_else(|| username.to_ascii_lowercase().replace('_', "-"));
+        let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
+        let profile_url = format!("{}/api/v2/channels/{}/info", KICK_MAIN, safe_username);
+        if let Ok(profile_payload) = self.kick_request(&token, Method::GET, &profile_url, None).await {
+            let profile_data = profile_payload.get("data").filter(|value| value.is_object()).unwrap_or(&profile_payload);
+            let profile_user = profile_data.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let profile_channel = profile_data.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            kick_slug = [
+                profile_channel.get("slug"), profile_data.get("slug"), profile_user.get("slug"),
+                profile_channel.get("username"), profile_user.get("username")
+            ].into_iter().flatten().filter_map(Value::as_str).map(str::trim).find(|value| !value.is_empty())
+                .map(str::to_ascii_lowercase).unwrap_or(kick_slug);
+            if avatar_url.is_empty() {
                 avatar_url = [
                     profile_user.get("profilepic"), profile_user.get("profile_pic"), profile_user.get("profile_picture"), profile_user.get("avatar"),
                     profile_channel.get("profilepic"), profile_channel.get("profile_pic"), profile_data.get("profilepic"), profile_data.get("profile_pic")
@@ -1482,7 +1742,7 @@ impl AppState {
             inner.kick_user_id = id.clone();
             inner.config.kick_username = username.clone();
             inner.config.kick_user_id = id.clone();
-            inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"avatar_url":avatar_url,"error":""});
+            inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"slug":kick_slug,"avatar_url":avatar_url,"error":""});
             inner.kick_auth_state = "completed".to_string();
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
@@ -1500,6 +1760,9 @@ impl AppState {
         }
         if let Err(error) = self.refresh_kick_drops().await {
             self.log("WARNING", format!("Kick: ошибка загрузки Drops: {}", error)).await;
+        }
+        if let Err(error) = self.refresh_kick_badges().await {
+            self.log("WARNING", format!("Kick: не удалось обновить значки профиля: {}", error)).await;
         }
         self.persist().await?;
         self.emit_state().await;
@@ -2294,6 +2557,9 @@ impl AppState {
         }
         let _ = self.persist().await;
         self.emit_state().await;
+        if let Err(error) = self.refresh_twitch_badges().await {
+            self.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
+        }
     }
 
     async fn refresh_profiles(&self) -> Result<(), String> {
@@ -4640,6 +4906,87 @@ fn load_cached_images(config: &PersistedConfig) -> HashMap<String, String> {
     images
 }
 
+fn badge_cache_dir() -> PathBuf {
+    app_dir().join("cache").join("badges")
+}
+
+fn badge_cache_metadata_path(platform: &str, owner_id: &str) -> PathBuf {
+    let safe_platform = if platform == "kick" { "kick" } else { "twitch" };
+    let safe_owner = owner_id.chars().filter(|value| value.is_ascii_alphanumeric()).collect::<String>();
+    badge_cache_dir().join(format!("{}-{}.json", safe_platform, safe_owner))
+}
+
+fn badge_cache_image_filename(url: &str) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in url.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}.bin", hash)
+}
+
+fn load_cached_badges(platform: &str, owner_id: &str) -> Vec<Value> {
+    if owner_id.is_empty() {
+        return Vec::new();
+    }
+    let metadata = match fs::read(badge_cache_metadata_path(platform, owner_id)).ok().and_then(|data| serde_json::from_slice::<Value>(&data).ok()) {
+        Some(value) => value,
+        None => return Vec::new()
+    };
+    if metadata.get("owner_id").and_then(Value::as_str) != Some(owner_id) {
+        return Vec::new();
+    }
+    let mut badges = metadata.get("badges").and_then(Value::as_array).cloned().unwrap_or_default();
+    for badge in badges.iter_mut() {
+        let filename = badge.get("cache_file").and_then(Value::as_str).unwrap_or_default().to_string();
+        if filename.len() != 20 || !filename.ends_with(".bin") || !filename[..16].chars().all(|value| value.is_ascii_hexdigit()) {
+            continue;
+        }
+        let mime = badge.get("image_mime").and_then(Value::as_str).unwrap_or_default().to_string();
+        if !mime.starts_with("image/") {
+            continue;
+        }
+        let bytes = match fs::read(badge_cache_dir().join(filename)) {
+            Ok(value) if !value.is_empty() && value.len() <= 2 * 1024 * 1024 => value,
+            _ => continue
+        };
+        if let Some(object) = badge.as_object_mut() {
+            object.insert("image_data_url".to_string(), Value::String(format!("data:{};base64,{}", mime, STANDARD.encode(bytes))));
+        }
+    }
+    badges
+}
+
+fn collect_kick_badge_items(value: &Value) -> Vec<Value> {
+    fn walk(value: &Value, output: &mut Vec<Value>, depth: usize) {
+        if depth > 8 {
+            return;
+        }
+        match value {
+            Value::Object(object) => {
+                for (key, nested) in object {
+                    let normalized = key.to_ascii_lowercase();
+                    if ["badges", "badges_v2", "badgesv2"].contains(&normalized.as_str()) {
+                        if let Some(items) = nested.as_array() {
+                            output.extend(items.iter().cloned());
+                        }
+                    }
+                    walk(nested, output, depth + 1);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    walk(item, output, depth + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut output = Vec::new();
+    walk(value, &mut output, 0);
+    output
+}
+
 fn load_config() -> PersistedConfig {
     let path = config_path();
     match fs::read(path).ok().and_then(|data| serde_json::from_slice::<PersistedConfig>(&data).ok()) {
@@ -5821,7 +6168,7 @@ async fn kick_login_poll(state: State<'_, AppState>) -> Result<Value, String> {
 
 #[tauri::command]
 async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
-    {
+    let badge_owner = {
         let mut inner = state.inner.lock().await;
         if inner.farm_running || inner.kick_farm_running {
             return Err("Сначала останови фарм.".to_string());
@@ -5833,6 +6180,7 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         inner.config.kick_username.clear();
         inner.config.kick_user_id.clear();
         inner.kick_account_profile = Value::Null;
+        inner.kick_badges.clear();
         inner.kick_auth_code.clear();
         inner.kick_auth_uuid.clear();
         inner.kick_auth_url.clear();
@@ -5859,7 +6207,9 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         for login in logins {
             inner.profiles.insert(login.clone(), ChannelProfile::new(&login));
         }
-    }
+        inner.kick_user_id.clone()
+    };
+    let _ = fs::remove_file(badge_cache_metadata_path("kick", &badge_owner));
     let _ = fs::remove_file(app_dir().join("kick.session"));
     state.persist().await?;
     state.log("INFO", "Аккаунт Kick отключён.").await;
@@ -5885,6 +6235,7 @@ async fn twitch_login_start(username: String, state: State<'_, AppState>) -> Res
             return Err("Уже выполняется авторизация Twitch.".to_string());
         }
         if inner.config.username != username {
+            inner.twitch_badges.clear();
             inner.token.clear();
             inner.refresh_token.clear();
             inner.user_id.clear();
@@ -6077,18 +6428,20 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
 
 #[tauri::command]
 async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
-    let (username, session_file) = {
+    let (username, session_file, badge_owner) = {
         let mut inner = state.inner.lock().await;
         if inner.farm_running {
             return Err("Останови фарм перед отключением Twitch.".to_string());
         }
         let username = inner.config.username.clone();
         let session_file = token_path_for_username(&username);
+        let badge_owner = inner.user_id.clone();
         inner.token.clear();
         inner.refresh_token.clear();
         inner.user_id.clear();
         inner.scopes.clear();
         inner.account_profile = Value::Null;
+        inner.twitch_badges.clear();
         inner.avatar_cache.clear();
         inner.config.username.clear();
         inner.config.cached_profiles.clear();
@@ -6118,8 +6471,9 @@ async fn twitch_logout(state: State<'_, AppState>) -> Result<Value, String> {
         inner.rotation_cursor = 0;
         inner.device_id = Uuid::new_v4().simple().to_string();
         inner.client_session = Uuid::new_v4().simple().to_string();
-        (username, session_file)
+        (username, session_file, badge_owner)
     };
+    let _ = fs::remove_file(badge_cache_metadata_path("twitch", &badge_owner));
     if !username.is_empty() {
         let _ = fs::remove_file(session_file);
     }
