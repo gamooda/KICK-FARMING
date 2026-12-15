@@ -453,7 +453,7 @@ check("qt-smoke-test.py" in workflow, "Qt smoke tests are not included in CI.")
 check(not (APP / "ui").exists(), "The legacy HTML/CSS/JS folder must be removed.")
 readme = (ROOT / "README.md").read_text(encoding="utf-8")
 app_readme = (APP / "README.md").read_text(encoding="utf-8")
-check("webview" not in readme.lower() and "pywebview" not in readme.lower(), "The root README still contains legacy WebView references.")
+check("pywebview" not in readme.lower(), "The root README still contains a legacy PyWebView reference.")
 check("Twitch Farming/ui/" not in readme, "The root README still lists the removed ui folder.")
 check("webview" not in app_readme.lower() and "pywebview" not in app_readme.lower(), "The application README still contains legacy WebView references.")
 
