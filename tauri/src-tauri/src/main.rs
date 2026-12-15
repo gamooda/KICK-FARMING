@@ -800,6 +800,7 @@ impl AppState {
         let mut kick_account_profile = json!({
             "login":inner.kick_account_profile.get("login").cloned().unwrap_or(Value::Null),
             "slug":inner.kick_account_profile.get("slug").cloned().unwrap_or(Value::Null),
+            "channel_id":inner.kick_account_profile.get("channel_id").cloned().unwrap_or(Value::Null),
             "display_name":inner.kick_account_profile.get("display_name").cloned().unwrap_or(Value::Null),
             "avatar_url":inner.kick_account_profile.get("avatar_url").cloned().unwrap_or(Value::Null)
         });
@@ -981,6 +982,9 @@ impl AppState {
             let image_path = directory.join(&filename);
             let mut mime = badge.get("image_mime").and_then(Value::as_str).unwrap_or_default().to_string();
             let mut bytes = fs::read(&image_path).ok().filter(|value| !value.is_empty() && value.len() <= 2 * 1024 * 1024);
+            if mime.is_empty() {
+                mime = fs::read_to_string(image_path.with_extension("mime")).unwrap_or_default();
+            }
             if bytes.is_none() {
                 if platform == "kick" {
                     if let Ok(response) = self.kick_http.get(&image_url)
@@ -1025,6 +1029,7 @@ impl AppState {
                 continue;
             }
             let _ = write_atomic(&image_path, &data);
+            let _ = write_atomic(&image_path.with_extension("mime"), mime.as_bytes());
             if let Some(object) = badge.as_object_mut() {
                 object.insert("cache_file".to_string(), Value::String(filename));
                 object.insert("image_mime".to_string(), Value::String(mime.clone()));
@@ -1112,13 +1117,14 @@ impl AppState {
     }
 
     async fn refresh_kick_badges(&self) -> Result<(), String> {
-        let (token, user_id, username, slug) = {
+        let (token, user_id, username, slug, channel_id) = {
             let inner = self.inner.lock().await;
             (
                 inner.kick_token.clone(),
                 inner.kick_user_id.clone(),
                 inner.kick_username.clone(),
-                inner.kick_account_profile.get("slug").and_then(Value::as_str).unwrap_or_default().to_string()
+                inner.kick_account_profile.get("slug").and_then(Value::as_str).unwrap_or_default().to_string(),
+                inner.kick_account_profile.get("channel_id").and_then(Value::as_str).unwrap_or_default().to_string()
             )
         };
         if token.is_empty() || user_id.is_empty() {
@@ -1129,13 +1135,16 @@ impl AppState {
             self.inner.lock().await.kick_badges = cached;
             self.emit_state().await;
         }
-        let safe_id: String = url::form_urlencoded::byte_serialize(user_id.as_bytes()).collect();
+        let safe_channel_id: String = url::form_urlencoded::byte_serialize(channel_id.as_bytes()).collect();
         let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
         let safe_slug: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
-        let endpoints = [
-            format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_id, safe_username),
-            format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_slug, safe_username)
-        ];
+        let mut endpoints = Vec::new();
+        if !safe_channel_id.is_empty() {
+            endpoints.push(format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_channel_id, safe_username));
+        }
+        if !safe_slug.is_empty() {
+            endpoints.push(format!("{}/api/v2/channels/{}/users/{}", KICK_MAIN, safe_slug, safe_username));
+        }
         let mut payload = None;
         let mut last_error = String::new();
         for endpoint in endpoints {
@@ -1718,12 +1727,14 @@ impl AppState {
         let mut kick_slug = user.get("slug").or_else(|| user.get("username")).and_then(Value::as_str)
             .map(|value| value.trim().to_ascii_lowercase()).filter(|value| !value.is_empty())
             .unwrap_or_else(|| username.to_ascii_lowercase().replace('_', "-"));
+        let mut kick_channel_id = String::new();
         let safe_username: String = url::form_urlencoded::byte_serialize(username.as_bytes()).collect();
         let profile_url = format!("{}/api/v2/channels/{}/info", KICK_MAIN, safe_username);
         if let Ok(profile_payload) = self.kick_request(&token, Method::GET, &profile_url, None).await {
             let profile_data = profile_payload.get("data").filter(|value| value.is_object()).unwrap_or(&profile_payload);
             let profile_user = profile_data.get("user").filter(|value| value.is_object()).unwrap_or(&Value::Null);
             let profile_channel = profile_data.get("channel").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            kick_channel_id = profile_channel.get("id").or_else(|| profile_data.get("channel_id")).map(value_to_string).filter(|value| !value.is_empty()).unwrap_or_default();
             kick_slug = [
                 profile_channel.get("slug"), profile_data.get("slug"), profile_user.get("slug"),
                 profile_channel.get("username"), profile_user.get("username")
@@ -1742,7 +1753,7 @@ impl AppState {
             inner.kick_user_id = id.clone();
             inner.config.kick_username = username.clone();
             inner.config.kick_user_id = id.clone();
-            inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"slug":kick_slug,"avatar_url":avatar_url,"error":""});
+            inner.kick_account_profile = json!({"loaded":true,"platform":"kick","display_name":username,"slug":kick_slug,"channel_id":kick_channel_id,"avatar_url":avatar_url,"error":""});
             inner.kick_auth_state = "completed".to_string();
             inner.kick_auth_error.clear();
             inner.kick_auth_expires_at = 0;
@@ -4939,7 +4950,7 @@ fn load_cached_badges(platform: &str, owner_id: &str) -> Vec<Value> {
     let mut badges = metadata.get("badges").and_then(Value::as_array).cloned().unwrap_or_default();
     for badge in badges.iter_mut() {
         let filename = badge.get("cache_file").and_then(Value::as_str).unwrap_or_default().to_string();
-        if filename.len() != 20 || !filename.ends_with(".bin") || !filename[..16].chars().all(|value| value.is_ascii_hexdigit()) {
+        if filename.len() != 20 || !filename.ends_with(".bin") || !filename.get(..16).map(|value| value.chars().all(|character| character.is_ascii_hexdigit())).unwrap_or(false) {
             continue;
         }
         let mime = badge.get("image_mime").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -6173,6 +6184,7 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         if inner.farm_running || inner.kick_farm_running {
             return Err("Сначала останови фарм.".to_string());
         }
+        let badge_owner = inner.kick_user_id.clone();
         inner.kick_token.clear();
         inner.kick_username.clear();
         inner.kick_user_id.clear();
@@ -6207,7 +6219,7 @@ async fn kick_logout(state: State<'_, AppState>) -> Result<Value, String> {
         for login in logins {
             inner.profiles.insert(login.clone(), ChannelProfile::new(&login));
         }
-        inner.kick_user_id.clone()
+        badge_owner
     };
     let _ = fs::remove_file(badge_cache_metadata_path("kick", &badge_owner));
     let _ = fs::remove_file(app_dir().join("kick.session"));
