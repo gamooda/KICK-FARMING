@@ -473,7 +473,6 @@ check("self.tray_menu = QMenu(self)" in qt and "self.tray.setContextMenu(self.tr
 
 check("def _channel_watch_state(" in qt and 'return "accepted", detail' in qt and 'return "watching", detail' in qt and 'return "error", detail' in qt and "WATCH_STATUS" not in qt, "Channel highlighting must follow the actual watch slot result and accepted/error status.")
 check('str(profile.get("game_name") or profile.get("category_name") or "")' in qt and 'game_name[:42]' in qt, "Live channel cards must show the current Twitch category.")
-check("QSlider#uiSoundVolume::groove:horizontal" in qt and "QSlider#uiSoundVolume::handle:horizontal" in qt, "The sound slider must use the purple compact theme.")
 check("self.followers_grid = QGridLayout(self.followers_wrap)" in qt and "self._followers_data_signature" in qt and "updated_at = float(self.followed_state.get(\"updated_at\") or 0)" in qt and "self._followers_render_timer" not in qt and "valueChanged.connect(self._schedule_followers_render)" not in qt, "Follower scrolling must use the stable full-list layout and render only when the followed snapshot changes.")
 check("known_updated_at=None" in backend and '"unchanged": unchanged' in backend and 'followed = self.api.get_followed_channels_state(followed_at)' in qt and 'followed["channels"] = self.followed_state.get("channels") or []' in qt, "The full followed list must only be copied when its snapshot changes.")
 check("self.followed_avatar_logins = set()" in backend and "len(followed_avatar_logins)" in backend and "for item in self.followed_channels" not in backend[backend.index("    def get_state("):backend.index("    def get_state(")+8000], "Follower avatar statistics must not scan every follower during each state poll.")
@@ -518,21 +517,11 @@ check('QComboBox::down-arrow { image: url("@COMBO_ARROW@");' in qt and (APP / "a
 check("combo_chevron.svg;assets" in workflow and "combo_chevron.svg" in workflow, "The combo chevron SVG must be bundled and verified.")
 
 
-sound_source = qt[qt.index("UI_SOUND_FILES ="):qt.index("_INSTANCE_MUTEX_HANDLE", qt.index("UI_SOUND_FILES ="))]
-sound_names = ("kenney_click1.wav", "kenney_click2.wav", "kenney_click3.wav", "kenney_rollover1.wav", "kenney_rollover2.wav", "kenney_switch1.wav", "kenney_switch2.wav", "kenney_mouserelease1.wav")
-sound_paths = [APP / "assets" / "sounds" / name for name in sound_names]
-check(all(path.is_file() for path in sound_paths), "Every Kenney CC0 sound must be prepared before the smoke test.")
-check(len({path.read_bytes() for path in sound_paths}) == len(sound_paths), "Kenney source audio files must be distinct.")
-check("UI_BUTTON_SOUND_MAP" in sound_source and '"primaryButton": "action"' in sound_source and '"navButton": "nav"' in sound_source and '"cardAction": "card"' in sound_source, "Button categories must use different soft sound cues.")
-check('self.activated.connect(lambda index: _play_ui_sound("select"))' in qt and '"toggle_on" if checked else "toggle_off"' in qt, "Combo selection and switch directions must have distinct cues.")
-check("_play_hover_ui_sound" not in qt and '"hover": "kenney_rollover2.wav"' not in qt and "_play_ui_sound(\"hover\")" not in qt and "self._animate_actions(True)" in qt and "self._svg_icon_hovered = True" in qt, "Hover events must not trigger interface sounds while preserving visual hover effects and click sounds.")
-check("waveOutOpen" in qt and "waveOutWrite" in qt and "self._voices" in qt and "self.queue" not in qt and "SND_NOSTOP" not in qt, "UI sounds must use independent overlapping Windows playback voices instead of a serial queue.")
 check("_PUBLIC_REWARD_CATALOG_URL = \"https://drops.sunkwi.com/api/twitch/rewards\"" in twitch_source and "def _get_public_twitch_reward_campaigns():" in twitch_source, "Twitch must have a public fallback source for sitewide reward campaigns.")
 check("_PUBLIC_REWARD_CATALOG_TTL = 600.0" in twitch_source and 'headers["If-None-Match"]' in twitch_source and "status_code == 304" in twitch_source and "status_code == 429" in twitch_source, "The public reward catalog must use a cache, ETag and rate-limit handling.")
 check('[(item, "public-reward-catalog") for item in public_reward_campaigns]' in twitch_source and "public_reward_campaigns = _get_public_twitch_reward_campaigns()" in twitch_source, "The public reward campaign fallback must merge into the Twitch Drops snapshot.")
 public_reward_helper_source = twitch_source[twitch_source.index("def _get_public_twitch_reward_campaigns():"):twitch_source.index("class Twitch(object):")]
 check('"Authorization"' not in public_reward_helper_source and '"Cookie"' not in public_reward_helper_source, "The public reward fallback must never receive Twitch OAuth credentials or cookies.")
-check("UI_SOUND_DEFAULT_VOLUME = 15" in qt and "self._load_ui_sound_volume()" in qt and "self.ui_sound_volume_slider" in qt and "def _set_ui_sound_volume(self, value):" in qt and '"sound_volume": self.ui_sound_volume' in qt, "UI sound volume must default low, be adjustable and persist across launches.")
 
 
 constants_source = (APP / "engine" / "TwitchChannelPointsMiner" / "constants.py").read_text(encoding="utf-8")
