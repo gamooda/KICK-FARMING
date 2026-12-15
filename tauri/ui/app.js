@@ -498,6 +498,45 @@ if (!state.backendReady) showToast(String(error));
 }
 }
 
+
+function renderUpdateProgress(payload) {
+if (!payload) return;
+const panel = document.getElementById("updateProgress");
+const bar = document.getElementById("updateProgressBar");
+const percent = document.getElementById("updateProgressPercent");
+const label = document.getElementById("updateProgressLabel");
+const meta = document.getElementById("updateProgressMeta");
+if (!panel || !bar || !percent || !label || !meta) return;
+const value = Math.max(0,Math.min(100,Number(payload.percent || 0)));
+const mb = bytes => (Number(bytes || 0) / 1048576).toFixed(1) + " МБ";
+panel.hidden = false;
+bar.style.width = value + "%";
+percent.textContent = Math.round(value) + "%";
+if (payload.phase === "download") {
+bar.classList.remove("error");
+label.textContent = "Скачивание обновления";
+meta.textContent = mb(payload.downloaded_bytes) + " / " + (Number(payload.total_bytes || 0) ? mb(payload.total_bytes) : "размер неизвестен");
+} else if (payload.phase === "extract") {
+bar.classList.remove("error");
+label.textContent = "Распаковка и проверка EXE";
+meta.textContent = "Архив " + mb(payload.downloaded_bytes) + " / " + (Number(payload.total_bytes || 0) ? mb(payload.total_bytes) : "—") + " · EXE " + mb(payload.extracted_bytes) + " / " + mb(payload.extracted_total_bytes);
+} else if (payload.phase === "replace") {
+label.textContent = "Подготовка тихой замены приложения";
+meta.textContent = "Загрузка и распаковка завершены";
+} else if (payload.phase === "restarting") {
+label.textContent = "Перезапуск приложения";
+meta.textContent = "Установка завершена · " + String(payload.message || "");
+} else if (payload.phase === "error") {
+label.textContent = "Ошибка обновления";
+meta.textContent = String(payload.message || "Не удалось установить обновление.");
+bar.classList.add("error");
+document.getElementById("installUpdate").disabled = false;
+} else {
+label.textContent = String(payload.message || "Обновление");
+meta.textContent = "";
+}
+}
+
 async function initializeBackend() {
 if (!window.__TAURI__ || !window.__TAURI__.core) {
 showToast("Приложение должно запускаться через Twitch Farming.exe.");
@@ -505,6 +544,7 @@ return;
 }
 if (window.__TAURI__.event && window.__TAURI__.event.listen) {
 await window.__TAURI__.event.listen("backend-state",event => applyBackendState(event.payload));
+await window.__TAURI__.event.listen("update-progress",event => renderUpdateProgress(event.payload));
 await window.__TAURI__.event.listen("backend-delta",event => applyBackendDelta(event.payload));
 await window.__TAURI__.event.listen("backend-channels",event => {
 const payload = event.payload || {};
@@ -726,7 +766,7 @@ const statusClass = isLive ? "live-badge" : "offline-badge";
 const statusTitle = statusError ? ' title="' + escapeHTML(statusError) + '"' : "";
 const topBadge = '<span class="' + statusClass + '"' + statusTitle + '>' + escapeHTML(statusText) + '</span>';
 const queueBadge = !loading && slotIndex < 0 && channel.queued ? '<span class="queue-badge" title="' + T("queueTooltip") + '">' + T("queued") + '</span>' : "";
-const visit = '<button class="card-action" data-action="visit" data-id="' + escapeHTML(channel.id) + '" title="' + T("openChannel") + '">' + svgIcon("external") + '</button>';
+const visit = '<button type="button" class="card-action" data-action="visit" data-id="' + escapeHTML(channel.id) + '" title="' + T("openChannel") + '">' + svgIcon("external") + '</button>';
 const editActions = '<button class="card-action" data-action="move" data-id="' + escapeHTML(channel.id) + '" title="' + T("moveCard") + '">' + svgIcon("swap") + '</button><button class="card-action" data-action="edit" data-id="' + escapeHTML(channel.id) + '" title="' + T("editChannel") + '">' + svgIcon("settings") + '</button><button class="card-action danger" data-action="remove" data-id="' + escapeHTML(channel.id) + '" title="' + T("remove") + '">' + svgIcon("trash") + '</button>';
 const platformBadge = '<span class="platform-badge ' + (channelPlatform === "kick" ? "kick" : "twitch") + '">' + (channelPlatform === "kick" ? "KICK" : "TWITCH") + '</span>';
 const actions = '<div class="card-actions">' + visit + (state.running ? "" : editActions) + '</div>';
@@ -1866,16 +1906,20 @@ if (install) install.hidden = true;
 });
 const installUpdate = document.getElementById("installUpdate");
 if (installUpdate) installUpdate.addEventListener("click",async () => {
-if (state.running) {
+if (isFarmActive()) {
 showToast("Останови фарм перед установкой обновления.");
 return;
 }
 installUpdate.disabled = true;
+const progress = document.getElementById("updateProgress");
+if (progress) {progress.hidden = false;progress.classList.remove("error");}
+renderUpdateProgress({phase:"download",percent:0,downloaded_bytes:0,total_bytes:0});
 try {
 const result = await invokeBackend("install_update");
 if (!result || !result.restarting) throw new Error("Установщик обновления не запущен.");
 } catch (error) {
 installUpdate.disabled = false;
+renderUpdateProgress({phase:"error",percent:Number(document.getElementById("updateProgressPercent")?.textContent?.replace("%","") || 0),message:String(error)});
 showToast(String(error));
 }
 });
@@ -1911,7 +1955,12 @@ const id = actionButton.dataset.id;
 const action = actionButton.dataset.action;
 if (action === "visit") {
 const channel = state.channels.find(item => item.id === id);
-if (channel) window.open((channel.platform === "kick" ? "https://kick.com/" + encodeURIComponent(String(channel.login).replace(/^kick:/,"")) : "https://twitch.tv/" + encodeURIComponent(channel.login)),"_blank","noopener");
+if (channel) {
+event.preventDefault();
+event.stopPropagation();
+try {await invokeBackend("open_channel_in_browser",{login:channel.login,platform:channel.platform || (String(channel.login).startsWith("kick:") ? "kick" : "twitch")});}
+catch (error) {showToast(String(error),"error");}
+}
 }
 if (action === "move") await moveChannel(id);
 if (action === "edit") openEditChannel(id);

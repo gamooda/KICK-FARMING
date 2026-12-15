@@ -12,6 +12,8 @@ tauri-build = { version = "2" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-clipboard-manager = "2"
+self-replace = "1.5.1"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"

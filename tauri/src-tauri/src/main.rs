@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Mutex;
 use tokio::time::{interval, sleep};
 use tokio_tungstenite::{connect_async, tungstenite::{client::IntoClientRequest, http::HeaderValue, Message}};
@@ -5396,8 +5398,54 @@ async fn check_updates(state: State<'_, AppState>) -> Result<Value, String> {
     }))
 }
 
+
+#[tauri::command]
+fn open_channel_in_browser(login: String, platform: String, state: State<'_, AppState>) -> Result<Value, String> {
+    let platform = platform.trim().to_ascii_lowercase();
+    let login = login.trim().trim_start_matches('@').trim_start_matches("kick:").to_ascii_lowercase();
+    if login.is_empty() || login.len() > 50 {
+        return Err("Некорректный адрес канала.".to_string());
+    }
+    let valid = if platform == "kick" {
+        login.chars().all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+    } else {
+        login.len() <= 25 && login.chars().all(|character| character.is_ascii_alphanumeric() || character == '_')
+    };
+    if !valid {
+        return Err("Некорректное имя канала.".to_string());
+    }
+    let url = if platform == "kick" {
+        format!("https://kick.com/{}", login)
+    } else {
+        format!("https://www.twitch.tv/{}", login)
+    };
+    state.app.opener().open_url(url.clone(), None::<&str>).map_err(|error| format!("Не удалось открыть канал в системном браузере: {}", error))?;
+    Ok(json!({"ok":true,"url":url}))
+}
+
+fn emit_update_progress(state: &AppState, phase: &str, percent: u8, downloaded_bytes: u64, total_bytes: u64, extracted_bytes: u64, extracted_total_bytes: u64, message: &str) {
+    let _ = state.app.emit("update-progress", json!({
+        "phase":phase,
+        "percent":percent,
+        "downloaded_bytes":downloaded_bytes,
+        "total_bytes":total_bytes,
+        "extracted_bytes":extracted_bytes,
+        "extracted_total_bytes":extracted_total_bytes,
+        "message":message
+    }));
+}
+
 #[tauri::command]
 async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
+    let result = install_update_inner(&state).await;
+    if let Err(error) = &result {
+        emit_update_progress(&state, "error", 0, 0, 0, 0, 0, error);
+        state.log("ERROR", format!("Установка обновления: {}", error)).await;
+    }
+    result
+}
+
+async fn install_update_inner(state: &AppState) -> Result<Value, String> {
     let release = latest_tauri_release(&state.http).await?;
     let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or_default().to_string();
     if release_number(&tag) <= release_number(&current_release_tag()) {
@@ -5407,63 +5455,103 @@ async fn install_update(state: State<'_, AppState>) -> Result<Value, String> {
     let response = state.http.get(&asset_url)
         .header("Accept", "application/octet-stream")
         .header("User-Agent", "Twitch-Farming-Updater/1.0")
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(300))
         .send().await.map_err(|error| format!("Не удалось скачать обновление: {}", error))?;
     if !response.status().is_success() {
         return Err(format!("GitHub вернул HTTP {} при скачивании обновления.", response.status()));
     }
-    let archive = response.bytes().await.map_err(|error| error.to_string())?;
-    if archive.len() < 100_000 || archive.len() > 250 * 1024 * 1024 || !archive.starts_with(b"PK\x03\x04") {
-        return Err("Скачанный ZIP-архив не прошёл проверку.".to_string());
+    let total_bytes = response.content_length().unwrap_or(0);
+    if total_bytes > 250 * 1024 * 1024 {
+        return Err("Размер обновления превышает допустимый предел 250 МБ.".to_string());
     }
+    let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let exe_dir = current_exe.parent().ok_or("Не удалось определить папку приложения.")?;
+    let archive_path = exe_dir.join(".Twitch.Farming.update.zip");
+    let staged_exe = exe_dir.join(".Twitch.Farming.update.exe");
+    let _ = fs::remove_file(&archive_path);
+    let _ = fs::remove_file(&staged_exe);
+    let mut archive_file = tokio::fs::File::create(&archive_path).await.map_err(|error| format!("Не удалось создать файл обновления: {}", error))?;
+    let mut downloaded_bytes = 0u64;
+    emit_update_progress(state, "download", 0, 0, total_bytes, 0, 0, "");
+    let mut response = response;
+    while let Some(chunk) = response.chunk().await.map_err(|error| format!("Ошибка потока загрузки обновления: {}", error))? {
+        downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+        if downloaded_bytes > 250 * 1024 * 1024 {
+            return Err("Размер скачанного архива превышает 250 МБ.".to_string());
+        }
+        archive_file.write_all(&chunk).await.map_err(|error| format!("Не удалось записать архив обновления: {}", error))?;
+        let percent = if total_bytes > 0 {
+            ((downloaded_bytes.saturating_mul(85) / total_bytes).min(85)) as u8
+        } else {
+            0
+        };
+        emit_update_progress(state, "download", percent, downloaded_bytes, total_bytes, 0, 0, "");
+    }
+    archive_file.flush().await.map_err(|error| format!("Не удалось завершить запись архива: {}", error))?;
+    drop(archive_file);
+    if downloaded_bytes < 100_000 {
+        return Err("Скачанный ZIP-архив слишком мал или пуст.".to_string());
+    }
+    emit_update_progress(state, "extract", 85, downloaded_bytes, total_bytes, 0, 0, "");
+    let archive_source = fs::File::open(&archive_path).map_err(|error| format!("Не удалось открыть ZIP-архив: {}", error))?;
+    let mut archive = zip::ZipArchive::new(archive_source).map_err(|error| format!("ZIP-архив повреждён: {}", error))?;
+    let exe_index = (0..archive.len()).find(|index| {
+        archive.by_index(*index).map(|entry| !entry.is_dir() && entry.name().rsplit('/').next() == Some("Twitch.Farming.exe")).unwrap_or(false)
+    }).ok_or("В ZIP-архиве отсутствует Twitch.Farming.exe.")?;
+    let mut entry = archive.by_index(exe_index).map_err(|error| format!("Не удалось прочитать EXE из ZIP: {}", error))?;
+    let extracted_total_bytes = entry.size();
+    if extracted_total_bytes < 1024 * 1024 || extracted_total_bytes > 250 * 1024 * 1024 {
+        return Err("Размер EXE внутри архива не прошёл проверку.".to_string());
+    }
+    let mut staged_file = fs::File::create(&staged_exe).map_err(|error| format!("Не удалось создать временный EXE: {}", error))?;
+    let mut buffer = vec![0u8; 128 * 1024];
+    let mut extracted_bytes = 0u64;
+    loop {
+        let read = entry.read(&mut buffer).map_err(|error| format!("Ошибка распаковки EXE: {}", error))?;
+        if read == 0 {
+            break;
+        }
+        staged_file.write_all(&buffer[..read]).map_err(|error| format!("Не удалось записать новый EXE: {}", error))?;
+        extracted_bytes = extracted_bytes.saturating_add(read as u64);
+        let percent = 85 + ((extracted_bytes.saturating_mul(12) / extracted_total_bytes).min(12)) as u8;
+        emit_update_progress(state, "extract", percent, downloaded_bytes, total_bytes, extracted_bytes, extracted_total_bytes, "");
+    }
+    staged_file.flush().map_err(|error| format!("Не удалось завершить распаковку EXE: {}", error))?;
+    staged_file.sync_all().map_err(|error| format!("Не удалось сохранить новый EXE: {}", error))?;
+    drop(staged_file);
+    drop(entry);
+    drop(archive);
+    if extracted_bytes != extracted_total_bytes {
+        return Err("Распакованный EXE имеет неполный размер.".to_string());
+    }
+    let mut staged_check = fs::File::open(&staged_exe).map_err(|error| error.to_string())?;
+    let mut signature = [0u8; 2];
+    staged_check.read_exact(&mut signature).map_err(|error| error.to_string())?;
+    if signature != *b"MZ" {
+        return Err("EXE внутри ZIP-архива не прошёл проверку сигнатуры.".to_string());
+    }
+    emit_update_progress(state, "replace", 98, downloaded_bytes, total_bytes, extracted_bytes, extracted_total_bytes, "");
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
-        let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
-        let update_dir = app_dir().join("update");
-        fs::create_dir_all(&update_dir).map_err(|error| error.to_string())?;
-        let archive_path = update_dir.join("Twitch.Farming.zip");
-        fs::write(&archive_path, &archive).map_err(|error| error.to_string())?;
-        let extraction_dir = update_dir.join("extracted");
-        let _ = fs::remove_dir_all(&extraction_dir);
-        fs::create_dir_all(&extraction_dir).map_err(|error| error.to_string())?;
-        let archive_arg = archive_path.to_string_lossy().replace('\'', "''");
-        let extraction_arg = extraction_dir.to_string_lossy().replace('\'', "''");
-        let output = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command"])
-            .arg(format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", archive_arg, extraction_arg))
-            .output().map_err(|error| format!("Не удалось распаковать обновление: {}", error))?;
-        if !output.status.success() {
-            return Err(format!("Не удалось распаковать ZIP-архив: {}", String::from_utf8_lossy(&output.stderr).trim()));
-        }
-        let staged_exe = extraction_dir.join("Twitch.Farming.exe");
-        let staged_bytes = fs::read(&staged_exe).map_err(|error| format!("В ZIP-архиве отсутствует Twitch.Farming.exe: {}", error))?;
-        if staged_bytes.len() < 1024 * 1024 || !staged_bytes.starts_with(b"MZ") {
-            return Err("EXE внутри ZIP-архива не прошёл проверку.".to_string());
-        }
-        let script_path = update_dir.join("install-update.cmd");
-        let current_path = current_exe.to_string_lossy().replace('"', "");
-        let staged_path = staged_exe.to_string_lossy().replace('"', "");
-        let script = format!(
-            "@echo off\r\nset PID={}\r\n:wait_for_app\r\ntasklist /FI \"PID eq %PID%\" | findstr /C:\"%PID%\" >nul\r\nif not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait_for_app)\r\ncopy /Y \"{}\" \"{}\" >nul\r\nif errorlevel 1 exit /b 1\r\nstart \"\" \"{}\"\r\ndel /F /Q \"{}\"\r\ndel /F /Q \"%~f0\"\r\n",
-            std::process::id(), staged_path, current_path, current_path, staged_path
-        );
-        fs::write(&script_path, script).map_err(|error| error.to_string())?;
-        let script_argument = script_path.to_string_lossy().to_string();
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", "/min", script_argument.as_str()])
-            .creation_flags(0x08000000)
-            .spawn().map_err(|error| format!("Не удалось запустить установщик обновления: {}", error))?;
-        state.log("INFO", format!("Установка обновления {} запущена. Приложение перезапустится.", tag)).await;
+        self_replace::self_replace(&staged_exe).map_err(|error| format!("Не удалось тихо заменить EXE: {}", error))?;
+        let _ = fs::remove_file(&staged_exe);
+        let _ = fs::remove_file(&archive_path);
+        let mut command = std::process::Command::new(&current_exe);
+        command.current_dir(exe_dir).creation_flags(0x08000000);
+        command.spawn().map_err(|error| format!("Новая версия установлена, но перезапуск не удался: {}", error))?;
+        emit_update_progress(state, "restarting", 100, downloaded_bytes, total_bytes, extracted_bytes, extracted_total_bytes, &tag);
+        state.log("SUCCESS", format!("Обновление {} установлено. Приложение перезапускается.", tag)).await;
         state.app.exit(0);
         Ok(json!({"ok":true,"restarting":true,"version":tag}))
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = archive;
+        let _ = (current_exe, exe_dir, staged_exe, archive_path, tag);
         Err("Автоматическая замена EXE доступна только в Windows.".to_string())
     }
 }
+
 
 #[tauri::command]
 async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
@@ -6529,6 +6617,7 @@ fn main() {
             get_app_state,
             get_runtime_state,
             check_updates,
+            open_channel_in_browser,
             install_update,
             open_twitch_activation,
             twitch_login_start,
