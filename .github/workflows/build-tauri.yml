@@ -46,6 +46,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "JavaScript validation failed." }
           Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "Tauri configuration validation failed." }
+          $html = Get-Content tauri/ui/index.html -Raw
+          if ($html.IndexOf('data-page="accounts"') -lt 0 -or $html.IndexOf('data-page="accounts"') -gt $html.IndexOf('data-page="channels"')) { throw "Accounts tab must be the first navigation entry." }
+          if ($html -notmatch '<section class="page active" id="page-channels"') { throw "Channels must remain the initial active page." }
+          if ($html -notmatch 'id="twitchBadgesGrid"' -or $html -notmatch 'id="kickBadgesGrid"') { throw "Account badge containers are missing." }
+          $settingsStart = $html.IndexOf('id="page-settings"')
+          $settingsEnd = $html.IndexOf('id="page-bets"')
+          if ($settingsStart -lt 0 -or $settingsEnd -le $settingsStart) { throw "Settings page boundaries are invalid." }
+          $settings = $html.Substring($settingsStart, $settingsEnd - $settingsStart)
+          if ($settings.Contains('id="twitchAvatar"') -or $settings.Contains('id="kickAvatar"')) { throw "Account controls must not remain in Settings." }
 
       - name: Validate Rust project
         shell: pwsh
