@@ -3561,7 +3561,6 @@ class MainWindow(QMainWindow):
         self.settings_language_combo.setMinimumWidth(110)
         language_row.addWidget(self.settings_language_combo)
         app_settings.layout().addLayout(language_row)
-        app_settings.layout().addLayout(sound_volume_row)
         self.app_setting_checks = {}
         app_labels = {
             "minimize_to_tray": "Сворачивать в трей",
