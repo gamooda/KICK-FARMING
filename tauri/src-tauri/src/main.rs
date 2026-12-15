@@ -3127,10 +3127,13 @@ impl AppState {
                 let inner = self.inner.lock().await;
                 channels.iter().filter_map(|login| inner.profiles.get(login).cloned()).collect::<Vec<_>>()
             };
-            let online = profiles.iter()
+            let mut online = profiles.iter()
                 .filter(|profile| profile.is_live && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
                 .cloned()
                 .collect::<Vec<_>>();
+            online.sort_by_key(|profile| {
+                channels.iter().position(|login| login.eq_ignore_ascii_case(&profile.login)).unwrap_or(usize::MAX)
+            });
             let (selected, old_selected, rotation_due, rotation_state_changed) = {
                 let mut inner = self.inner.lock().await;
                 let old_selected = inner.watch_slots.clone();
@@ -3141,7 +3144,7 @@ impl AppState {
                 let old_all_online = inner.rotation_all_online_in_slots;
                 let slot_limit = if enabled_categories.is_empty() { 2usize } else { 1usize };
                 let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(true);
-                let fixed_priorities = if claim_drops_enabled {
+                let fixed_priorities = if claim_drops_enabled && enabled_categories.is_empty() {
                     online.iter().find(|profile| {
                         !profile.game_id.is_empty() && inner.drops.iter().any(|campaign| {
                             campaign.platform == "twitch"
