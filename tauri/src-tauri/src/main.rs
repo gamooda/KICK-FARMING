@@ -2806,7 +2806,18 @@ impl AppState {
                 }
             }
             inner.watch_slots.clear();
-            inner.category_watch_slot = None;
+            inner.category_watch_slot = if run_twitch {
+                inner.config.categories.iter().find(|category| category.enabled).map(|category| json!({
+                    "category_id":category.id.clone(),
+                    "category_name":category.name.clone(),
+                    "image_url":category.image_url.clone(),
+                    "is_live":false,
+                    "login":"",
+                    "viewer_count":0
+                }))
+            } else {
+                None
+            };
             inner.kick_watch_slots.clear();
             inner.rotation_cursor = 0;
             inner.rotation_started_at = unix_now();
@@ -2967,7 +2978,7 @@ impl AppState {
                 }
                 last_profile = now;
             }
-            if !enabled_categories.is_empty() && now.saturating_sub(category_last_refresh) >= 20 {
+            if !enabled_categories.is_empty() && now.saturating_sub(category_last_refresh) >= 10 {
                 let force_rotate = category_profile.is_none() || now.saturating_sub(category_last_rotation) >= 120;
                 let current_category_id = category_watch_slot.as_ref().and_then(|value| value.get("category_id")).and_then(Value::as_str).unwrap_or_default().to_string();
                 let current_broadcast_id = category_profile.as_ref().map(|profile| profile.broadcast_id.clone()).unwrap_or_default();
@@ -3120,7 +3131,11 @@ impl AppState {
                     inner.status_text = status.to_string();
                 }
                 if selected.is_empty() {
-                    self.log("INFO", "Онлайн-стримеры не найдены. Ожидание эфиров.").await;
+                    if let Some(category) = category_profile.as_ref() {
+                        self.log("INFO", format!("Приоритетный слот 1 · фарм категории {} на @{}.", category.game_name, category.login)).await;
+                    } else {
+                        self.log("INFO", "Онлайн-стримеры не найдены. Ожидание эфиров.").await;
+                    }
                 } else {
                     let slot_text = selected.iter().enumerate()
                         .map(|(index, login)| format!("Слот {} · @{}", index + if enabled_categories.is_empty() { 1 } else { 2 }, login))

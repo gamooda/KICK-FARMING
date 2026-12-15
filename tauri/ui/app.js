@@ -721,7 +721,7 @@ const watchState = String(platformRunning ? channel.watchState || channel.watch_
 const cardState = ["watching","accepted","checking","error"].includes(watchState) ? " watch-" + watchState : "";
 const selected = state.selectedToMove === channel.id ? " selected" : "";
 const statusError = channel.error || channel.apiError || channel.api_error || "";
-const statusText = isLive ? "• " + T("live") : "• " + T("offline");
+const statusText = isLive ? T("live") : T("offline");
 const statusClass = isLive ? "live-badge" : "offline-badge";
 const statusTitle = statusError ? ' title="' + escapeHTML(statusError) + '"' : "";
 const topBadge = '<span class="' + statusClass + '"' + statusTitle + '>' + escapeHTML(statusText) + '</span>';
