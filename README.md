@@ -1,20 +1,19 @@
 <p align="center">
-  <img src="assets/logo.svg" width="88" height="88" alt="Twitch Farming — анимированный логотип">
+  <img src="assets/logo.svg" width="88" height="88" alt="Twitch Farming">
 </p>
 
 <h1 align="center">Twitch Farming</h1>
 
-<p align="center">Настольное приложение для автоматического сбора Channel Points, Twitch Drops и других доступных наград.</p>
+<p align="center">Портативное приложение для автоматического фарма Twitch Channel Points, Twitch Drops и Kick.</p>
 
 <p align="center">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11"></a>
-  <a href="https://doc.qt.io/qtforpython-6/"><img src="https://img.shields.io/badge/PySide6-Essentials-Qt6-41CD52?style=flat-square" alt="PySide6 Essentials with Qt6"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-555555?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11">
   <a href="https://github.com/gamooda/KICK-FARMING/releases/latest"><img src="https://img.shields.io/badge/Release-latest-8B5CF6?style=flat-square" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Rust-Tauri%20v2-CE8B48?style=flat-square&logo=rust&logoColor=white" alt="Rust and Tauri v2">
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-555555?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11">
 </p>
 
 <p align="center">
-  <a href="https://github.com/gamooda/KICK-FARMING/releases/latest">Скачать</a>
+  <a href="https://github.com/gamooda/KICK-FARMING/releases/latest">Скачать последнюю версию</a>
   ·
   <a href="#установка">Установка</a>
   ·
@@ -25,165 +24,131 @@
 
 ## Возможности
 
-- Автоматический сбор Channel Points на выбранных Twitch-каналах.
-- Подключение Kick без Developer App через QR-код: подтверждение в официальном мобильном приложении Kick и автоматическое сохранение сессии.
-- Автоматический фарм Kick Channel Points через WebSocket веб-плеера до двух эфиров одновременно; он запускается вместе с Twitch без дополнительного переключателя.
-- Единый список подписок Twitch и Kick с метками платформы и аватарами.
-- Отображение кампаний и наград Twitch Drops и Kick Drops.
-- Пользовательские иконки и названия валют каналов.
-- Автоматические ставки на прогнозы с настраиваемыми стратегиями.
-- Обработка рейдов, бонусов, моментов и серий просмотров.
-- Ручная сортировка каналов с сохранением приоритета.
-- Нативный интерфейс на PySide6-Essentials (Qt6), без браузерного движка.
-- Интерактивное обучение из шести шагов при первом входе: каналы, слоты просмотра, Drops, настройки и прогнозы.
-- Разные мягкие звуки для кнопок, навигации, переключателей, выбора, уведомлений и результатов действий; каждый имеет плавное начало и затухание.
-- Локальное хранение настроек и защищённых Twitch/Kick-сессий.
-
-## Tauri v2 — Rust backend
-
-В папке [`tauri/`](tauri/) находится приложение Rust + Tauri v2 с чистыми HTML, CSS и Vanilla JavaScript. В Rust перенесены Twitch OAuth с восстановлением DPAPI-сессии, Helix-профили и фолловеры, Channel Points и бонусные сундучки, PubSub, автоматический выбор двух эфиров, HLS/Spade minute-watched, Twitch Drops и Claim. Настройки, каналы и кэш сохраняются в `%APPDATA%/Twitch Farming/`. Тестовые Twitch-каналы и награды удалены. Python-версия в `Twitch Farming/` сохранена без изменений.
-
-Windows-сборка выполняется через [GitHub Actions](.github/workflows/build-tauri.yml). Release-профиль Rust использует `opt-level = "z"`, LTO, один codegen unit и strip. Приложение использует установленный в Windows WebView2 Runtime; установщик NSIS настроен на загрузку bootstrapper при необходимости.
-
-## Android
-
-Разработка Android-версии временно заморожена. Экспериментальные исходники и отключённые workflow сохранены в [`Archive/Android/`](Archive/Android/); они не участвуют в сборке Windows.
+- **Twitch OAuth.** Подключение Twitch через официальный поток авторизации OAuth с восстановлением сохранённой сессии.
+- **Kick TV-вход.** Подключение Kick через QR-код и шестизначный код: подтверждение выполняется в официальном мобильном приложении Kick.
+- **Защищённые сессии.** Токены и данные авторизации сохраняются локально с защитой Windows DPAPI.
+- **Бейджи профиля.** Отображение доступных пользовательских значков Twitch и Kick во вкладке «Аккаунты».
+- **Одновременный фарм двух платформ.** Два слота Twitch и два слота Kick. Первый слот Twitch имеет приоритет для целевого фарма Drops и выбранных категорий.
+- **Авторотация Twitch.** Автоматическое переключение каналов между слотами с учётом приоритета и доступности эфиров.
+- **Категории.** Поиск игр и категорий Twitch, добавление нужных игр в список приоритетного фарма Drops.
+- **Инвентарь Drops.** Просмотр кампаний Twitch и Kick, прогресса наград и доступных к получению Drops.
+- **Фолловеры.** Общий список подписок с платформой, аватарами и статусом прямого эфира; доступно добавление канала в фарм.
+- **Настройки.** Автосохранение параметров приложения, очистка кэша и управление автоматическими действиями. Переключатели, изменение каналов и другие конфликтующие операции блокируются во время активного фарма.
+- **Настройки прогнозов.** Выбор стратегии, лимитов, задержек, фильтров участников и пользовательских пресетов.
+- **События и журнал.** Отдельная лента событий и технический журнал с фильтрами по уровню и тексту.
+- **Системный трей.** Сворачивание приложения в трей и быстрый возврат в главное окно.
+- **Один экземпляр приложения.** Повторный запуск активирует уже открытое окно вместо запуска второй копии.
+- **Обновления.** Проверка GitHub Releases и тихая установка новой портативной версии со встроенным механизмом обновления.
 
 ## Скриншоты
 
+Интерфейс показан в тёмной теме. На изображениях используются демонстрационные данные, реальные аккаунты для создания скриншотов не подключались.
+
 <table>
   <tr>
-    <td width="50%" align="center">
-      <strong>Главный экран — каналы</strong><br><br>
-      <img src="assets/channels.png" alt="Главный экран каналов Twitch Farming" width="100%">
+    <td width="33%" align="center">
+      <strong>Аккаунты</strong><br><br>
+      <img src="assets/accounts.png" alt="Вкладка Аккаунты: подключения и бейджи Twitch и Kick" width="100%">
     </td>
-    <td width="50%" align="center">
-      <strong>Интерактивное обучение</strong><br><br>
-      <img src="assets/tutorial.png" alt="Первый шаг интерактивного обучения" width="100%">
+    <td width="33%" align="center">
+      <strong>Каналы</strong><br><br>
+      <img src="assets/channels.png" alt="Вкладка Каналы: слоты и список эфиров" width="100%">
+    </td>
+    <td width="33%" align="center">
+      <strong>Категории</strong><br><br>
+      <img src="assets/categories.png" alt="Вкладка Категории: поиск игр и целевой фарм Drops" width="100%">
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
+    <td width="33%" align="center">
       <strong>Инвентарь Drops</strong><br><br>
-      <img src="assets/drops.png" alt="Инвентарь Twitch и Kick Drops" width="100%">
+      <img src="assets/drops.png" alt="Кампании и прогресс наград Drops" width="100%">
     </td>
-    <td width="50%" align="center">
+    <td width="33%" align="center">
       <strong>Фолловеры</strong><br><br>
-      <img src="assets/followers.png" alt="Общий список подписок Twitch и Kick" width="100%">
+      <img src="assets/followers.png" alt="Список подписок Twitch и Kick" width="100%">
+    </td>
+    <td width="33%" align="center">
+      <strong>Настройки</strong><br><br>
+      <img src="assets/settings.png" alt="Настройки приложения и автоматизации" width="100%">
     </td>
   </tr>
   <tr>
-    <td width="50%" align="center">
-      <strong>Настройки приложения</strong><br><br>
-      <img src="assets/settings.png" alt="Настройки Twitch Farming" width="100%">
+    <td width="33%" align="center">
+      <strong>Настройки прогнозов</strong><br><br>
+      <img src="assets/prognosis.png" alt="Стратегии ставок и фильтры прогнозов" width="100%">
     </td>
-    <td width="50%" align="center">
-      <strong>Автоставки на прогнозах</strong><br><br>
-      <img src="assets/prognosis.png" alt="Настройки прогнозов" width="100%">
+    <td width="33%" align="center">
+      <strong>События и журнал</strong><br><br>
+      <img src="assets/events.png" alt="События и технический журнал" width="100%">
     </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Журнал событий</strong><br><br>
-      <img src="assets/events.png" alt="Журнал событий приложения" width="100%">
-    </td>
-    <td width="50%" align="center">
+    <td width="33%" align="center">
       <strong>О проекте</strong><br><br>
-      <img src="assets/about.png" alt="Информация о проекте и авторе" width="100%">
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <strong>Добавление каналов</strong><br><br>
-      <img src="assets/add-channels.png" alt="Диалог добавления Twitch и Kick каналов" width="100%">
-    </td>
-    <td width="50%" align="center">
-      <strong>Все шаги обучения</strong><br><br>
-      <a href="assets/tutorial/">Открыть папку со всеми шестью экранами обучения</a>
+      <img src="assets/about.png" alt="Информация о проекте Twitch Farming" width="100%">
     </td>
   </tr>
 </table>
 
-<details>
-  <summary>Все шесть шагов интерактивного обучения</summary>
-  <table>
-    <tr>
-      <td width="50%" align="center">
-        <strong>1. Добавление каналов</strong><br><br>
-        <img src="assets/tutorial/tutorial-01.png" alt="Обучение: добавление каналов" width="100%">
-      </td>
-      <td width="50%" align="center">
-        <strong>2. Слоты просмотра и ротация</strong><br><br>
-        <img src="assets/tutorial/tutorial-02.png" alt="Обучение: слоты и ротация" width="100%">
-      </td>
-    </tr>
-    <tr>
-      <td width="50%" align="center">
-        <strong>3. Целевой фарм Drops</strong><br><br>
-        <img src="assets/tutorial/tutorial-03.png" alt="Обучение: Drops" width="100%">
-      </td>
-      <td width="50%" align="center">
-        <strong>4. Настройки автоматизации</strong><br><br>
-        <img src="assets/tutorial/tutorial-04.png" alt="Обучение: настройки автоматизации" width="100%">
-      </td>
-    </tr>
-    <tr>
-      <td width="50%" align="center">
-        <strong>5. Автоставки на прогнозах</strong><br><br>
-        <img src="assets/tutorial/tutorial-05.png" alt="Обучение: прогнозы" width="100%">
-      </td>
-      <td width="50%" align="center">
-        <strong>6. Готово к запуску</strong><br><br>
-        <img src="assets/tutorial/tutorial-06.png" alt="Обучение: запуск фарма" width="100%">
-      </td>
-    </tr>
-  </table>
-</details>
-
 ## Установка
 
-### Готовая версия
-
 1. Откройте [последний релиз](https://github.com/gamooda/KICK-FARMING/releases/latest).
-2. Скачайте и распакуйте `Twitch.Farming.zip` в отдельную папку.
-3. Запустите `Twitch Farming.exe` из распакованной папки на Windows 10 или 11.
-4. Не отделяйте EXE от папки `_internal`: она содержит зависимости приложения и нужна для запуска и автообновления.
-5. При первом подключении введите логин Twitch и подтвердите авторизацию на официальной странице.
+2. Скачайте архив **\`Twitch.Farming.zip\`**.
+3. Распакуйте архив в отдельную папку, например \`C:\\Twitch Farming\\\`.
+4. Запустите **\`Twitch.Farming.exe\`** на Windows 10 или Windows 11.
+5. Не перемещайте EXE отдельно от рабочей папки. Приложение использует расположенную рядом папку \`cache/\`; при необходимости она создаётся автоматически.
 
-Интерфейс работает на Qt6; все необходимые компоненты для Windows-сборки уже включены в архив.
+Для работы нужен Microsoft Edge WebView2 Runtime. На большинстве современных установок Windows 10/11 он уже присутствует.
 
-**Внимание:** Kick-фарм использует undocumented внутренний WebSocket веб-плеера Kick, а не официальный публичный API. Kick может изменить этот протокол или ограничить аккаунт за автоматизацию. Используй на свой риск. Не передавай `session_token` другим людям.
+После запуска подключите Twitch через OAuth, а Kick — через QR-код. Для Kick откройте сканер QR-кодов в официальном приложении на телефоне и подтвердите вход. Не передавайте файлы сессий и данные авторизации другим людям.
 
-### Запуск из исходников
+## Структура проекта
 
-Требуются Git и Python 3.11.
+\`\`\`text
+KICK-FARMING/
+├── tauri/
+│   ├── src-tauri/
+│   │   ├── src/main.rs
+│   │   ├── Cargo.toml
+│   │   └── tauri.conf.json
+│   └── ui/
+│       ├── index.html
+│       ├── styles.css
+│       └── app.js
+├── assets/
+│   ├── logo.svg
+│   └── *.png
+├── .github/
+│   └── workflows/
+│       ├── build-tauri.yml
+│       └── publish-tauri-release.yml
+├── README.md
+└── LICENSE
+\`\`\`
 
-```powershell
+- \`tauri/src-tauri/\` — Rust backend, команды Tauri, работа с API, авторизация, фарм, хранение сессий и обновление.
+- \`tauri/ui/\` — интерфейс на чистом HTML, CSS и Vanilla JavaScript без React, Vue и других UI-фреймворков.
+- \`assets/\` — логотип и скриншоты актуальной версии интерфейса.
+- \`.github/workflows/\` — автоматическая проверка, сборка Windows EXE и публикация ZIP-релизов.
+
+## Сборка из исходников
+
+Для локальной сборки Windows понадобятся Git, Rust stable, Node.js, Microsoft C++ Build Tools с MSVC и WebView2 Runtime.
+
+\`\`\`powershell
 git clone https://github.com/gamooda/KICK-FARMING.git
-cd "KICK-FARMING/Twitch Farming"
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe app.py
-```
+cd KICK-FARMING
+npm install --global @tauri-apps/cli@^2
+cargo check --manifest-path tauri/src-tauri/Cargo.toml
+cd tauri
+tauri build --no-bundle
+\`\`\`
 
-Пароль Twitch приложение не запрашивает. Авторизация Twitch выполняется через официальный механизм Twitch. Для Kick нажми «Подключить Kick» и отсканируй QR-код камерой телефона. В официальном приложении Kick подтверди привязку — приложение автоматически получит сессию и сохранит её через Windows DPAPI. После добавления каналов Kick фарм запускается автоматически вместе с Twitch. Загрузка подписок и кампаний Kick Drops выполняется через внутренние, недокументированные API Kick; они могут измениться без предупреждения.
+Готовый EXE создаётся в \`tauri/src-tauri/target/release/twitch-farming.exe\`. Для пользователя публикуется портативный архив \`Twitch.Farming.zip\`.
 
-## Структура
-
-- `Twitch Farming/qt_app.py` — нативный интерфейс на PySide6-Essentials (Qt6).
-- `Twitch Farming/assets/ui_icons.png` — атлас логотипа и иконок интерфейса.
-- `Twitch Farming/backend.py` — авторизация, Twitch API, Drops, кэш и автообновление.
-- `Twitch Farming/engine/` — движок сбора Channel Points и обработки событий.
-- `Twitch Farming/requirements.txt` — Python-зависимости.
-- `assets/` — логотип и изображения для README.
-- `.github/` — CI, сборка Windows EXE и тесты.
-
-## Сборка
-
-Windows EXE собирается через GitHub Actions при изменениях в `Twitch Farming/`. Готовые версии публикуются в [Releases](https://github.com/gamooda/KICK-FARMING/releases).
+Основная сборка и выпуск релизов выполняются через [GitHub Actions](https://github.com/gamooda/KICK-FARMING/actions). Workflow проверяет JavaScript и Rust, собирает Windows-приложение и публикует ZIP в [Releases](https://github.com/gamooda/KICK-FARMING/releases).
 
 ## Лицензия
 
-Движок основан на [Twitch-Channel-Points-Miner-v2](https://github.com/rdavydov/Twitch-Channel-Points-Miner-v2). Лицензия GPL-3.0 и сведения об изменениях находятся в [LICENSE](Twitch%20Farming/LICENSE) и [UPSTREAM.md](Twitch%20Farming/UPSTREAM.md).
+Проект распространяется по лицензии GPL-3.0. Информация об upstream-основе и изменениях доступна в [LICENSE](Twitch%20Farming/LICENSE) и [UPSTREAM.md](Twitch%20Farming/UPSTREAM.md).
 
+Старая реализация на Python и PySide6/Qt6 оставлена в репозитории как архивная версия. Актуальная разработка ведётся в папке \`tauri/\` на Rust + Tauri v2.
