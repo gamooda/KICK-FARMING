@@ -87,7 +87,7 @@ try {
     document.getElementById("sidebarAvatar").innerHTML = '<img src="' + twitchAvatar + '" alt="">';
     document.getElementById("sidebarAccountName").textContent = "GAMODA";
     document.getElementById("sidebarAccountSubtitle").textContent = "Twitch и Kick подключены";
-    document.getElementById("sidebarVersion").textContent = "v1.0.99";
+    document.querySelector(".sidebar-version").textContent = "v1.0.99";
     document.getElementById("pointsTotal").textContent = "+18 420 очков";
     document.getElementById("sessionTimer").textContent = "02:48:16";
     document.getElementById("statusText").textContent = "ФАРМ АКТИВЕН";
@@ -126,7 +126,7 @@ try {
       const top = '<div class="channel-top"><span class="' + (item.live ? "live-badge" : "offline-badge") + '">' + (item.live ? "В ЭФИРЕ" : "НЕ В СЕТИ") + '</span><span class="platform-badge ' + item.platform + '">' + platform + '</span><div class="card-actions"><button class="card-action">' + icon("external") + '</button><button class="card-action">' + icon("settings") + '</button></div></div>';
       const extra = item.slot ? '<div class="channel-badges"><span class="slot-badge">' + item.slot + (item.state === "watching" ? " · ФАРМ" : "") + '</span>' + (item.state === "queued" ? '<span class="queue-badge">В ОЧЕРЕДИ</span>' : "") + '</div>' : '<div class="channel-badges"></div>';
       const balance = '<div class="channel-balance"><span class="channel-currency-icon">' + icon("coin") + '</span><span class="channel-points">' + item.points + '</span><span class="channel-currency">' + item.currency + '</span></div>';
-      return '<article class="channel-card ' + (item.live ? "live " : "") + (item.state === "watching" ? "watch-watching" : "") + '"><div class="channel-top">' + top.slice(top.indexOf(">") + 1, top.lastIndexOf("</div></div>")) + '</div>' + extra + '<div class="channel-middle"><div class="channel-avatar"><img src="' + photo + '" alt=""></div></div><div class="channel-name">' + item.name + '</div><div class="channel-login">@' + item.login + '</div>' + balance + '<div class="channel-viewers">' + item.game + ' · ' + item.viewers + ' зрителей</div></article>';
+      return '<article class="channel-card ' + (item.live ? "live " : "") + (item.state === "watching" ? "watch-watching" : "") + '">' + top + extra + '<div class="channel-middle"><div class="channel-avatar"><img src="' + photo + '" alt=""></div></div><div class="channel-name">' + item.name + '</div><div class="channel-login">@' + item.login + '</div>' + balance + '<div class="channel-viewers">' + item.game + ' · ' + item.viewers + ' зрителей</div></article>';
     }).join("");
     document.getElementById("activePanel").classList.add("visible");
     document.getElementById("kickActivePanel").classList.add("visible");
@@ -231,7 +231,7 @@ try {
     ].map(item => '<div class="log-line"><span class="log-time">' + item[0] + '</span><span class="log-level ' + item[1] + '">' + item[1] + '</span><span class="log-message">' + item[2] + '</span></div>').join("");
     document.getElementById("logLevel").value = "all";
     document.getElementById("openRepository").querySelector("span[data-icon]").innerHTML = icon("github");
-    document.getElementById("aboutBackendStatus").textContent = "Twitch OAuth, Kick TV-вход, Channel Points, авторотация, Drops, фолловеры и прогнозы обрабатываются Rust backend.";
+    document.querySelector(".about-note").textContent = "Twitch OAuth, Kick TV-вход, Channel Points, авторотация, Drops, фолловеры и прогнозы обрабатываются Rust backend.";
   });
   await page.evaluate(() => document.fonts.ready);
   const screens = [
