@@ -258,6 +258,10 @@ try {
     await page.waitForTimeout(120);
     await page.screenshot({ path: resolve(assetsRoot, filename), fullPage: false });
   }
+  for (const [, filename] of screens) {
+    const file = await readFile(resolve(assetsRoot, filename));
+    if (file.length < 10000) throw new Error("Screenshot is empty or incomplete: " + filename);
+  }
   await rm(resolve(assetsRoot, "add-channels.png"), { force: true });
   await rm(resolve(assetsRoot, "tutorial.png"), { force: true });
   await rm(resolve(assetsRoot, "tutorial"), { force: true, recursive: true });
