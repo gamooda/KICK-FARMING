@@ -92,10 +92,10 @@
 ## Установка
 
 1. Откройте [последний релиз](https://github.com/gamooda/KICK-FARMING/releases/latest).
-2. Скачайте архив **\`Twitch.Farming.zip\`**.
-3. Распакуйте архив в отдельную папку, например \`C:\\Twitch Farming\\\`.
-4. Запустите **\`Twitch.Farming.exe\`** на Windows 10 или Windows 11.
-5. Не перемещайте EXE отдельно от рабочей папки. Приложение использует расположенную рядом папку \`cache/\`; при необходимости она создаётся автоматически.
+2. Скачайте архив **`Twitch.Farming.zip`**.
+3. Распакуйте архив в отдельную папку, например `C:\\Twitch Farming\\`.
+4. Запустите **`Twitch.Farming.exe`** на Windows 10 или Windows 11.
+5. Не перемещайте EXE отдельно от рабочей папки. Приложение использует расположенную рядом папку `cache/`; при необходимости она создаётся автоматически.
 
 Для работы нужен Microsoft Edge WebView2 Runtime. На большинстве современных установок Windows 10/11 он уже присутствует.
 
@@ -103,7 +103,7 @@
 
 ## Структура проекта
 
-\`\`\`text
+```text
 KICK-FARMING/
 ├── tauri/
 │   ├── src-tauri/
@@ -120,32 +120,33 @@ KICK-FARMING/
 ├── .github/
 │   └── workflows/
 │       ├── build-tauri.yml
-│       └── publish-tauri-release.yml
+│       ├── publish-tauri-release.yml
+│       └── capture-ui.yml
 ├── Twitch Farming/
 │   ├── LICENSE
 │   └── UPSTREAM.md
 └── README.md
-\`\`\`
+```
 
-- \`tauri/src-tauri/\` — Rust backend, команды Tauri, работа с API, авторизация, фарм, хранение сессий и обновление.
-- \`tauri/ui/\` — интерфейс на чистом HTML, CSS и Vanilla JavaScript без React, Vue и других UI-фреймворков.
-- \`assets/\` — логотип и скриншоты актуальной версии интерфейса.
-- \`.github/workflows/\` — автоматическая проверка, сборка Windows EXE и публикация ZIP-релизов.
+- `tauri/src-tauri/` — Rust backend, команды Tauri, работа с API, авторизация, фарм, хранение сессий и обновление.
+- `tauri/ui/` — интерфейс на чистом HTML, CSS и Vanilla JavaScript без React, Vue и других UI-фреймворков.
+- `assets/` — логотип и скриншоты актуальной версии интерфейса.
+- `.github/workflows/` — автоматическая проверка, сборка Windows EXE и публикация ZIP-релизов.
 
 ## Сборка из исходников
 
 Для локальной сборки Windows понадобятся Git, Rust stable, Node.js, Microsoft C++ Build Tools с MSVC и WebView2 Runtime.
 
-\`\`\`powershell
+```powershell
 git clone https://github.com/gamooda/KICK-FARMING.git
 cd KICK-FARMING
 npm install --global @tauri-apps/cli@^2
 cargo check --manifest-path tauri/src-tauri/Cargo.toml
 cd tauri
 tauri build --no-bundle
-\`\`\`
+```
 
-Готовый EXE создаётся в \`tauri/src-tauri/target/release/twitch-farming.exe\`. Для пользователя публикуется портативный архив \`Twitch.Farming.zip\`.
+Готовый EXE создаётся в `tauri/src-tauri/target/release/twitch-farming.exe`. Для пользователя публикуется портативный архив `Twitch.Farming.zip`.
 
 Основная сборка и выпуск релизов выполняются через [GitHub Actions](https://github.com/gamooda/KICK-FARMING/actions). Workflow проверяет JavaScript и Rust, собирает Windows-приложение и публикует ZIP в [Releases](https://github.com/gamooda/KICK-FARMING/releases).
 
@@ -153,4 +154,4 @@ tauri build --no-bundle
 
 Проект распространяется по лицензии GPL-3.0. Информация об upstream-основе и изменениях доступна в [LICENSE](Twitch%20Farming/LICENSE) и [UPSTREAM.md](Twitch%20Farming/UPSTREAM.md).
 
-Старая реализация на Python и PySide6/Qt6 оставлена в репозитории как архивная версия. Актуальная разработка ведётся в папке \`tauri/\` на Rust + Tauri v2.
+Старая версия проекта на Python сохранена в каталоге `Twitch Farming/` только как архивная. Актуальная разработка ведётся в папке `tauri/` на Rust + Tauri v2.
