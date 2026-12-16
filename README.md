@@ -121,8 +121,10 @@ KICK-FARMING/
 │   └── workflows/
 │       ├── build-tauri.yml
 │       └── publish-tauri-release.yml
-├── README.md
-└── LICENSE
+├── Twitch Farming/
+│   ├── LICENSE
+│   └── UPSTREAM.md
+└── README.md
 \`\`\`
 
 - \`tauri/src-tauri/\` — Rust backend, команды Tauri, работа с API, авторизация, фарм, хранение сессий и обновление.
