@@ -515,9 +515,9 @@ button{cursor:pointer}
 .category-slot-card .slot-overline{color:#d2b9ff}
 @media(max-width:1180px){.categories-results-grid,.categories-selected-grid{grid-template-columns:minmax(0,1fr)}}
 
-.accounts-grid{height:auto;min-height:100%;display:grid;grid-template-columns:minmax(320px,.9fr) minmax(360px,1.1fr);gap:10px;align-items:start;overflow:visible}
-.accounts-body{display:block;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-top:12px;scrollbar-width:thin;scrollbar-color:#75618f #171521}
-.settings-column{min-height:0;overflow:visible}
+.accounts-grid{width:100%;height:100%;min-height:0;flex:1 1 auto;display:grid;grid-template-columns:minmax(320px,.9fr) minmax(360px,1.1fr);gap:10px;align-items:stretch;overflow:hidden}
+.accounts-body{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding-top:12px}
+.settings-column{min-height:0;overflow:hidden}
 .accounts-badges-column{min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:4px;scrollbar-width:thin;scrollbar-color:#393347 transparent}
 .accounts-badges-column::-webkit-scrollbar{width:5px}
 .accounts-badges-column::-webkit-scrollbar-thumb{background:#393347;border-radius:5px}
@@ -545,3 +545,11 @@ button{cursor:pointer}
 .accounts-body::-webkit-scrollbar-track{background:#171521;border-radius:8px}
 .accounts-body::-webkit-scrollbar-thumb{background:#625174;border:2px solid #171521;border-radius:8px;min-height:28px}
 .accounts-body::-webkit-scrollbar-thumb:hover{background:#a17bd0}
+.accounts-main-column{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.accounts-identity-card{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;overflow:hidden}
+.accounts-twitch-section{flex:0 0 auto;min-width:0}
+.kick-account-scroll{flex:1 1 auto;min-width:0;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;scrollbar-width:thin;scrollbar-color:#75618f #171521}
+.kick-account-scroll::-webkit-scrollbar{width:9px}
+.kick-account-scroll::-webkit-scrollbar-track{background:#171521;border-radius:8px}
+.kick-account-scroll::-webkit-scrollbar-thumb{background:#625174;border:2px solid #171521;border-radius:8px;min-height:28px}
+.kick-account-scroll::-webkit-scrollbar-thumb:hover{background:#a17bd0}
