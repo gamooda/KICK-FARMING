@@ -1,0 +1,52 @@
+name: Capture Tauri UI Screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "tauri/ui/**"
+      - ".github/scripts/capture-ui.mjs"
+      - ".github/workflows/capture-ui.yml"
+      - "README.md"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: capture-tauri-screenshots-main
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        run: npm install --no-save playwright
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Capture interface screenshots
+        run: node .github/scripts/capture-ui.mjs
+
+      - name: Commit screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A assets
+          if git diff --cached --quiet; then
+            echo "Screenshots are unchanged."
+          else
+            git commit -m "Refresh Tauri UI screenshots"
+            git push origin HEAD:main
+          fi
