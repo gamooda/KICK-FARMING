@@ -45,7 +45,6 @@ jobs:
         with:
           tag_name: v1.0.${{ github.event.workflow_run.run_number }}
           name: Twitch Farming v1.0.${{ github.event.workflow_run.run_number }}
-          target_commitish: ${{ github.event.workflow_run.head_sha }}
           prerelease: false
           make_latest: true
           files: dist/Twitch.Farming.zip
