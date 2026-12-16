@@ -6,9 +6,8 @@ on:
     branches:
       - main
     paths:
-      - "tauri/ui/**"
+      - "tauri/ui/index.html"
       - ".github/scripts/capture-ui.mjs"
-      - ".github/workflows/capture-ui.yml"
       - "README.md"
 
 permissions:
