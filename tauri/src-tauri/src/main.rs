@@ -5527,10 +5527,14 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
 }
 
 fn stream_database_html_to_text(source: &str) -> String {
-    let script_pattern = Regex::new(r"(?is)<(script|style)\b[^>]*>.*?</\1>").unwrap();
-    let tag_pattern = Regex::new(r"(?is)<[^>]+>").unwrap();
-    let without_scripts = script_pattern.replace_all(source, " ");
-    let text = tag_pattern.replace_all(&without_scripts, "\n").to_string();
+    let script_pattern = Regex::new(r"(?is)<(script|style)\b[^>]*>.*?</\1>").ok();
+    let tag_pattern = Regex::new(r"(?is)<[^>]+>").ok();
+    let without_scripts = script_pattern
+        .map(|pattern| pattern.replace_all(source, " ").into_owned())
+        .unwrap_or_else(|| source.to_string());
+    let text = tag_pattern
+        .map(|pattern| pattern.replace_all(&without_scripts, "\n").into_owned())
+        .unwrap_or(without_scripts);
     let text = text
         .replace("&nbsp;", " ")
         .replace("&#160;", " ")
@@ -5540,22 +5544,26 @@ fn stream_database_html_to_text(source: &str) -> String {
         .replace("&apos;", "'")
         .replace("&lt;", "<")
         .replace("&gt;", ">");
-    let entity_pattern = Regex::new(r"&#(x[0-9a-fA-F]+|[0-9]+);").unwrap();
-    let text = entity_pattern.replace_all(&text, |captures: &regex::Captures| {
-        let entity = captures.get(1).map(|value| value.as_str()).unwrap_or_default();
-        let code = if entity.starts_with('x') || entity.starts_with('X') {
-            u32::from_str_radix(&entity.strip_prefix('x').or_else(|| entity.strip_prefix('X')).unwrap_or(entity), 16).ok()
-        } else {
-            entity.parse::<u32>().ok()
-        };
-        code.and_then(char::from_u32).unwrap_or(' ').to_string()
-    });
+    let text = match Regex::new(r"&#(x[0-9a-fA-F]+|[0-9]+);") {
+        Ok(entity_pattern) => entity_pattern.replace_all(&text, |captures: &regex::Captures| {
+            let entity = captures.get(1).map(|value| value.as_str()).unwrap_or_default();
+            let code = entity.strip_prefix('x').or_else(|| entity.strip_prefix('X'))
+                .and_then(|value| u32::from_str_radix(value, 16).ok())
+                .or_else(|| entity.parse::<u32>().ok());
+            code.and_then(char::from_u32).unwrap_or(' ').to_string()
+        }).into_owned(),
+        Err(_) => text,
+    };
     text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 fn stream_database_anchors(source: &str) -> Vec<(String, String)> {
-    let anchor_pattern = Regex::new(r#"(?is)<a\b(?P<attrs>[^>]*)>(?P<body>.*?)</a>"#).unwrap();
-    let href_pattern = Regex::new(r#"(?is)href\s*=\s*["']([^"']+)["']"#).unwrap();
+    let (Ok(anchor_pattern),Ok(href_pattern)) = (
+        Regex::new(r#"(?is)<a\b(?P<attrs>[^>]*)>(?P<body>.*?)</a>"#),
+        Regex::new(r#"(?is)href\s*=\s*["']([^"']+)["']"#),
+    ) else {
+        return Vec::new();
+    };
     anchor_pattern.captures_iter(source).filter_map(|captures| {
         let attrs = captures.name("attrs")?.as_str();
         let href = href_pattern.captures(attrs)?.get(1)?.as_str().trim().to_string();
@@ -5610,8 +5618,12 @@ fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
 
 fn stream_database_minutes(objective: &str, description: &str) -> u64 {
     let text = if objective.trim().is_empty() { description } else { objective };
-    let pattern = Regex::new(r"(?i)\b([0-9]+)\s*(minutes?|mins?|hours?|hrs?)\b").unwrap();
-    let daily_pattern = Regex::new(r"(?i)\beach\s+day\s+for\s+([0-9]+)\s+days?\b").unwrap();
+    let (Ok(pattern),Ok(daily_pattern)) = (
+        Regex::new(r"(?i)\b([0-9]+)\s*(minutes?|mins?|hours?|hrs?)\b"),
+        Regex::new(r"(?i)\beach\s+day\s+for\s+([0-9]+)\s+days?\b"),
+    ) else {
+        return 0;
+    };
     pattern.captures_iter(text).fold(0u64, |total, captures| {
         let amount = captures.get(1).and_then(|value| value.as_str().parse::<u64>().ok()).unwrap_or(0);
         let unit = captures.get(2).map(|value| value.as_str().to_lowercase()).unwrap_or_default();
@@ -5627,7 +5639,8 @@ fn stream_database_minutes(objective: &str, description: &str) -> u64 {
 }
 fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(String, String)>), String> {
     let text = stream_database_html_to_text(html);
-    let page_pattern = Regex::new(r"(?i)page\s+(\d+)\s+of\s+(\d+)").unwrap();
+    let page_pattern = Regex::new(r"(?i)page\s+(\d+)\s+of\s+(\d+)")
+        .map_err(|error| format!("ошибка компиляции regex пагинации: {}", error))?;
     let page_captures = page_pattern.captures(&text).ok_or_else(|| "в структуре списка не найдена пагинация Page X of Y".to_string())?;
     let current_page = page_captures.get(1).and_then(|value| value.as_str().parse::<usize>().ok()).unwrap_or(0);
     let page_count = page_captures.get(2).and_then(|value| value.as_str().parse::<usize>().ok()).unwrap_or(0);
@@ -5653,7 +5666,9 @@ fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(
         }
         card_links += 1;
         let normalized = label.to_lowercase();
-        let cost_is_free = Regex::new(r"(?i)\bcost\s*:\s*free\b").unwrap().is_match(&label);
+        let cost_is_free = Regex::new(r"(?i)\bcost\s*:\s*free\b")
+            .map(|pattern| pattern.is_match(&label))
+            .unwrap_or(false);
         if !cost_is_free || normalized.contains("paid") || normalized.contains("ended") || normalized.contains("starts ") || normalized.contains("upcoming") {
             continue;
         }
@@ -5778,8 +5793,10 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     if starts_at > now || ends_at < now {
         return Err(format!("бейдж {} сейчас не находится в статусе Active", title));
     }
-    let image_pattern = Regex::new(r#"https?://static-cdn\.jtvnw\.net/badges/v1/[a-fA-F0-9-]+/1"#).unwrap();
-    let image_url = image_pattern.find(html).map(|value| value.as_str().to_string()).unwrap_or_default();
+    let image_url = Regex::new(r#"https?://static-cdn\.jtvnw\.net/badges/v1/[a-fA-F0-9-]+/1"#)
+        .ok()
+        .and_then(|pattern| pattern.find(html).map(|value| value.as_str().to_string()))
+        .unwrap_or_default();
     if image_url.is_empty() {
         return Err(format!("не удалось извлечь CDN-изображение бейджа {}", title));
     }
@@ -5929,7 +5946,7 @@ fn save_cached_badges(platform: &str, owner_id: &str, badges: &[Value]) {
     if !cache.is_object() {
         cache = json!({"accounts":{}});
     }
-    let root = cache.as_object_mut().unwrap();
+    let Some(root) = cache.as_object_mut() else { return; };
     let accounts = root.entry("accounts".to_string()).or_insert_with(|| json!({}));
     if !accounts.is_object() {
         *accounts = json!({});
@@ -5944,7 +5961,8 @@ fn save_cached_badges(platform: &str, owner_id: &str, badges: &[Value]) {
             value
         })
         .collect::<Vec<_>>();
-    accounts.as_object_mut().unwrap().insert(
+    let Some(accounts_object) = accounts.as_object_mut() else { return; };
+    accounts_object.insert(
         badge_cache_account_key(platform, owner_id),
         json!({
             "platform": if platform == "kick" { "kick" } else { "twitch" },
@@ -6674,7 +6692,9 @@ fn merge_json(target: &mut Value, source: &Value) {
     if let (Some(target),Some(source)) = (target.as_object_mut(),source.as_object()) {
         for (key,value) in source {
             if value.is_object() && target.get(key).map(Value::is_object).unwrap_or(false) {
-                merge_json(target.get_mut(key).unwrap(),value);
+                if let Some(target_value) = target.get_mut(key) {
+                    merge_json(target_value,value);
+                }
             } else {
                 target.insert(key.clone(),value.clone());
             }
