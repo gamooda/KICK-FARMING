@@ -3587,6 +3587,7 @@ impl AppState {
         self.emit_state().await;
         let mut previous_slots: Option<Vec<String>> = None;
         loop {
+            let now = unix_now();
             let (running, channels, options, enabled_categories, pinned_channels) = {
                 let inner = self.inner.lock().await;
                 let mut targets = inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>();
@@ -3614,7 +3615,6 @@ impl AppState {
             if !running {
                 break;
             }
-            let now = unix_now();
             let category_slot_active = !enabled_categories.is_empty() && pinned_channels.len() < 2;
             if now.saturating_sub(last_profile) >= 30 {
                 if let Err(error) = self.refresh_profiles().await {
@@ -3638,7 +3638,13 @@ impl AppState {
                     .and_then(Value::as_str).unwrap_or_default().to_string();
                 let current_broadcast_id = category_profile.as_ref().map(|profile| profile.broadcast_id.clone()).unwrap_or_default();
                 let start_index = if !force_rotate {
-                    enabled_categories.iter().position(|category| category.id == current_category_id).unwrap_or(category_cursor % enabled_categories.len())
+                    enabled_categories.iter().position(|category| {
+                        if category.stream_database_badge_id.is_empty() {
+                            category.id == current_category_id
+                        } else {
+                            category.stream_database_badge_id == current_category_id
+                        }
+                    }).unwrap_or(category_cursor % enabled_categories.len())
                 } else {
                     category_cursor % enabled_categories.len()
                 };
@@ -3722,7 +3728,11 @@ impl AppState {
                     break;
                 }
                 if let Some((profile, slot, category_index)) = selected_category {
-                    let changed = category_profile.as_ref().map(|current| current.broadcast_id != profile.broadcast_id || current.game_id != profile.game_id).unwrap_or(true);
+                    let selected_target_id = enabled_categories[category_index].stream_database_badge_id.as_str();
+                    let previous_target_id = category_watch_slot.as_ref().and_then(|value| value.get("badge_id")).and_then(Value::as_str).unwrap_or_default();
+                    let changed = category_profile.as_ref().map(|current| current.broadcast_id != profile.broadcast_id || current.game_id != profile.game_id).unwrap_or(true)
+                        || (!selected_target_id.is_empty() && selected_target_id != previous_target_id)
+                        || (selected_target_id.is_empty() && !previous_target_id.is_empty());
                     if changed {
                         category_watch_runtime = WatchRuntime { broadcast_id:String::new(), last_minute:0, last_spade_lookup:0, last_hls_lookup:0, spade_url:String::new(), hls_url:String::new(), seen_segments:HashSet::new() };
                     }
@@ -7326,6 +7336,9 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     if let Err(error) = state.refresh_twitch_badges().await {
         state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
     }
+    if let Err(error) = state.refresh_stream_database_badges().await {
+        state.log("WARNING", format!("Stream Database: {}", error)).await;
+    }
     let _ = state.refresh_profiles().await;
     if let Err(error) = state.refresh_followers().await {
         state.log("WARNING", error).await;
@@ -7895,6 +7908,16 @@ async fn restore_auth_task(state: AppState) {
             }
         }
     }
+    if let Err(error) = state.refresh_stream_database_badges().await {
+        state.log("WARNING", format!("Stream Database: {}", error)).await;
+    }
+    let stream_database_state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            sleep(Duration::from_secs(STREAM_DATABASE_REFRESH_INTERVAL)).await;
+            let _ = stream_database_state.refresh_stream_database_badges().await;
+        }
+    });
     state.prepare_channel_assets().await;
     let auto_start = {
         let inner = state.inner.lock().await;
