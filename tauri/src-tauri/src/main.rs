@@ -6545,7 +6545,10 @@ fn merge_drop_campaigns(previous: &[DropCampaign], incoming: Vec<DropCampaign>) 
         }
         let key = format!("{}:{}", campaign.platform, campaign.id);
         let current = if let Some(index) = positions.get(&key).copied() {
-            merged.get(index).map(|existing| merge_drop_campaign(existing, campaign)).unwrap_or(campaign)
+            match merged.get(index) {
+                Some(existing) => merge_drop_campaign(existing, campaign),
+                None => campaign,
+            }
         } else if let Some(old) = previous_by_id.get(&key) {
             merge_drop_campaign(old, campaign)
         } else {
