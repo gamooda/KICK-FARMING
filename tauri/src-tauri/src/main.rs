@@ -5743,8 +5743,11 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     let starts_at = stream_database_parse_date(&starts_text, false);
     let ends_at = stream_database_parse_date(&ends_text, true);
     let now = unix_now();
-    if starts_at == 0 || ends_at == 0 || starts_at > now || ends_at < now {
-        return Err(format!("бейдж {} сейчас не находится в статусе Active: период Started/Ends отсутствует или не подтверждает текущую дату", title));
+    if starts_at == 0 || ends_at == 0 {
+        return Err(format!("ошибка парсинга периода Started/Ends для бейджа {}", title));
+    }
+    if starts_at > now || ends_at < now {
+        return Err(format!("бейдж {} сейчас не находится в статусе Active", title));
     }
     let image_pattern = Regex::new(r#"https?://static-cdn\.jtvnw\.net/badges/v1/[a-fA-F0-9-]+/1"#).unwrap();
     let image_url = image_pattern.find(html).map(|value| value.as_str().to_string()).unwrap_or_default();
@@ -7490,9 +7493,12 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     if let Err(error) = state.refresh_twitch_badges().await {
         state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
     }
-    if let Err(error) = state.refresh_stream_database_badges().await {
-        state.log("WARNING", format!("Stream Database: {}", error)).await;
-    }
+    let stream_database_state = state.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = stream_database_state.refresh_stream_database_badges().await {
+            stream_database_state.log("WARNING", format!("Stream Database: {}", error)).await;
+        }
+    });
     let _ = state.refresh_profiles().await;
     if let Err(error) = state.refresh_followers().await {
         state.log("WARNING", error).await;
@@ -8062,11 +8068,9 @@ async fn restore_auth_task(state: AppState) {
             }
         }
     }
-    if let Err(error) = state.refresh_stream_database_badges().await {
-        state.log("WARNING", format!("Stream Database: {}", error)).await;
-    }
     let stream_database_state = state.clone();
     tauri::async_runtime::spawn(async move {
+        let _ = stream_database_state.refresh_stream_database_badges().await;
         loop {
             sleep(Duration::from_secs(STREAM_DATABASE_REFRESH_INTERVAL)).await;
             let _ = stream_database_state.refresh_stream_database_badges().await;
