@@ -665,7 +665,7 @@ impl AppState {
                 last_profile_update: 0,
                 stream_database_badges: load_cached_stream_database_badges(),
                 stream_database_error: String::new(),
-                stream_database_updated_at: 0,
+                stream_database_updated_at: load_cached_stream_database_updated_at(),
                 stream_database_refreshing: false,
                 rotation_cursor: 0,
                 rotation_started_at: unix_now(),
@@ -5359,6 +5359,17 @@ fn stream_database_badge_cache_path() -> PathBuf {
     app_dir().join("cache").join("stream_database_badges.json")
 }
 
+fn stream_database_badge_cache_timestamp_path() -> PathBuf {
+    app_dir().join("cache").join("stream_database_badges_updated_at")
+}
+
+fn load_cached_stream_database_updated_at() -> u64 {
+    fs::read_to_string(stream_database_badge_cache_timestamp_path())
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
 fn load_cached_stream_database_badges() -> Vec<StreamDatabaseBadge> {
     fs::read(stream_database_badge_cache_path())
         .ok()
@@ -5372,7 +5383,8 @@ fn load_cached_stream_database_badges() -> Vec<StreamDatabaseBadge> {
 fn save_cached_stream_database_badges(badges: &[StreamDatabaseBadge]) -> Result<(), String> {
     fs::create_dir_all(app_dir().join("cache")).map_err(|error| error.to_string())?;
     let data = serde_json::to_vec_pretty(badges).map_err(|error| error.to_string())?;
-    write_atomic(&stream_database_badge_cache_path(), &data)
+    write_atomic(&stream_database_badge_cache_path(), &data)?;
+    write_atomic(&stream_database_badge_cache_timestamp_path(), unix_now().to_string().as_bytes())
 }
 
 fn stream_database_badge_is_owned(badge: &StreamDatabaseBadge, owned_badges: &[Value]) -> bool {
