@@ -7494,7 +7494,7 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     if let Err(error) = state.refresh_twitch_badges().await {
         state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
     }
-    let stream_database_state = state.clone();
+    let stream_database_state = (*state).clone();
     tauri::async_runtime::spawn(async move {
         if let Err(error) = stream_database_state.refresh_stream_database_badges().await {
             stream_database_state.log("WARNING", format!("Stream Database: {}", error)).await;
