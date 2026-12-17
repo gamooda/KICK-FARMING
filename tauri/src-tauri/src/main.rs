@@ -3677,8 +3677,12 @@ impl AppState {
                         params.extend(category.target_channels.iter().map(|login| ("user_login".to_string(), login.clone())));
                     } else if !category.target_category_ids.is_empty() {
                         params.extend(category.target_category_ids.iter().filter(|id| !id.is_empty()).map(|id| ("game_id".to_string(), id.clone())));
+                    } else if !category.target_categories.is_empty() && category.id.is_empty() {
+                        continue;
                     } else if !category.id.is_empty() {
                         params.push(("game_id".to_string(), category.id.clone()));
+                    } else if !category.target_any_live {
+                        continue;
                     }
                     let response = match self.helix(&token, "streams", &params).await {
                         Ok(value) => value,
@@ -5466,6 +5470,11 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
                 "target_categories":badge.target_categories,
                 "target_category_ids":badge.target_category_ids,
                 "prerequisite_badges":badge.prerequisite_badges,
+                "prerequisite_titles":badge.prerequisite_badges.iter().map(|required_id| {
+                    inner.stream_database_badges.iter().find(|required| required.id == *required_id || required.set_id == *required_id)
+                        .map(|required| required.title.clone())
+                        .unwrap_or_else(|| required_id.clone())
+                }).collect::<Vec<_>>(),
                 "target_any_live":badge.target_any_live,
                 "minutes_required":badge.minutes_required,
                 "starts_at":badge.starts_at,
@@ -5519,7 +5528,7 @@ fn stream_database_anchors(source: &str) -> Vec<(String, String)> {
 fn stream_database_extract_field(text: &str, label: &str) -> String {
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
     let target = label.to_lowercase();
-    let known_labels = ["title", "description", "set id", "version id", "click action", "click url", "availability", "objective", "category", "channels", "started", "ends", "added", "set_id", "version.id"];
+    let known_labels = ["title", "description", "set id", "version id", "click action", "click url", "availability", "objective", "objectives", "category", "categories", "channel", "channels", "started", "ends", "added", "history", "cost", "set_id", "version.id"];
     for (index, line) in lines.iter().enumerate() {
         let lower = line.to_lowercase();
         if lower == target {
@@ -5544,8 +5553,8 @@ fn stream_database_extract_section(text: &str, label: &str, next_labels: &[&str]
 }
 
 fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
-    let normalized = value.replace("(UTC)", "").replace("UTC", "").trim().to_string();
-    for format in ["%b %d, %Y, %H:%M", "%B %d, %Y, %H:%M", "%b %d, %Y", "%B %d, %Y"] {
+    let normalized = value.replace("(UTC)", "").replace("UTC", "").replace(" at ", " ").replace(';', ",").trim().to_string();
+    for format in ["%b %d, %Y, %H:%M", "%B %d, %Y, %H:%M", "%b %d, %Y %H:%M", "%B %d, %Y %H:%M", "%b %d, %Y", "%B %d, %Y"] {
         if let Ok(date_time) = chrono::NaiveDateTime::parse_from_str(&normalized, format) {
             return chrono::DateTime::<chrono::Utc>::from_utc(date_time, chrono::Utc).timestamp().max(0) as u64;
         }
