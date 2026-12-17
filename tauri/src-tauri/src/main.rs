@@ -355,6 +355,7 @@ struct PersistedConfig {
     username: String,
     twitch_user_id: String,
     channels: Vec<String>,
+    priority_channels: Vec<String>,
     categories: Vec<TwitchCategory>,
     #[serde(alias = "settings")]
     options: BTreeMap<String, bool>,
@@ -389,6 +390,7 @@ impl Default for PersistedConfig {
             username: String::new(),
             twitch_user_id: String::new(),
             channels: Vec::new(),
+            priority_channels: Vec::new(),
             categories: Vec::new(),
             options,
             app_settings,
@@ -728,6 +730,7 @@ impl AppState {
             "auth_pending": inner.auth_device.is_some(),
             "auth_expires_at": inner.auth_device.as_ref().map(|device| device.expires_at).unwrap_or(0),
             "channels": inner.config.channels,
+            "priority_channels": inner.config.priority_channels,
             "categories": inner.config.categories,
             "category_watch_slot": inner.category_watch_slot,
             "channel_profiles": channels,
@@ -816,6 +819,7 @@ impl AppState {
             "kick_farm_running":inner.kick_farm_running,
             "kick_farm_status":inner.kick_farm_status,
             "watch_slots":inner.watch_slots,
+            "priority_channels":inner.config.priority_channels,
             "watch_rotation": {
                 "online_count": inner.rotation_online_count,
                 "can_rotate": inner.rotation_can_rotate,
@@ -3122,7 +3126,8 @@ impl AppState {
                 }
             }
             inner.watch_slots.clear();
-            inner.category_watch_slot = if run_twitch {
+            let twitch_priority_count = inner.config.priority_channels.iter().filter(|login| !login.starts_with("kick:")).take(2).count();
+            inner.category_watch_slot = if run_twitch && twitch_priority_count < 2 {
                 inner.config.categories.iter().find(|category| category.enabled).map(|category| json!({
                     "category_id":category.id.clone(),
                     "category_name":category.name.clone(),
@@ -3285,26 +3290,28 @@ impl AppState {
         self.emit_state().await;
         let mut previous_slots: Option<Vec<String>> = None;
         loop {
-            let (running, channels, options, enabled_categories) = {
+            let (running, channels, options, enabled_categories, pinned_channels) = {
                 let inner = self.inner.lock().await;
                 (
                     inner.twitch_farm_active,
                     inner.config.channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>(),
                     inner.config.options.clone(),
-                    inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>()
+                    inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>(),
+                    inner.config.priority_channels.iter().filter(|login| !login.starts_with("kick:") && inner.config.channels.contains(login)).take(2).cloned().collect::<Vec<_>>()
                 )
             };
             if !running {
                 break;
             }
             let now = unix_now();
+            let category_slot_active = !enabled_categories.is_empty() && pinned_channels.len() < 2;
             if now.saturating_sub(last_profile) >= 30 {
                 if let Err(error) = self.refresh_profiles().await {
                     self.log("WARNING", error).await;
                 }
                 last_profile = now;
             }
-            if !enabled_categories.is_empty() && now.saturating_sub(category_last_refresh) >= 10 {
+            if category_slot_active && now.saturating_sub(category_last_refresh) >= 10 {
                 let force_rotate = category_profile.is_none() || now.saturating_sub(category_last_rotation) >= 120;
                 let current_category_id = category_watch_slot.as_ref().and_then(|value| value.get("category_id")).and_then(Value::as_str).unwrap_or_default().to_string();
                 let current_broadcast_id = category_profile.as_ref().map(|profile| profile.broadcast_id.clone()).unwrap_or_default();
@@ -3411,7 +3418,7 @@ impl AppState {
                     inner.category_watch_slot = category_watch_slot.clone();
                 }
                 self.emit_state().await;
-            } else if enabled_categories.is_empty() && category_watch_slot.is_some() {
+            } else if !category_slot_active && category_watch_slot.is_some() {
                 category_profile = None;
                 category_watch_slot = None;
                 category_watch_runtime = WatchRuntime { broadcast_id:String::new(), last_minute:0, last_spade_lookup:0, last_hls_lookup:0, spade_url:String::new(), hls_url:String::new(), seen_segments:HashSet::new() };
@@ -3437,67 +3444,63 @@ impl AppState {
                 let old_online_count = inner.rotation_online_count;
                 let old_can_rotate = inner.rotation_can_rotate;
                 let old_all_online = inner.rotation_all_online_in_slots;
-                let slot_limit = if enabled_categories.is_empty() { 2usize } else { 1usize };
-                let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(true);
-                let fixed_priorities = if claim_drops_enabled && enabled_categories.is_empty() {
+                let available_slots = 2usize.saturating_sub(pinned_channels.len()).saturating_sub(usize::from(category_slot_active));
+                let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(false);
+                let fixed_drop_priorities = if claim_drops_enabled && enabled_categories.is_empty() && available_slots > 0 {
                     online.iter().find(|profile| {
-                        !profile.game_id.is_empty() && inner.drops.iter().any(|campaign| {
-                            campaign.platform == "twitch"
-                                && campaign.in_inventory
-                                && campaign.game_id == profile.game_id
-                                && campaign.rewards.iter().any(|reward| !reward.received)
-                        })
+                        !pinned_channels.contains(&profile.login)
+                            && !profile.game_id.is_empty() && inner.drops.iter().any(|campaign| {
+                                campaign.platform == "twitch"
+                                    && campaign.in_inventory
+                                    && campaign.game_id == profile.game_id
+                                    && campaign.rewards.iter().any(|reward| !reward.received)
+                            })
                     }).map(|profile| profile.login.clone()).into_iter().collect::<Vec<_>>()
                 } else {
                     Vec::new()
                 };
                 let rotating_streamers = online.iter()
                     .map(|profile| profile.login.clone())
-                    .filter(|login| !fixed_priorities.contains(login))
+                    .filter(|login| !pinned_channels.contains(login) && !fixed_drop_priorities.contains(login))
                     .collect::<Vec<_>>();
-                let rotating_slots = slot_limit.saturating_sub(fixed_priorities.len());
-                let selected_capacity = fixed_priorities.len() + rotating_slots.min(rotating_streamers.len());
+                let rotating_slots = available_slots.saturating_sub(fixed_drop_priorities.len());
                 inner.rotation_online_count = online.len();
                 inner.rotation_can_rotate = rotating_slots > 0 && rotating_streamers.len() > rotating_slots;
-                inner.rotation_all_online_in_slots = selected_capacity >= online.len();
-                let signature = format!("{}|{}|{}", slot_limit, fixed_priorities.join(","), rotating_streamers.join(","));
+                let signature = format!("{}|{}|{}|{}|{}", available_slots, pinned_channels.join(","), fixed_drop_priorities.join(","), rotating_streamers.join(","), category_slot_active);
                 let mut rotation_due = false;
-                let selected = if online.is_empty() {
+                if inner.rotation_signature != signature {
+                    inner.rotation_signature = signature;
                     inner.rotation_cursor = 0;
-                    if !inner.rotation_signature.is_empty() || old_online_count > 0 || old_can_rotate || old_all_online || !old_selected.is_empty() {
-                        inner.rotation_started_at = now;
-                    }
-                    inner.rotation_signature.clear();
-                    inner.rotation_online_count = 0;
+                    inner.rotation_started_at = now;
+                } else if inner.rotation_can_rotate && !rotating_streamers.is_empty() && now.saturating_sub(inner.rotation_started_at) >= WATCH_ROTATION_INTERVAL {
+                    inner.rotation_cursor = (inner.rotation_cursor + rotating_slots) % rotating_streamers.len();
+                    inner.rotation_started_at = now;
+                    rotation_due = true;
+                }
+                let mut current = pinned_channels.clone();
+                current.extend(fixed_drop_priorities.iter().cloned());
+                let selected_count = rotating_slots.min(rotating_streamers.len());
+                for offset in 0..selected_count {
+                    let index = (inner.rotation_cursor + offset) % rotating_streamers.len();
+                    current.push(rotating_streamers[index].clone());
+                }
+                inner.rotation_all_online_in_slots = !online.is_empty() && online.iter().all(|profile| current.contains(&profile.login));
+                if online.is_empty() {
                     inner.rotation_can_rotate = false;
                     inner.rotation_all_online_in_slots = false;
-                    Vec::new()
-                } else {
-                    if inner.rotation_signature != signature {
-                        inner.rotation_signature = signature;
-                        inner.rotation_cursor = 0;
-                        inner.rotation_started_at = now;
-                    } else if inner.rotation_can_rotate && now.saturating_sub(inner.rotation_started_at) >= WATCH_ROTATION_INTERVAL {
-                        inner.rotation_cursor = (inner.rotation_cursor + rotating_slots) % rotating_streamers.len();
-                        inner.rotation_started_at = now;
-                        rotation_due = true;
-                    }
-                    let mut current = fixed_priorities.clone();
-                    let selected_count = rotating_slots.min(rotating_streamers.len());
-                    for offset in 0..selected_count {
-                        let index = (inner.rotation_cursor + offset) % rotating_streamers.len();
-                        current.push(rotating_streamers[index].clone());
-                    }
-                    current
-                };
-                inner.watch_slots = selected.clone();
+                }
+                inner.watch_slots = current.clone();
                 for profile in inner.profiles.values_mut() {
                     if profile.platform == "kick" {
                         continue;
                     }
-                    if selected.contains(&profile.login) {
-                        if profile.watch_state.is_empty() || profile.watch_state == "queued" {
+                    if current.contains(&profile.login) {
+                        if profile.is_live {
                             profile.watch_state = "watching".to_string();
+                        } else if pinned_channels.contains(&profile.login) {
+                            profile.watch_state = "priority".to_string();
+                        } else {
+                            profile.watch_state.clear();
                         }
                     } else if profile.is_live {
                         profile.watch_state = "queued".to_string();
@@ -3510,7 +3513,7 @@ impl AppState {
                     || old_online_count != inner.rotation_online_count
                     || old_can_rotate != inner.rotation_can_rotate
                     || old_all_online != inner.rotation_all_online_in_slots;
-                (selected, old_selected, rotation_due, rotation_state_changed)
+                (current, old_selected, rotation_due, rotation_state_changed)
             };
             if rotation_due && old_selected != selected {
                 let from = old_selected.iter().map(|login| format!("@{}", login)).collect::<Vec<_>>().join(", ");
@@ -3520,7 +3523,8 @@ impl AppState {
             let slots_changed = previous_slots.as_ref() != Some(&selected);
             if slots_changed {
                 previous_slots = Some(selected.clone());
-                let status = if selected.is_empty() && category_profile.is_none() { "ОЖИДАНИЕ ЭФИРОВ" } else { "ФАРМ РАБОТАЕТ" };
+                let has_live_selected = selected.iter().any(|login| profiles.iter().any(|profile| profile.login == *login && profile.is_live));
+                let status = if !has_live_selected && category_profile.is_none() { "ОЖИДАНИЕ ЭФИРОВ" } else { "ФАРМ РАБОТАЕТ" };
                 {
                     let mut inner = self.inner.lock().await;
                     inner.status_text = status.to_string();
@@ -3533,7 +3537,10 @@ impl AppState {
                     }
                 } else {
                     let slot_text = selected.iter().enumerate()
-                        .map(|(index, login)| format!("Слот {} · @{}", index + if enabled_categories.is_empty() { 1 } else { 2 }, login))
+                        .map(|(index, login)| {
+                            let slot_index = if category_slot_active && index >= pinned_channels.len() { index + 1 } else { index };
+                            format!("Слот {} · @{}", slot_index + 1, login)
+                        })
                         .collect::<Vec<_>>().join("; ");
                     self.log("INFO", format!("Выбраны активные слоты: {}", slot_text)).await;
                     if let Some(category) = category_profile.as_ref() {
@@ -3587,8 +3594,9 @@ impl AppState {
                     inner.profiles.get(login).cloned()
                 };
                 if let Some(profile) = profile {
-                    let runtime = watch_runtime.entry(login.clone()).or_default();
-                    if now.saturating_sub(runtime.last_minute) >= 59 {
+                    if profile.is_live && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty() {
+                        let runtime = watch_runtime.entry(login.clone()).or_default();
+                        if now.saturating_sub(runtime.last_minute) >= 59 {
                         match self.send_minute_watched(&profile, runtime).await {
                             Ok(true) => {
                                 self.log("SUCCESS", format!("WATCH_STATUS: @{} · minute-watched принят Twitch.", login)).await;
@@ -3612,6 +3620,7 @@ impl AppState {
                                 self.emit_state().await;
                             }
                         }
+                    }
                     }
                 }
             }
@@ -3677,29 +3686,48 @@ impl AppState {
             let (selected, mut interval_seconds) = {
                 let mut inner = self.inner.lock().await;
                 let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
-                let candidates = logins.iter().filter_map(|login| inner.profiles.get(login).cloned())
+                let priority_logins = inner.config.priority_channels.iter().filter(|login| login.starts_with("kick:") && inner.config.channels.contains(login)).take(2).cloned().collect::<Vec<_>>();
+                let mut slot_profiles = priority_logins.iter()
+                    .map(|login| inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login)))
+                    .collect::<Vec<_>>();
+                let regular_capacity = 2usize.saturating_sub(priority_logins.len());
+                slot_profiles.extend(logins.iter()
+                    .filter(|login| !priority_logins.contains(login))
+                    .filter_map(|login| inner.profiles.get(login).cloned())
                     .filter(|profile| profile.is_live && profile.points_enabled && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
-                    .take(2).collect::<Vec<_>>();
-                let interval_seconds = candidates.iter().map(|profile| profile.watch_interval.max(30)).min().unwrap_or(120);
-                inner.kick_watch_slots = candidates.iter().map(|profile| profile.login.clone()).collect();
-                inner.kick_farm_status = if candidates.is_empty() {
-                    "ОЖИДАНИЕ ЭФИРОВ KICK".to_string()
+                    .take(regular_capacity));
+                let selected_logins = slot_profiles.iter().map(|profile| profile.login.clone()).collect::<Vec<_>>();
+                let selected = slot_profiles.into_iter()
+                    .filter(|profile| profile.is_live && profile.points_enabled && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
+                    .collect::<Vec<_>>();
+                let interval_seconds = selected.iter().map(|profile| profile.watch_interval.max(30)).min().unwrap_or(120);
+                inner.kick_watch_slots = selected_logins;
+                inner.kick_farm_status = if selected.is_empty() {
+                    if priority_logins.is_empty() { "ОЖИДАНИЕ ЭФИРОВ KICK".to_string() } else { "ПРИОРИТЕТ: ОЖИДАНИЕ ЭФИРА KICK".to_string() }
                 } else {
-                    format!("АКТИВНО: {}", candidates.iter().map(|profile| profile.login.trim_start_matches("kick:")).collect::<Vec<_>>().join(", "))
+                    format!("АКТИВНО: {}", inner.kick_watch_slots.iter().map(|login| login.trim_start_matches("kick:")).collect::<Vec<_>>().join(", "))
                 };
                 if !inner.twitch_farm_active {
-                    inner.status_text = if candidates.is_empty() {
-                        "ОЖИДАНИЕ ЭФИРОВ KICK".to_string()
+                    inner.status_text = if selected.is_empty() {
+                        if priority_logins.is_empty() { "ОЖИДАНИЕ ЭФИРОВ KICK".to_string() } else { "ПРИОРИТЕТ: ОЖИДАНИЕ ЭФИРА KICK".to_string() }
                     } else {
                         "KICK ФАРМ РАБОТАЕТ".to_string()
                     };
                 }
                 for login in logins {
                     if let Some(profile) = inner.profiles.get_mut(&login) {
-                        profile.watch_state = if candidates.iter().any(|candidate| candidate.login == login) { "watching".to_string() } else if profile.is_live { "queued".to_string() } else { String::new() };
+                        profile.watch_state = if selected.iter().any(|candidate| candidate.login == login) {
+                            "watching".to_string()
+                        } else if priority_logins.contains(&login) {
+                            "priority".to_string()
+                        } else if profile.is_live {
+                            "queued".to_string()
+                        } else {
+                            String::new()
+                        };
                     }
                 }
-                (candidates, interval_seconds)
+                (selected, interval_seconds)
             };
             self.emit_state().await;
             if selected.is_empty() {
@@ -3848,29 +3876,42 @@ impl AppState {
                 }
                 if now >= next_scan {
                     let _ = self.refresh_kick_profiles().await;
-                    let desired_profiles = {
+                    let (desired_logins, desired_watch_profiles, desired_priority_logins) = {
                         let inner = self.inner.lock().await;
-                        inner.config.channels.iter().filter(|login| login.starts_with("kick:"))
+                        let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
+                        let priority_logins = inner.config.priority_channels.iter().filter(|login| login.starts_with("kick:") && inner.config.channels.contains(login)).take(2).cloned().collect::<Vec<_>>();
+                        let mut slot_profiles = priority_logins.iter()
+                            .map(|login| inner.profiles.get(login).cloned().unwrap_or_else(|| ChannelProfile::new(login)))
+                            .collect::<Vec<_>>();
+                        let regular_capacity = 2usize.saturating_sub(priority_logins.len());
+                        slot_profiles.extend(logins.iter()
+                            .filter(|login| !priority_logins.contains(login))
                             .filter_map(|login| inner.profiles.get(login).cloned())
                             .filter(|profile| profile.is_live && profile.points_enabled && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
-                            .take(2).collect::<Vec<_>>()
+                            .take(regular_capacity));
+                        let desired_logins = slot_profiles.iter().map(|profile| profile.login.clone()).collect::<Vec<_>>();
+                        let desired_watch_profiles = slot_profiles.into_iter()
+                            .filter(|profile| profile.is_live && profile.points_enabled && !profile.channel_id.is_empty() && !profile.broadcast_id.is_empty())
+                            .collect::<Vec<_>>();
+                        (desired_logins, desired_watch_profiles, priority_logins)
                     };
-                    interval_seconds = desired_profiles.iter().map(|profile| profile.watch_interval.max(30)).min().unwrap_or(120);
-                    let desired_logins = desired_profiles.iter().map(|profile| profile.login.clone()).collect::<Vec<_>>();
-                    let desired = desired_profiles.into_iter().map(|profile| (profile.login.clone(), profile)).collect::<HashMap<_,_>>();
+                    interval_seconds = desired_watch_profiles.iter().map(|profile| profile.watch_interval.max(30)).min().unwrap_or(120);
+                    let desired = desired_watch_profiles.into_iter().map(|profile| (profile.login.clone(), profile)).collect::<HashMap<_,_>>();
                     {
                         let mut inner = self.inner.lock().await;
                         inner.kick_watch_slots = desired_logins.clone();
-                        inner.kick_farm_status = if desired_logins.is_empty() {
-                            "ОЖИДАНИЕ ЭФИРОВ KICK".to_string()
+                        inner.kick_farm_status = if desired.is_empty() {
+                            if desired_priority_logins.is_empty() { "ОЖИДАНИЕ ЭФИРОВ KICK".to_string() } else { "ПРИОРИТЕТ: ОЖИДАНИЕ ЭФИРА KICK".to_string() }
                         } else {
                             format!("АКТИВНО: {}", desired_logins.iter().map(|login| login.trim_start_matches("kick:")).collect::<Vec<_>>().join(", "))
                         };
                         let logins = inner.config.channels.iter().filter(|login| login.starts_with("kick:")).cloned().collect::<Vec<_>>();
                         for login in logins {
                             if let Some(profile) = inner.profiles.get_mut(&login) {
-                                profile.watch_state = if desired_logins.iter().any(|desired| desired == &login) {
+                                profile.watch_state = if desired.contains_key(&login) {
                                     "watching".to_string()
+                                } else if desired_priority_logins.contains(&login) {
+                                    "priority".to_string()
                                 } else if profile.is_live {
                                     "queued".to_string()
                                 } else {
@@ -3880,6 +3921,7 @@ impl AppState {
                         }
                     }
                     self.emit_state().await;
+                    let removed = active.keys().filter(|login| !desired.contains_key(*login)).cloned().collect::<Vec<_>>();
                     let removed = active.keys().filter(|login| !desired.contains_key(*login)).cloned().collect::<Vec<_>>();
                     for login in removed {
                         if let Some(profile) = active.remove(&login) {
@@ -5167,6 +5209,21 @@ fn load_config() -> PersistedConfig {
             config.app_settings.remove("minimize_to_tray");
             config.channels = config.channels.into_iter().map(|v| normalize_channel(&v)).filter(|v| !v.is_empty()).collect::<Vec<_>>();
             config.channels.dedup();
+            let configured = config.channels.iter().cloned().collect::<HashSet<_>>();
+            let mut seen = HashSet::new();
+            let mut twitch_count = 0usize;
+            let mut kick_count = 0usize;
+            config.priority_channels = config.priority_channels.into_iter().map(|value| normalize_channel(&value)).filter(|login| {
+                if login.is_empty() || !configured.contains(login) || !seen.insert(login.clone()) { return false; }
+                if login.starts_with("kick:") {
+                    if kick_count >= 2 { return false; }
+                    kick_count += 1;
+                } else {
+                    if twitch_count >= 2 { return false; }
+                    twitch_count += 1;
+                }
+                true
+            }).collect();
             config
         }
         None => PersistedConfig::default(),
@@ -6773,6 +6830,7 @@ async fn remove_channel(login: String, state: State<'_, AppState>) -> Result<Val
             return Err("Нельзя удалять каналы во время фарма. Сначала останови фарм.".to_string());
         }
         inner.config.channels.retain(|value|value != &login);
+        inner.config.priority_channels.retain(|value| value != &login);
         inner.profiles.remove(&login);
     }
     let _ = state.persist().await;
@@ -6780,6 +6838,42 @@ async fn remove_channel(login: String, state: State<'_, AppState>) -> Result<Val
     state.emit_channels().await;
     state.emit_state().await;
     Ok(json!({"ok":true}))
+}
+
+#[tauri::command]
+async fn set_channel_priority(login: String, enabled: bool, state: State<'_, AppState>) -> Result<Value, String> {
+    let login = normalize_channel(&login);
+    if login.is_empty() {
+        return Err("Некорректный логин Twitch или Kick.".to_string());
+    }
+    {
+        let mut inner = state.inner.lock().await;
+        if inner.farm_running || inner.twitch_farm_active || inner.kick_farm_running {
+            return Err("Останови фарм, чтобы изменить приоритет канала.".to_string());
+        }
+        if !inner.config.channels.contains(&login) {
+            return Err("Канал не найден в списке фарма.".to_string());
+        }
+        let current = inner.config.priority_channels.iter().any(|value| value == &login);
+        if enabled && !current {
+            let platform_count = inner.config.priority_channels.iter()
+                .filter(|value| value.starts_with("kick:") == login.starts_with("kick:"))
+                .count();
+            if platform_count >= 2 {
+                return Err(if login.starts_with("kick:") {
+                    "На Kick уже выбраны два приоритетных канала.".to_string()
+                } else {
+                    "На Twitch уже выбраны два приоритетных канала.".to_string()
+                });
+            }
+            inner.config.priority_channels.push(login.clone());
+        } else if !enabled {
+            inner.config.priority_channels.retain(|value| value != &login);
+        }
+    }
+    state.persist().await?;
+    state.emit_state().await;
+    Ok(json!({"ok":true,"login":login,"enabled":enabled}))
 }
 
 #[tauri::command]
@@ -6799,6 +6893,9 @@ async fn edit_channel(old_login: String, new_login: String, state: State<'_, App
         }
         if let Some(index) = inner.config.channels.iter().position(|v|v == &old_login) {
             inner.config.channels[index] = new_login.clone();
+            for priority in inner.config.priority_channels.iter_mut() {
+                if priority == &old_login { *priority = new_login.clone(); }
+            }
         } else {
             return Err("Канал не найден.".to_string());
         }
@@ -7292,6 +7389,7 @@ fn main() {
             set_twitch_category_enabled,
             add_drop_channel_to_farm,
             remove_channel,
+            set_channel_priority,
             edit_channel,
             reorder_channels,
             save_settings,
