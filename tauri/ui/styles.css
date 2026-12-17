@@ -589,3 +589,6 @@ button{cursor:pointer}
 .stream-badge-status.blocked{border-color:#906b42;background:#3a2c1e;color:#f3d09d}
 .stream-badge-status.queued{border-color:#615078;background:#292238;color:#d1bee9}
 @media(max-width:720px){.stream-database-error{align-items:flex-start;flex-direction:column}.stream-database-grid{grid-template-columns:minmax(0,1fr)}.stream-badge-top{flex-wrap:wrap}}
+
+.stream-badge-status.prerequisite{border-color:#906b42;background:#3a2c1e;color:#f3d09d}
+.stream-badge-status.unsupported{border-color:#875047;background:#392222;color:#ffcfbf}
