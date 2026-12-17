@@ -4920,8 +4920,10 @@ impl AppState {
         let highest = |values: &[f64]| -> usize {
             let mut selected = 0usize;
             for index in 1..values.len() {
-                if let Some(candidate) = values.get(index) { if values.get(selected).map(|current| candidate > current).unwrap_or(false) { selected = index; } }
-                    selected = index;
+                if let (Some(candidate),Some(current)) = (values.get(index),values.get(selected)) {
+                    if candidate > current {
+                        selected = index;
+                    }
                 }
             }
             selected
@@ -4929,8 +4931,10 @@ impl AppState {
         let lowest = |values: &[f64]| -> usize {
             let mut selected = 0usize;
             for index in 1..values.len() {
-                if let Some(candidate) = values.get(index) { if values.get(selected).map(|current| candidate < current).unwrap_or(false) { selected = index; } }
-                    selected = index;
+                if let (Some(candidate),Some(current)) = (values.get(index),values.get(selected)) {
+                    if candidate < current {
+                        selected = index;
+                    }
                 }
             }
             selected
