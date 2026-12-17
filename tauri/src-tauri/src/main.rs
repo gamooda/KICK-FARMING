@@ -5171,10 +5171,10 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
 }
 
 fn stream_database_html_to_text(source: &str) -> String {
-    let script_pattern = Regex::new(r"(?is)<(script|style)\\b[^>]*>.*?</\\1>").unwrap();
+    let script_pattern = Regex::new(r"(?is)<(script|style)\b[^>]*>.*?</\1>").unwrap();
     let tag_pattern = Regex::new(r"(?is)<[^>]+>").unwrap();
     let without_scripts = script_pattern.replace_all(source, " ");
-    let text = tag_pattern.replace_all(&without_scripts, "\\n").to_string();
+    let text = tag_pattern.replace_all(&without_scripts, "\n").to_string();
     let text = text
         .replace("&nbsp;", " ")
         .replace("&#160;", " ")
@@ -5194,12 +5194,12 @@ fn stream_database_html_to_text(source: &str) -> String {
         };
         code.and_then(char::from_u32).unwrap_or(' ').to_string()
     });
-    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\\n")
+    text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 fn stream_database_anchors(source: &str) -> Vec<(String, String)> {
-    let anchor_pattern = Regex::new(r#"(?is)<a\\b(?P<attrs>[^>]*)>(?P<body>.*?)</a>"#).unwrap();
-    let href_pattern = Regex::new(r#"(?is)href\\s*=\\s*["']([^"']+)["']"#).unwrap();
+    let anchor_pattern = Regex::new(r#"(?is)<a\b(?P<attrs>[^>]*)>(?P<body>.*?)</a>"#).unwrap();
+    let href_pattern = Regex::new(r#"(?is)href\s*=\s*["']([^"']+)["']"#).unwrap();
     anchor_pattern.captures_iter(source).filter_map(|captures| {
         let attrs = captures.name("attrs")?.as_str();
         let href = href_pattern.captures(attrs)?.get(1)?.as_str().trim().to_string();
@@ -5254,7 +5254,7 @@ fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
 
 fn stream_database_minutes(objective: &str, description: &str) -> u64 {
     let text = if objective.trim().is_empty() { description } else { objective };
-    let pattern = Regex::new(r"(?i)\\b([0-9]+)\\s*(minutes?|mins?|hours?|hrs?)\\b").unwrap();
+    let pattern = Regex::new(r"(?i)\b([0-9]+)\s*(minutes?|mins?|hours?|hrs?)\b").unwrap();
     let Some(captures) = pattern.captures(text) else { return 0; };
     let amount = captures.get(1).and_then(|value| value.as_str().parse::<u64>().ok()).unwrap_or(0);
     let unit = captures.get(2).map(|value| value.as_str().to_lowercase()).unwrap_or_default();
@@ -5263,7 +5263,7 @@ fn stream_database_minutes(objective: &str, description: &str) -> u64 {
 
 fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(String, String)>), String> {
     let text = stream_database_html_to_text(html);
-    let page_pattern = Regex::new(r"(?i)page\\s+(\\d+)\\s+of\\s+(\\d+)").unwrap();
+    let page_pattern = Regex::new(r"(?i)page\s+(\d+)\s+of\s+(\d+)").unwrap();
     let page_captures = page_pattern.captures(&text).ok_or_else(|| "в структуре списка не найдена пагинация Page X of Y".to_string())?;
     let current_page = page_captures.get(1).and_then(|value| value.as_str().parse::<usize>().ok()).unwrap_or(0);
     let page_count = page_captures.get(2).and_then(|value| value.as_str().parse::<usize>().ok()).unwrap_or(0);
@@ -5354,12 +5354,15 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     if (starts_at > 0 && starts_at > now) || (ends_at > 0 && ends_at < now) {
         return Err(format!("бейдж {} сейчас не находится в статусе Active", title));
     }
-    let image_pattern = Regex::new(r#"https?://static-cdn\\.jtvnw\\.net/badges/v1/[a-fA-F0-9-]+/1"#).unwrap();
+    let image_pattern = Regex::new(r#"https?://static-cdn\.jtvnw\.net/badges/v1/[a-fA-F0-9-]+/1"#).unwrap();
     let image_url = image_pattern.find(html).map(|value| value.as_str().to_string()).unwrap_or_default();
     if image_url.is_empty() {
         return Err(format!("не удалось извлечь CDN-изображение бейджа {}", title));
     }
     let minutes_required = stream_database_minutes(&objective, &description);
+    if minutes_required == 0 {
+        return Err(format!("не удалось определить время просмотра в карточке {}", title));
+    }
     if category.is_empty() && target_channels.is_empty() && !target_any_live {
         return Err(format!("в карточке {} не найдены Category или Channels", title));
     }
