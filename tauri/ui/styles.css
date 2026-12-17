@@ -592,3 +592,6 @@ button{cursor:pointer}
 
 .stream-badge-status.prerequisite{border-color:#906b42;background:#3a2c1e;color:#f3d09d}
 .stream-badge-status.unsupported{border-color:#875047;background:#392222;color:#ffcfbf}
+
+.category-platform-badge{align-self:flex-start;display:inline-flex;}
+.category-slot-card.kick .slot-overline{color:#8fdbb7}

@@ -131,7 +131,7 @@
 </div>
 </section>
 <section class="page" id="page-categories" data-page="categories">
-<div class="page-heading"><div><h1 data-i18n="categoriesTitle">Категории</h1><p data-i18n="categoriesSubtitle">Приоритетный фарм Twitch Drops по выбранным играм.</p></div></div>
+<div class="page-heading"><div><h1 data-i18n="categoriesTitle">Категории</h1><p data-i18n="categoriesSubtitle">Выбирай категории Twitch и Kick для целевого фарма. Категории занимают слот после закреплённых каналов.</p></div></div>
 <div class="page-body categories-body">
 <div class="categories-search-row"><input id="categorySearchInput" class="field" type="search" placeholder="Поиск игр и категорий Twitch..." data-i18n-placeholder="categorySearchPlaceholder" autocomplete="off"><span id="categorySearchStatus" class="section-hint" data-i18n="categorySearchHint">Введи название игры для поиска.</span></div>
 <div class="categories-results-grid" id="categorySearchResults"></div>
@@ -140,22 +140,14 @@
 </div>
 </section>
 <section class="page" id="page-drops" data-page="drops">
-<div class="page-heading"><div><h1 data-i18n="dropsTitle">Инвентарь Drops</h1><p data-i18n="dropsSubtitle">Бесплатные глобальные бейджи Twitch из Stream Database и Drops Kick.</p></div></div>
+<div class="page-heading"><div><h1 data-i18n="dropsTitle">Инвентарь Drops</h1><p data-i18n="dropsSubtitle">Бесплатные глобальные бейджи Twitch из Stream Database.</p></div></div>
 <div class="page-body">
-<div class="drops-summary">
-<div class="summary-stat"><strong id="activeCampaignCount">0</strong><span data-i18n="activeCampaigns">АКТИВНЫЕ КАМПАНИИ</span></div>
-<div class="summary-stat"><strong id="progressRewardCount">0</strong><span data-i18n="rewardsProgress">НАГРАД В ПРОГРЕССЕ</span></div>
-<div class="summary-updated"><span data-i18n="lastUpdate">ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ</span><strong id="dropsUpdated">—</strong></div>
-</div>
 <section class="stream-database-section">
 <div class="section-line stream-database-heading"><h2 data-i18n="streamDbTitle">Бесплатные глобальные бейджи Twitch</h2><span class="section-hint" id="streamDatabaseCount">0</span><button class="button button-secondary" id="refreshStreamDatabase"><span data-icon="refresh"></span><span data-i18n="streamDbRefresh">Проверить базу</span></button></div>
 <div class="stream-database-error" id="streamDatabaseError" hidden role="alert"><div class="stream-database-error-copy"><strong data-i18n="streamDbErrorTitle">Не удалось получить или разобрать данные Stream Database</strong><span id="streamDatabaseErrorMessage"></span></div><button class="button button-secondary" id="retryStreamDatabase" data-i18n="streamDbRetry">Повторить проверку</button></div>
 <div class="status-line" id="streamDatabaseStatus">Подключи Twitch, чтобы сверить уже полученные бейджи.</div>
 <div class="stream-database-grid" id="streamDatabaseGrid"></div>
 </section>
-<div class="drops-toolbar"><button class="filter-button active" data-drop-filter="active"><span data-icon="inventory"></span><span data-i18n="activeDrops">Активные Drops</span></button><button class="filter-button" data-drop-filter="all" data-i18n="allCampaigns">Все кампании</button><div class="toolbar-spacer"></div><button class="button button-primary" id="refreshDrops"><span data-icon="refresh"></span><span data-i18n="refreshCampaigns">Обновить кампании</span></button></div>
-<div class="status-line" id="dropsStatus">Подключи Twitch для загрузки реальных кампаний.</div>
-<div class="drops-grid" id="dropsGrid"></div>
 </div>
 </section>
 <section class="page" id="page-followers" data-page="followers">
