@@ -956,7 +956,7 @@ const categoryActive = platform === "twitch" && Boolean(state.categoryWatchSlot)
 const categoryIndex = priorityLogins.length;
 const activeSlots = getActiveChannelSlots(platform);
 const panel = document.getElementById(panelId);
-panel.classList.toggle("visible",(platform === "kick" ? state.kickFarmRunning : state.running) && (channels.length > 0 || categoryActive));
+panel.classList.toggle("visible",(platform === "kick" ? state.kickFarmRunning : state.twitchFarmRunning) && (channels.length > 0 || categoryActive));
 if (platform === "kick") {
 const kickStatus = document.getElementById("kickStatus");
 if (kickStatus) kickStatus.textContent = state.kickFarmStatus || (state.kickAuthenticated ? "ОЖИДАНИЕ ЭФИРОВ KICK" : "KICK НЕ ПОДКЛЮЧЁН");
@@ -2041,7 +2041,7 @@ if (channel) {
 const enabled = !state.priorityChannels.includes(String(channel.login || channel.id).toLowerCase());
 actionButton.disabled = true;
 try {
-await invokeBackend("set_channel_priority",{login:channel.login,enabled});
+await invokeBackend("set_channel_priority",{login:channel.login || channel.id,enabled});
 await pullRuntimeState();
 showToast(T(enabled ? "priorityEnabled" : "priorityDisabled"));
 } catch (error) {showToast(String(error));actionButton.disabled = false;}
