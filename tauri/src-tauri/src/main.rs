@@ -1346,7 +1346,6 @@ impl AppState {
                         let found = payload.get("data").and_then(Value::as_array).and_then(|items| {
                             items.iter().find(|item| item.get("name").and_then(Value::as_str)
                                 .map(|name| name.eq_ignore_ascii_case(&category_name)).unwrap_or(false))
-                                .or_else(|| items.first())
                         });
                         if let Some(game) = found {
                             let category_id = game.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -5549,7 +5548,7 @@ fn stream_database_extract_section(text: &str, label: &str, next_labels: &[&str]
     let start = lines.iter().position(|line| line.to_lowercase() == target);
     let Some(start) = start else { return String::new(); };
     let end = lines.iter().enumerate().skip(start + 1).find(|(_, line)| next_labels.iter().any(|next| line.eq_ignore_ascii_case(next))).map(|(index, _)| index).unwrap_or(lines.len());
-    lines[start + 1..end].join(" ")
+    lines[start + 1..end].join("\n")
 }
 
 fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
@@ -5614,8 +5613,7 @@ fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(
         card_links += 1;
         let normalized = label.to_lowercase();
         let cost_is_free = Regex::new(r"(?i)\bcost\s*:\s*free\b").unwrap().is_match(&label);
-        let is_active = Regex::new(r"(?i)\bactive\b").unwrap().is_match(&label);
-        if !cost_is_free || !is_active || normalized.contains("paid") || normalized.contains("ended") || normalized.contains("starts ") || normalized.contains("upcoming") {
+        if !cost_is_free || normalized.contains("paid") || normalized.contains("ended") || normalized.contains("starts ") || normalized.contains("upcoming") {
             continue;
         }
         cards.push((target.to_string(), label));
@@ -5733,8 +5731,8 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     let starts_at = stream_database_parse_date(&starts_text, false);
     let ends_at = stream_database_parse_date(&ends_text, true);
     let now = unix_now();
-    if (starts_at > 0 && starts_at > now) || (ends_at > 0 && ends_at < now) {
-        return Err(format!("бейдж {} сейчас не находится в статусе Active", title));
+    if starts_at == 0 || ends_at == 0 || starts_at > now || ends_at < now {
+        return Err(format!("бейдж {} сейчас не находится в статусе Active: период Started/Ends отсутствует или не подтверждает текущую дату", title));
     }
     let image_pattern = Regex::new(r#"https?://static-cdn\.jtvnw\.net/badges/v1/[a-fA-F0-9-]+/1"#).unwrap();
     let image_url = image_pattern.find(html).map(|value| value.as_str().to_string()).unwrap_or_default();
@@ -5751,7 +5749,8 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     let objective_lower = objective.to_lowercase();
     if objective_lower.contains("unlock") || objective_lower.contains("obtain") || objective_lower.contains("earn") {
         for (href, label) in anchors.iter() {
-            if label.trim().is_empty() || !objective_lower.contains(&label.to_lowercase()) {
+            let prerequisite_name = label.lines().map(str::trim).filter(|line| !line.is_empty() && !line.eq_ignore_ascii_case("image")).last().unwrap_or_default();
+            if prerequisite_name.is_empty() || !objective_lower.contains(&prerequisite_name.to_lowercase()) {
                 continue;
             }
             let url = match Url::parse(href).or_else(|_| Url::parse(&format!("https://www.streamdatabase.com{}", href))) {
