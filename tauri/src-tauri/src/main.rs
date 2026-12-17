@@ -3444,8 +3444,8 @@ impl AppState {
                 let old_online_count = inner.rotation_online_count;
                 let old_can_rotate = inner.rotation_can_rotate;
                 let old_all_online = inner.rotation_all_online_in_slots;
-                let available_slots = 2usize.saturating_sub(pinned_channels.len()).saturating_sub(usize::from(category_slot_active));
-                let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(false);
+                let available_slots = 2usize.saturating_sub(pinned_channels.len()).saturating_sub(if category_slot_active { 1usize } else { 0usize });
+                let claim_drops_enabled = inner.config.options.get("claim_drops").copied().unwrap_or(true);
                 let fixed_drop_priorities = if claim_drops_enabled && enabled_categories.is_empty() && available_slots > 0 {
                     online.iter().find(|profile| {
                         !pinned_channels.contains(&profile.login)
@@ -3921,7 +3921,6 @@ impl AppState {
                         }
                     }
                     self.emit_state().await;
-                    let removed = active.keys().filter(|login| !desired.contains_key(*login)).cloned().collect::<Vec<_>>();
                     let removed = active.keys().filter(|login| !desired.contains_key(*login)).cloned().collect::<Vec<_>>();
                     for login in removed {
                         if let Some(profile) = active.remove(&login) {
@@ -6890,6 +6889,19 @@ async fn edit_channel(old_login: String, new_login: String, state: State<'_, App
         }
         if inner.config.channels.iter().any(|v|v == &new_login && v != &old_login) {
             return Err("Этот канал уже добавлен.".to_string());
+        }
+        let old_is_priority = inner.config.priority_channels.contains(&old_login);
+        if old_is_priority && old_login.starts_with("kick:") != new_login.starts_with("kick:") {
+            let target_priority_count = inner.config.priority_channels.iter()
+                .filter(|value| value.as_str() != old_login.as_str() && value.starts_with("kick:") == new_login.starts_with("kick:"))
+                .count();
+            if target_priority_count >= 2 {
+                return Err(if new_login.starts_with("kick:") {
+                    "На Kick уже выбраны два приоритетных канала.".to_string()
+                } else {
+                    "На Twitch уже выбраны два приоритетных канала.".to_string()
+                });
+            }
         }
         if let Some(index) = inner.config.channels.iter().position(|v|v == &old_login) {
             inner.config.channels[index] = new_login.clone();

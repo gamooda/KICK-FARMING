@@ -231,6 +231,10 @@ caption.hidden = true;
 return;
 }
 caption.hidden = false;
+if (getPriorityChannels("twitch").length >= 2) {
+caption.textContent = state.language === "ru" ? "ОБА СЛОТА ЗАКРЕПЛЕНЫ" : "BOTH SLOTS PINNED";
+return;
+}
 const rotation = state.watchRotation || {};
 const hasQueuedChannels = state.channels.some(channel =>
 (channel.platform || "twitch") !== "kick" && String(channel.watchState || channel.watch_state || "").toLowerCase() === "queued"
