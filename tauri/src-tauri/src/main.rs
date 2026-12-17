@@ -5563,18 +5563,19 @@ fn stream_database_minutes(objective: &str, description: &str) -> u64 {
     let text = if objective.trim().is_empty() { description } else { objective };
     let pattern = Regex::new(r"(?i)\b([0-9]+)\s*(minutes?|mins?|hours?|hrs?)\b").unwrap();
     let daily_pattern = Regex::new(r"(?i)\beach\s+day\s+for\s+([0-9]+)\s+days?\b").unwrap();
-    let multiplier = daily_pattern.captures(text)
-        .and_then(|captures| captures.get(1))
-        .and_then(|value| value.as_str().parse::<u64>().ok())
-        .unwrap_or(1);
     pattern.captures_iter(text).fold(0u64, |total, captures| {
         let amount = captures.get(1).and_then(|value| value.as_str().parse::<u64>().ok()).unwrap_or(0);
         let unit = captures.get(2).map(|value| value.as_str().to_lowercase()).unwrap_or_default();
         let minutes = if unit.starts_with("hour") || unit.starts_with("hr") { amount.saturating_mul(60) } else { amount };
+        let end = captures.get(0).map(|value| value.end()).unwrap_or(text.len());
+        let next_line = text.get(end..).unwrap_or_default().split('\n').next().unwrap_or_default();
+        let multiplier = daily_pattern.captures(next_line)
+            .and_then(|daily| daily.get(1))
+            .and_then(|value| value.as_str().parse::<u64>().ok())
+            .unwrap_or(1);
         total.saturating_add(minutes.saturating_mul(multiplier))
     })
 }
-
 fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(String, String)>), String> {
     let text = stream_database_html_to_text(html);
     let page_pattern = Regex::new(r"(?i)page\s+(\d+)\s+of\s+(\d+)").unwrap();
@@ -6809,7 +6810,7 @@ async fn add_twitch_category(category: Value, state: State<'_, AppState>) -> Res
         if inner.config.categories.iter().any(|item| item.id == id) {
             return Ok(json!({"ok":true,"unchanged":true}));
         }
-        inner.config.categories.push(TwitchCategory { id:id.clone(), name:name.clone(), image_url, enabled:true, target_channels:Vec::new(), target_any_live:false, stream_database_badge_id:String::new(), stream_database_badge_title:String::new(), stream_database_badge_objective:String::new() });
+        inner.config.categories.push(TwitchCategory { id:id.clone(), name:name.clone(), image_url, enabled:true, target_channels:Vec::new(), target_categories:Vec::new(), target_category_ids:Vec::new(), target_any_live:false, stream_database_badge_id:String::new(), stream_database_badge_title:String::new(), stream_database_badge_objective:String::new() });
     }
     state.persist().await?;
     state.log("INFO", format!("Категория Twitch добавлена для приоритетного фарма: {}.", name)).await;
