@@ -978,7 +978,7 @@ const slotOverline = isPriority ? T("priority").toUpperCase() : T("watchingBadge
 const slotBadges = isPriority ? '<span class="priority-slot-badge">' + T("priority") + '</span>' : '<span class="slot-badge">' + T("watchingBadge") + '</span>' + (channel.watch_state === "accepted" ? '<span class="slot-credited">ЗАСЧИТАНО</span>' : '');
 const slotStatus = isPriority && !isLive ? '<span>' + T("priorityWaiting") + '</span>' : '';
 return '<div class="slot-card' + (isPriority ? " priority-slot-card" : "") + '" data-slot="' + index + '" data-slot-platform="' + platform + '"><div class="slot-content"><div class="slot-avatar">' + avatar + '</div><div class="slot-info"><div class="slot-overline">СЛОТ ' + (index + 1) + ' · ' + slotOverline + '</div><strong>' + escapeHTML(channel.display_name || channel.name || channel.login) + '</strong><span>' + platformLabel + ' · ' + money(channel.balance || 0) + ' ' + T("points") + '</span><div class="slot-badges">' + slotBadges + '</div>' + slotStatus + '</div></div></div>';
-}).join("");}).join("");
+}).join("");
 grid.querySelectorAll(".slot-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
 }
 
