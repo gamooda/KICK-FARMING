@@ -1132,14 +1132,15 @@ impl AppState {
     }
 
     async fn refresh_twitch_badges(&self) -> Result<(), String> {
-        let (token, user_id) = {
+        let (token, user_id, previous_owned_badges) = {
             let inner = self.inner.lock().await;
-            (inner.token.clone(), inner.user_id.clone())
+            (inner.token.clone(), inner.user_id.clone(), inner.twitch_badges.clone())
         };
         if token.is_empty() || user_id.is_empty() {
             return Err("Аккаунт Twitch не подключён.".to_string());
         }
         let cached = load_cached_badges("twitch", &user_id);
+        let previous_owned_badges = if cached.is_empty() { previous_owned_badges } else { cached.clone() };
         if !cached.is_empty() {
             self.inner.lock().await.twitch_badges = cached.clone();
             self.emit_state().await;
@@ -1198,8 +1199,19 @@ impl AppState {
         }
         let badges = merge_account_badges(cached, badges);
         let badges = self.cache_account_badge_images("twitch", &user_id, badges).await;
-        self.inner.lock().await.twitch_badges = badges;
+        let newly_received = {
+            let mut inner = self.inner.lock().await;
+            let newly_received = inner.stream_database_badges.iter()
+                .filter(|badge| !stream_database_badge_is_owned(badge, &previous_owned_badges) && stream_database_badge_is_owned(badge, &badges))
+                .map(|badge| badge.title.clone())
+                .collect::<Vec<_>>();
+            inner.twitch_badges = badges;
+            newly_received
+        };
         self.emit_state().await;
+        for title in newly_received {
+            self.log("SUCCESS", format!("Получен глобальный бейдж Twitch · {}. Он снят с автоматического фарма.", title)).await;
+        }
         Ok(())
     }
 
@@ -3365,7 +3377,9 @@ impl AppState {
             }
             let twitch_channels = inner.config.channels.iter().any(|login| !login.starts_with("kick:"));
             let category_targets = inner.config.categories.iter().any(|category| category.enabled);
-            let twitch_targets = twitch_channels || category_targets;
+            let badge_targets = inner.stream_database_badges.iter()
+                .any(|badge| stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges));
+            let twitch_targets = twitch_channels || category_targets || badge_targets;
             let kick_channels = inner.config.channels.iter().any(|login| login.starts_with("kick:"));
             let run_twitch = twitch_targets && !inner.token.is_empty() && !inner.user_id.is_empty();
             let run_kick = kick_channels && !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty();
@@ -3405,7 +3419,19 @@ impl AppState {
                     "is_live":false,
                     "login":"",
                     "viewer_count":0
-                }))
+                })).or_else(|| inner.stream_database_badges.iter()
+                    .find(|badge| stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .map(|badge| json!({
+                        "badge_id":badge.id,
+                        "badge_title":badge.title,
+                        "badge_objective":badge.objective,
+                        "category_id":badge.category_id,
+                        "category_name":badge.category,
+                        "image_url":badge.image_url,
+                        "is_live":false,
+                        "login":"",
+                        "viewer_count":0
+                    })))
             } else {
                 None
             };
@@ -3528,6 +3554,7 @@ impl AppState {
             }
         }
         let mut last_points = unix_now();
+        let mut last_twitch_badges = unix_now();
         if !self.inner.lock().await.twitch_farm_active {
             return;
         }
@@ -3562,11 +3589,25 @@ impl AppState {
         loop {
             let (running, channels, options, enabled_categories, pinned_channels) = {
                 let inner = self.inner.lock().await;
+                let mut targets = inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>();
+                targets.extend(inner.stream_database_badges.iter()
+                    .filter(|badge| stream_database_badge_is_active(badge, now) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .map(|badge| TwitchCategory {
+                        id:badge.category_id.clone(),
+                        name:if badge.category.is_empty() { badge.title.clone() } else { badge.category.clone() },
+                        image_url:badge.image_url.clone(),
+                        enabled:true,
+                        target_channels:badge.target_channels.clone(),
+                        target_any_live:badge.target_any_live,
+                        stream_database_badge_id:badge.id.clone(),
+                        stream_database_badge_title:badge.title.clone(),
+                        stream_database_badge_objective:badge.objective.clone()
+                    }));
                 (
                     inner.twitch_farm_active,
                     inner.config.channels.iter().filter(|login| !login.starts_with("kick:")).cloned().collect::<Vec<_>>(),
                     inner.config.options.clone(),
-                    inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>(),
+                    targets,
                     inner.config.priority_channels.iter().filter(|login| !login.starts_with("kick:") && inner.config.channels.contains(login)).take(2).cloned().collect::<Vec<_>>()
                 )
             };
@@ -3581,9 +3622,20 @@ impl AppState {
                 }
                 last_profile = now;
             }
+            if now.saturating_sub(last_twitch_badges) >= TWITCH_BADGE_REFRESH_INTERVAL {
+                let badge_state = self.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(error) = badge_state.refresh_twitch_badges().await {
+                        badge_state.log("WARNING", format!("Не удалось обновить полученные бейджи Twitch: {}", error)).await;
+                    }
+                });
+                last_twitch_badges = now;
+            }
             if category_slot_active && now.saturating_sub(category_last_refresh) >= 10 {
                 let force_rotate = category_profile.is_none() || now.saturating_sub(category_last_rotation) >= 120;
-                let current_category_id = category_watch_slot.as_ref().and_then(|value| value.get("category_id")).and_then(Value::as_str).unwrap_or_default().to_string();
+                let current_category_id = category_watch_slot.as_ref()
+                    .and_then(|value| value.get("badge_id").or_else(|| value.get("category_id")))
+                    .and_then(Value::as_str).unwrap_or_default().to_string();
                 let current_broadcast_id = category_profile.as_ref().map(|profile| profile.broadcast_id.clone()).unwrap_or_default();
                 let start_index = if !force_rotate {
                     enabled_categories.iter().position(|category| category.id == current_category_id).unwrap_or(category_cursor % enabled_categories.len())
@@ -3594,7 +3646,13 @@ impl AppState {
                 for step in 0..enabled_categories.len() {
                     let category_index = (start_index + step) % enabled_categories.len();
                     let category = &enabled_categories[category_index];
-                    let params = vec![("game_id".to_string(), category.id.clone()), ("first".to_string(), "100".to_string())];
+                    let target_id = if category.stream_database_badge_id.is_empty() { category.id.clone() } else { category.stream_database_badge_id.clone() };
+                    let mut params = vec![("first".to_string(), "100".to_string())];
+                    if !category.target_channels.is_empty() {
+                        params.extend(category.target_channels.iter().map(|login| ("user_login".to_string(), login.clone())));
+                    } else if !category.id.is_empty() {
+                        params.push(("game_id".to_string(), category.id.clone()));
+                    }
                     let response = match self.helix(&token, "streams", &params).await {
                         Ok(value) => value,
                         Err(error) => {
@@ -3606,7 +3664,7 @@ impl AppState {
                     if streams.is_empty() {
                         continue;
                     }
-                    let same_category = current_category_id == category.id;
+                    let same_category = current_category_id == target_id;
                     let current_stream = if !force_rotate && same_category {
                         streams.iter().find(|stream| stream.get("id").and_then(Value::as_str) == Some(current_broadcast_id.as_str()))
                     } else {
@@ -3617,7 +3675,7 @@ impl AppState {
                     } else {
                         let candidates = streams.iter().filter(|stream| !(same_category && stream.get("id").and_then(Value::as_str) == Some(current_broadcast_id.as_str()))).cloned().collect::<Vec<_>>();
                         let pool = if candidates.is_empty() { streams.clone() } else { candidates };
-                        let cursor = category_stream_cursors.entry(category.id.clone()).or_insert(0);
+                        let cursor = category_stream_cursors.entry(target_id.clone()).or_insert(0);
                         let stream = pool[*cursor % pool.len()].clone();
                         *cursor = cursor.saturating_add(1);
                         stream
@@ -3635,15 +3693,22 @@ impl AppState {
                     profile.display_name = display_name.clone();
                     profile.channel_id = channel_id;
                     profile.broadcast_id = broadcast_id;
-                    profile.game_id = category.id.clone();
+                    profile.game_id = selected_stream.get("game_id").and_then(Value::as_str).filter(|value| !value.is_empty()).unwrap_or(&category.id).to_string();
                     profile.game_name = game_name;
                     profile.stream_title = selected_stream.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
                     profile.viewer_count = selected_stream.get("viewer_count").and_then(Value::as_u64).unwrap_or(0);
                     profile.started_at = selected_stream.get("started_at").and_then(Value::as_str).unwrap_or_default().to_string();
                     profile.is_live = true;
                     profile.watch_state = "watching".to_string();
-                    profile.watch_detail = "Приоритетный фарм категории Twitch.".to_string();
+                    profile.watch_detail = if category.stream_database_badge_id.is_empty() {
+                        "Приоритетный фарм категории Twitch.".to_string()
+                    } else {
+                        format!("Фарм бесплатного глобального бейджа Twitch: {}.", category.stream_database_badge_title)
+                    };
                     let slot = json!({
+                        "badge_id":category.stream_database_badge_id,
+                        "badge_title":category.stream_database_badge_title,
+                        "badge_objective":category.stream_database_badge_objective,
                         "category_id":category.id,
                         "category_name":category.name,
                         "image_url":category.image_url,
@@ -3666,13 +3731,20 @@ impl AppState {
                     category_cursor = (category_index + 1) % enabled_categories.len();
                     if changed || force_rotate {
                         category_last_rotation = now;
-                        self.log("INFO", format!("Приоритетный слот 1 · {} · @{}.", enabled_categories[category_index].name, profile.login)).await;
+                        if category.stream_database_badge_id.is_empty() {
+                            self.log("INFO", format!("Приоритетный слот Twitch · {} · @{}.", enabled_categories[category_index].name, profile.login)).await;
+                        } else {
+                            self.log("INFO", format!("Фарм Stream Database · {} · @{} · {} мин.", category.stream_database_badge_title, profile.login, stream_database_minutes(&category.stream_database_badge_objective, ""))).await;
+                        }
                     }
                 } else {
                     let category = &enabled_categories[start_index];
                     category_profile = None;
                     category_watch_runtime = WatchRuntime { broadcast_id:String::new(), last_minute:0, last_spade_lookup:0, last_hls_lookup:0, spade_url:String::new(), hls_url:String::new(), seen_segments:HashSet::new() };
                     category_watch_slot = Some(json!({
+                        "badge_id":category.stream_database_badge_id,
+                        "badge_title":category.stream_database_badge_title,
+                        "badge_objective":category.stream_database_badge_objective,
                         "category_id":category.id,
                         "category_name":category.name,
                         "image_url":category.image_url,
@@ -3803,7 +3875,7 @@ impl AppState {
                 }
                 if selected.is_empty() {
                     if let Some(category) = category_profile.as_ref() {
-                        self.log("INFO", format!("Приоритетный слот 1 · фарм категории {} на @{}.", category.game_name, category.login)).await;
+                        self.log("INFO", format!("Приоритетный слот Twitch · фарм категории {} на @{}.", category.game_name, category.login)).await;
                     } else {
                         self.log("INFO", "Онлайн-стримеры не найдены. Ожидание эфиров.").await;
                     }
@@ -7694,6 +7766,12 @@ async fn refresh_followers(state: State<'_, AppState>) -> Result<Value,String> {
 }
 
 #[tauri::command]
+async fn refresh_stream_database_badges(state: State<'_, AppState>) -> Result<Value,String> {
+    let count = state.refresh_stream_database_badges().await?;
+    Ok(json!({"ok":true,"count":count}))
+}
+
+#[tauri::command]
 async fn refresh_drops(state: State<'_, AppState>) -> Result<Value,String> {
     state.refresh_drops(false).await?;
     Ok(json!({"ok":true}))
@@ -8007,6 +8085,7 @@ fn main() {
             stop_farm,
             refresh_followers,
             refresh_drops,
+            refresh_stream_database_badges,
             claim_drop,
             claim_all_drops,
             refresh_branding,
