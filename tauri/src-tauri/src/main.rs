@@ -1751,7 +1751,11 @@ impl AppState {
         if let Some(payload) = payload {
             request = request.json(&payload);
         }
-        let response = request.send().await.map_err(|error| format!("Ошибка связи с Kick: {}", error))?;
+        logging::write("DEBUG", format!("Kick API request started: {} {}", method_name, url));
+        let response = request.send().await.map_err(|error| {
+            logging::write("WARNING", format!("Kick API network error: {} {}: {}", method_name, url, error));
+            format!("Ошибка связи с Kick: {}", error)
+        })?;
         let status = response.status();
         let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
         let server = response.headers().get("server").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
@@ -2600,13 +2604,17 @@ impl AppState {
     
     async fn helix(&self, token: &str, endpoint: &str, params: &[(String, String)]) -> Result<Value, String> {
         let url = format!("https://api.twitch.tv/helix/{}", endpoint);
+        logging::write("DEBUG", format!("Twitch Helix request: GET {} with {} query parameters", url, params.len()));
         let mut response = self.http.get(&url)
             .header("Client-ID", CLIENT_ID)
             .bearer_auth(token)
             .query(params)
             .send()
             .await
-            .map_err(|e| format!("Twitch Helix: {}", e))?;
+            .map_err(|error| {
+                logging::write("WARNING", format!("Twitch Helix network error for {}: {}", url, error));
+                format!("Twitch Helix: {}", error)
+            })?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             let refreshed = self.refresh_access_token(token).await?;
             response = self.http.get(&url)
@@ -2617,12 +2625,18 @@ impl AppState {
                 .await
                 .map_err(|e| format!("Повторный запрос Twitch Helix: {}", e))?;
         }
-        if !response.status().is_success() {
-            let status = response.status();
+        let status = response.status();
+        logging::write("DEBUG", format!("Twitch Helix response: {} {}", status.as_u16(), url));
+        if !status.is_success() {
             let body = response.text().await.unwrap_or_default();
-            return Err(format!("Twitch Helix HTTP {}: {}", status, body.chars().take(400).collect::<String>()));
+            let detail = body.chars().take(400).collect::<String>();
+            logging::write("WARNING", format!("Twitch Helix HTTP {} for {}: {}", status, url, detail));
+            return Err(format!("Twitch Helix HTTP {}: {}", status, detail));
         }
-        response.json::<Value>().await.map_err(|e| format!("Некорректный ответ Twitch: {}", e))
+        response.json::<Value>().await.map_err(|error| {
+            logging::write("WARNING", format!("Twitch Helix JSON parse error for {}: {}", url, error));
+            format!("Некорректный ответ Twitch: {}", error)
+        })
     }
 
     async fn gql_raw(&self, token: &str, body: Value) -> Result<Value, String> {
@@ -2630,6 +2644,8 @@ impl AppState {
             let inner = self.inner.lock().await;
             (inner.device_id.clone(), inner.client_session.clone())
         };
+        let operation = body.get("operationName").and_then(Value::as_str).unwrap_or("unknown");
+        logging::write("DEBUG", format!("Twitch GQL request: {} {}", operation, GQL_URL));
         let mut response = self.http
             .post(GQL_URL)
             .header("Authorization", format!("OAuth {}", token))
@@ -2641,7 +2657,10 @@ impl AppState {
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("Twitch GQL: {}", e))?;
+            .map_err(|error| {
+                logging::write("WARNING", format!("Twitch GQL network error for {}: {}", operation, error));
+                format!("Twitch GQL: {}", error)
+            })?;
         if response.status() == reqwest::StatusCode::UNAUTHORIZED {
             let refreshed = self.refresh_access_token(token).await?;
             response = self.http
@@ -2658,8 +2677,13 @@ impl AppState {
                 .map_err(|e| format!("Повторный запрос Twitch GQL: {}", e))?;
         }
         let status = response.status();
-        let value = response.json::<Value>().await.map_err(|e| format!("Twitch GQL вернул некорректный JSON: {}", e))?;
+        logging::write("DEBUG", format!("Twitch GQL response: {} for {}", status.as_u16(), operation));
+        let value = response.json::<Value>().await.map_err(|error| {
+            logging::write("WARNING", format!("Twitch GQL JSON parse error for {}: {}", operation, error));
+            format!("Twitch GQL вернул некорректный JSON: {}", error)
+        })?;
         if !status.is_success() {
+            logging::write("WARNING", format!("Twitch GQL HTTP {} for {}: {}", status, operation, value));
             return Err(format!("Twitch GQL HTTP {}: {}", status, value));
         }
         Ok(value)
@@ -3539,6 +3563,7 @@ impl AppState {
     }
 
     async fn farm_loop(&self) {
+        logging::write("INFO", "Twitch farming background loop started");
         if !self.inner.lock().await.twitch_farm_active {
             return;
         }
@@ -4053,6 +4078,7 @@ impl AppState {
 
 
     async fn kick_farm_loop(&self) {
+        logging::write("INFO", "Kick farming background loop started");
         let mut backoff = 3u64;
         let mut startup_reported = false;
         loop {
@@ -8107,6 +8133,7 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
 }
 
 async fn restore_auth_task(state: AppState) {
+    logging::write("INFO", "Background authentication restore task started");
     state.restore_auth().await;
     state.restore_kick_session().await;
     let (twitch_connected, kick_connected) = {
