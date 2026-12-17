@@ -7210,7 +7210,7 @@ async fn kick_login_start(state: State<'_, AppState>) -> Result<Value, String> {
         inner.kick_auth_error.clear();
         inner.kick_auth_expires_at = unix_now() + 300;
     }
-    *state.kick_tv_http.lock().await = build_kick_tv_client();
+    *state.kick_tv_http.lock().await = build_kick_tv_client()?;
     state.log("INFO", "Kick TV login: QR сформирован локально, предварительный HTTP-запрос не выполняется; polling использует отдельную Chrome-сессию с cookie store. Метод POST, путь /api/tv/link/authenticate/{uuid}, тело {key: шестизначный код}; Authorization и X-XSRF-TOKEN не используются по эталону kick_api.py.").await;
     state.log("INFO", "Ожидаю подтверждения входа Kick.").await;
     state.emit_full_state().await;
