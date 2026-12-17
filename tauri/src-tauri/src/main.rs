@@ -3752,7 +3752,8 @@ impl AppState {
                     break;
                 }
                 if let Some((profile, slot, category_index)) = selected_category {
-                    let selected_target_id = enabled_categories[category_index].stream_database_badge_id.as_str();
+                    let category = &enabled_categories[category_index];
+                    let selected_target_id = category.stream_database_badge_id.as_str();
                     let previous_target_id = category_watch_slot.as_ref().and_then(|value| value.get("badge_id")).and_then(Value::as_str).unwrap_or_default();
                     let changed = category_profile.as_ref().map(|current| current.broadcast_id != profile.broadcast_id || current.game_id != profile.game_id).unwrap_or(true)
                         || (!selected_target_id.is_empty() && selected_target_id != previous_target_id)
@@ -5670,8 +5671,8 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
             section
         }
     };
-    let mut target_categories = Vec::new();
-    let mut category_slugs = Vec::new();
+    let mut target_categories: Vec<String> = Vec::new();
+    let mut category_slugs: Vec<String> = Vec::new();
     for (href, label) in anchors.iter() {
         let url = match Url::parse(href).or_else(|_| Url::parse(&format!("https://www.streamdatabase.com{}", href))) {
             Ok(value) => value,
