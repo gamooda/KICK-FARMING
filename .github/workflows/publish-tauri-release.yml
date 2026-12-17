@@ -6,18 +6,23 @@ on:
       - Build Tauri Windows
     types:
       - completed
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/publish-tauri-release.yml"
 
 permissions:
   actions: read
   contents: write
 
 concurrency:
-  group: tauri-release-${{ github.event.workflow_run.head_branch }}
+  group: tauri-release-${{ github.event.workflow_run.head_branch || 'main' }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: windows-latest
     steps:
       - name: Download Windows build artifacts
@@ -27,7 +32,7 @@ jobs:
           path: dist
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '50118979046' }}
 
       - name: Verify release files
         shell: pwsh
@@ -43,8 +48,9 @@ jobs:
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.event.workflow_run.run_number }}
-          name: Twitch Farming v1.0.${{ github.event.workflow_run.run_number }}
+          tag_name: v1.0.${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_number || '131' }}
+          name: Twitch Farming v1.0.${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_number || '131' }}
+          target_commit: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '3b3a2968b724bdc5bba8425292c650e1449410ed' }}
           prerelease: false
           make_latest: true
           files: dist/Twitch.Farming.zip
