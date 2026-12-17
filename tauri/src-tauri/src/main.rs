@@ -1203,6 +1203,191 @@ impl AppState {
         Ok(())
     }
 
+    async fn fetch_stream_database_html(&self, url: &str) -> Result<String, String> {
+        let parsed = Url::parse(url).map_err(|error| format!("ошибка URL Stream Database: {}", error))?;
+        let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
+        if parsed.scheme() != "https" || !matches!(host.as_str(), "www.streamdatabase.com" | "streamdatabase.com") {
+            return Err("недопустимый адрес источника Stream Database".to_string());
+        }
+        let response = tokio::time::timeout(
+            Duration::from_secs(12),
+            self.http.get(parsed)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", STREAM_DATABASE_BADGES_URL)
+                .header("User-Agent", USER_AGENT)
+                .timeout(Duration::from_secs(12))
+                .send()
+        ).await.map_err(|_| "таймаут соединения при запросе Stream Database".to_string())?
+            .map_err(|error| {
+                if error.is_timeout() {
+                    format!("таймаут соединения: {}", error)
+                } else if error.is_connect() {
+                    format!("ошибка сети при подключении к Stream Database: {}", error)
+                } else {
+                    format!("сетевая ошибка Stream Database: {}", error)
+                }
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("Stream Database вернул HTTP {}", status.as_u16()));
+        }
+        let body = tokio::time::timeout(Duration::from_secs(12), response.text())
+            .await
+            .map_err(|_| "таймаут чтения ответа Stream Database".to_string())?
+            .map_err(|error| format!("ошибка чтения HTML Stream Database: {}", error))?;
+        let lower = body.to_ascii_lowercase();
+        if lower.contains("just a moment") || lower.contains("cf-chl-") || lower.contains("checking your browser") {
+            return Err("Stream Database вернул страницу защиты Cloudflare вместо списка бейджей".to_string());
+        }
+        if body.trim().is_empty() {
+            return Err("Stream Database вернул пустую HTML-страницу".to_string());
+        }
+        Ok(body)
+    }
+
+    async fn refresh_stream_database_badges(&self) -> Result<usize, String> {
+        let (token, already_refreshing) = {
+            let mut inner = self.inner.lock().await;
+            if inner.stream_database_refreshing {
+                return Ok(inner.stream_database_badges.len());
+            }
+            inner.stream_database_refreshing = true;
+            (inner.token.clone(), false)
+        };
+        let _ = already_refreshing;
+        self.emit_stream_database_badges().await;
+        let result = async {
+            let first_page = self.fetch_stream_database_html(STREAM_DATABASE_BADGES_URL).await?;
+            let (current_page, page_count, mut cards) = stream_database_parse_listing_page(&first_page)?;
+            if current_page != 1 {
+                return Err(format!("Stream Database вернул страницу {}, ожидалась первая страница", current_page));
+            }
+            let mut seen_urls = cards.iter().map(|(url, _)| url.clone()).collect::<HashSet<_>>();
+            if page_count > 1 {
+                let pages = (2..=page_count).map(|page| async move {
+                    let page_url = format!("{}?page={}", STREAM_DATABASE_BADGES_URL, page);
+                    let html = self.fetch_stream_database_html(&page_url).await?;
+                    let (actual_page, actual_count, page_cards) = stream_database_parse_listing_page(&html)?;
+                    if actual_page != page {
+                        return Err(format!("Stream Database вернул страницу {} вместо {}", actual_page, page));
+                    }
+                    if actual_count < page {
+                        return Err(format!("пагинация Stream Database изменилась на странице {}", page));
+                    }
+                    Ok::<Vec<(String, String)>, String>(page_cards)
+                });
+                for page_result in futures_util::future::join_all(pages).await {
+                    for card in page_result? {
+                        if seen_urls.insert(card.0.clone()) {
+                            cards.push(card);
+                        }
+                    }
+                }
+            }
+            let mut parsed_badges = Vec::new();
+            let mut seen_ids = HashSet::new();
+            for batch in cards.chunks(8) {
+                let jobs = batch.iter().map(|(href, label)| async move {
+                    let detail_url = Url::parse(STREAM_DATABASE_BADGES_URL)
+                        .and_then(|base| base.join(href))
+                        .map_err(|error| format!("ошибка ссылки карточки Stream Database: {}", error))?;
+                    let html = self.fetch_stream_database_html(detail_url.as_str()).await?;
+                    stream_database_parse_badge_detail(&html, detail_url.as_str(), label)
+                });
+                for badge_result in futures_util::future::join_all(jobs).await {
+                    let badge = match badge_result {
+                        Ok(value) => value,
+                        Err(error) if error.contains("сейчас не находится в статусе Active") => continue,
+                        Err(error) => return Err(format!("ошибка парсинга карточки Stream Database: {}", error))
+                    };
+                    if seen_ids.insert(badge.id.clone()) {
+                        parsed_badges.push(badge);
+                    }
+                }
+            }
+            if parsed_badges.is_empty() && !cards.is_empty() {
+                return Err("не удалось разобрать ни одну бесплатную активную карточку Stream Database".to_string());
+            }
+            if parsed_badges.is_empty() && page_count == 0 {
+                return Err("Stream Database не вернул страницы глобальных бейджей".to_string());
+            }
+            if !token.is_empty() {
+                let mut category_names = parsed_badges.iter()
+                    .filter(|badge| !badge.category.is_empty() && badge.category_id.is_empty())
+                    .map(|badge| badge.category.clone())
+                    .collect::<Vec<_>>();
+                category_names.sort_by_key(|name| name.to_lowercase());
+                category_names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+                for category_name in category_names {
+                    let params = vec![("name".to_string(), category_name.clone())];
+                    if let Ok(payload) = self.helix(&token, "games", &params).await {
+                        let found = payload.get("data").and_then(Value::as_array).and_then(|items| {
+                            items.iter().find(|item| item.get("name").and_then(Value::as_str)
+                                .map(|name| name.eq_ignore_ascii_case(&category_name)).unwrap_or(false))
+                                .or_else(|| items.first())
+                        });
+                        if let Some(game) = found {
+                            let category_id = game.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+                            let image = game.get("box_art_url").and_then(Value::as_str).unwrap_or_default().to_string();
+                            for badge in parsed_badges.iter_mut().filter(|badge| badge.category.eq_ignore_ascii_case(&category_name)) {
+                                badge.category_id = category_id.clone();
+                                if badge.image_url.is_empty() && !image.is_empty() {
+                                    badge.image_url = image.replace("{width}", "144").replace("{height}", "192");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let image_urls = parsed_badges.iter().map(|badge| badge.image_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>();
+            save_cached_stream_database_badges(&parsed_badges)?;
+            let previous_ids = {
+                let mut inner = self.inner.lock().await;
+                let old_ids = inner.stream_database_badges.iter().map(|badge| badge.id.clone()).collect::<HashSet<_>>();
+                inner.stream_database_badges = parsed_badges.clone();
+                inner.stream_database_error.clear();
+                inner.stream_database_updated_at = unix_now();
+                inner.stream_database_refreshing = false;
+                old_ids
+            };
+            self.cache_avatars_background(image_urls);
+            self.emit_state().await;
+            let (available, new_badges) = {
+                let inner = self.inner.lock().await;
+                let available = inner.stream_database_badges.iter()
+                    .filter(|badge| !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .count();
+                let new_badges = inner.stream_database_badges.iter()
+                    .filter(|badge| !previous_ids.contains(&badge.id) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .map(|badge| badge.title.clone())
+                    .collect::<Vec<_>>();
+                (available, new_badges)
+            };
+            self.log("INFO", format!("Stream Database: найдено {} бесплатных активных бейджей, ещё не полученных аккаунтом Twitch.", available)).await;
+            for title in new_badges {
+                self.log("SUCCESS", format!("Stream Database: новый доступный бейдж · {}.", title)).await;
+            }
+            Ok(available)
+        }.await;
+        match result {
+            Ok(count) => {
+                self.emit_stream_database_badges().await;
+                Ok(count)
+            }
+            Err(error) => {
+                {
+                    let mut inner = self.inner.lock().await;
+                    inner.stream_database_error = error.clone();
+                    inner.stream_database_refreshing = false;
+                }
+                self.log("WARNING", format!("Stream Database: не удалось получить или разобрать данные: {}", error)).await;
+                self.emit_stream_database_badges().await;
+                Err(error)
+            }
+        }
+    }
+
     async fn refresh_kick_badges(&self) -> Result<(), String> {
         let (token, user_id, username, slug, channel_id) = {
             let inner = self.inner.lock().await;
