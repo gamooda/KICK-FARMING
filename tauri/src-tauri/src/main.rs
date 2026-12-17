@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![recursion_limit = "512"]
 
+mod logging;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use futures_util::{SinkExt, StreamExt};
 use qrcode::{render::svg, QrCode};
@@ -285,22 +289,22 @@ struct StoredSession {
     device_id: String,
 }
 
-fn build_kick_http_client() -> wreq::Client {
+fn build_kick_http_client() -> Result<wreq::Client, String> {
     wreq::Client::builder()
         .emulation(Emulation::Chrome138)
         .user_agent(AVATAR_USER_AGENT)
         .cookie_store(true)
         .build()
-        .expect("Kick browser client initialization failed")
+        .map_err(|error| format!("Kick browser client initialization failed: {}", error))
 }
 
-fn build_kick_tv_client() -> wreq::Client {
+fn build_kick_tv_client() -> Result<wreq::Client, String> {
     wreq::Client::builder()
         .emulation(Emulation::Chrome138)
         .user_agent(AVATAR_USER_AGENT)
         .cookie_store(true)
         .build()
-        .expect("Kick TV browser client initialization failed")
+        .map_err(|error| format!("Kick TV browser client initialization failed: {}", error))
 }
 
 fn kick_extract_token(value: &Value) -> Option<(String, String)> {
@@ -556,8 +560,18 @@ struct Inner {
 }
 
 #[derive(Clone)]
+struct RefreshFlagGuard(Arc<AtomicBool>);
+
+impl Drop for RefreshFlagGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[derive(Clone)]
 struct AppState {
     inner: Arc<Mutex<Inner>>,
+    twitch_badge_refreshing: Arc<AtomicBool>,
     http: Client,
     kick_http: wreq::Client,
     kick_tv_http: Arc<Mutex<wreq::Client>>,
@@ -585,7 +599,7 @@ fn is_farming_event(message: &str) -> bool {
 
 
 impl AppState {
-    fn new(app: AppHandle) -> Self {
+    fn new(app: AppHandle) -> Result<Self, String> {
         let config = load_config();
         let mut profiles = HashMap::new();
         for item in config.cached_profiles.iter() {
@@ -674,16 +688,17 @@ impl AppState {
                 rotation_can_rotate: false,
                 rotation_all_online_in_slots: false,
             })),
+            twitch_badge_refreshing: Arc::new(AtomicBool::new(false)),
             http: Client::builder()
                 .user_agent(USER_AGENT)
                 .timeout(Duration::from_secs(20))
                 .build()
                 .unwrap_or_else(|_| Client::new()),
-            kick_http: build_kick_http_client(),
-            kick_tv_http: Arc::new(Mutex::new(build_kick_tv_client())),
+            kick_http: build_kick_http_client()?,
+            kick_tv_http: Arc::new(Mutex::new(build_kick_tv_client()?)),
             app,
         };
-        state
+        Ok(state)
     }
 
     async fn persist(&self) -> Result<(), String> {
@@ -1142,6 +1157,7 @@ impl AppState {
     }
 
     async fn refresh_twitch_badges(&self) -> Result<(), String> {
+        logging::write("DEBUG", "Twitch badge refresh started");
         let (token, user_id, previous_owned_badges) = {
             let inner = self.inner.lock().await;
             (inner.token.clone(), inner.user_id.clone(), inner.twitch_badges.clone())
@@ -1219,6 +1235,7 @@ impl AppState {
             newly_received
         };
         self.emit_state().await;
+        logging::write("DEBUG", format!("Twitch badge refresh completed: {} badges", self.inner.lock().await.twitch_badges.len()));
         for title in newly_received {
             self.log("SUCCESS", format!("Получен глобальный бейдж Twitch · {}. Он снят с автоматического фарма.", title)).await;
         }
@@ -1226,6 +1243,7 @@ impl AppState {
     }
 
     async fn fetch_stream_database_html(&self, url: &str) -> Result<String, String> {
+        logging::write("DEBUG", format!("Stream Database request: GET {}", url));
         let parsed = Url::parse(url).map_err(|error| format!("ошибка URL Stream Database: {}", error))?;
         let host = parsed.host_str().unwrap_or_default().to_ascii_lowercase();
         if parsed.scheme() != "https" || !matches!(host.as_str(), "www.streamdatabase.com" | "streamdatabase.com") {
@@ -1251,6 +1269,7 @@ impl AppState {
                 }
             })?;
         let status = response.status();
+        logging::write("DEBUG", format!("Stream Database response: HTTP {} for {}", status.as_u16(), url));
         if !status.is_success() {
             return Err(format!("Stream Database вернул HTTP {}", status.as_u16()));
         }
@@ -1258,6 +1277,7 @@ impl AppState {
             .await
             .map_err(|_| "таймаут чтения ответа Stream Database".to_string())?
             .map_err(|error| format!("ошибка чтения HTML Stream Database: {}", error))?;
+        logging::write("DEBUG", format!("Stream Database response body: {} bytes from {}", body.len(), url));
         let lower = body.to_ascii_lowercase();
         if lower.contains("just a moment") || lower.contains("cf-chl-") || lower.contains("checking your browser") {
             return Err("Stream Database вернул страницу защиты Cloudflare вместо списка бейджей".to_string());
@@ -1355,7 +1375,7 @@ impl AppState {
                                     badge.target_category_ids = vec![String::new(); badge.target_categories.len()];
                                 }
                                 if let Some(index) = badge.target_categories.iter().position(|name| name.eq_ignore_ascii_case(&category_name)) {
-                                    badge.target_category_ids[index] = category_id.clone();
+                                    if let Some(target_id) = badge.target_category_ids.get_mut(index) { *target_id = category_id.clone(); }
                                 }
                                 if badge.category_id.is_empty() {
                                     badge.category_id = category_id.clone();
@@ -1672,16 +1692,17 @@ impl AppState {
             self.log("DEBUG", format!("Image cache skipped oversized image {}.", url)).await;
             return;
         }
-        let svg_sample = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]).to_lowercase();
+        let sample_end = bytes.len().min(4096);
+        let svg_sample = String::from_utf8_lossy(bytes.get(..sample_end).unwrap_or_default()).to_lowercase();
         let is_svg = svg_sample.contains("<svg");
-        let is_avif = bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis");
+        let is_avif = bytes.get(4..8) == Some(b"ftyp") && matches!(bytes.get(8..12), Some(value) if value == b"avif" || value == b"avis");
         let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             "image/png"
         } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
             "image/jpeg"
         } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
             "image/gif"
-        } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        } else if bytes.get(0..4) == Some(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
             "image/webp"
         } else if is_avif && content_type == "image/avif" {
             "image/avif"
@@ -2522,6 +2543,7 @@ impl AppState {
 
     async fn log(&self, level: &str, message: impl Into<String>) {
         let message = message.into();
+        logging::write(level, &message);
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
         let feed = is_farming_event(&message);
         {
@@ -3642,11 +3664,17 @@ impl AppState {
             }
             if now.saturating_sub(last_twitch_badges) >= TWITCH_BADGE_REFRESH_INTERVAL {
                 let badge_state = self.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(error) = badge_state.refresh_twitch_badges().await {
-                        badge_state.log("WARNING", format!("Не удалось обновить полученные бейджи Twitch: {}", error)).await;
-                    }
-                });
+                if badge_state.twitch_badge_refreshing.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                    tauri::async_runtime::spawn(async move {
+                        let _refresh_guard = RefreshFlagGuard(badge_state.twitch_badge_refreshing.clone());
+                        logging::write("DEBUG", "Twitch badge refresh background task started");
+                        if let Err(error) = badge_state.refresh_twitch_badges().await {
+                            badge_state.log("WARNING", format!("Не удалось обновить полученные бейджи Twitch: {}", error)).await;
+                        }
+                    });
+                } else {
+                    logging::write("DEBUG", "Twitch badge refresh skipped because the previous refresh is still running");
+                }
                 last_twitch_badges = now;
             }
             if category_slot_active && now.saturating_sub(category_last_refresh) >= 10 {
@@ -3669,7 +3697,7 @@ impl AppState {
                 let mut selected_category: Option<(ChannelProfile, Value, usize)> = None;
                 for step in 0..enabled_categories.len() {
                     let category_index = (start_index + step) % enabled_categories.len();
-                    let category = &enabled_categories[category_index];
+                    let Some(category) = enabled_categories.get(category_index) else { continue; };
                     let target_id = if category.stream_database_badge_id.is_empty() { category.id.clone() } else { category.stream_database_badge_id.clone() };
                     let mut params = vec![("first".to_string(), "100".to_string())];
                     if !category.target_channels.is_empty() {
@@ -3706,7 +3734,7 @@ impl AppState {
                         let candidates = streams.iter().filter(|stream| !(same_category && stream.get("id").and_then(Value::as_str) == Some(current_broadcast_id.as_str()))).cloned().collect::<Vec<_>>();
                         let pool = if candidates.is_empty() { streams.clone() } else { candidates };
                         let cursor = category_stream_cursors.entry(target_id.clone()).or_insert(0);
-                        let stream = pool[*cursor % pool.len()].clone();
+                        let Some(stream) = pool.get(*cursor % pool.len()).cloned() else { continue; };
                         *cursor = cursor.saturating_add(1);
                         stream
                     };
@@ -3767,13 +3795,13 @@ impl AppState {
                     if changed || force_rotate {
                         category_last_rotation = now;
                         if category.stream_database_badge_id.is_empty() {
-                            self.log("INFO", format!("Приоритетный слот Twitch · {} · @{}.", enabled_categories[category_index].name, profile.login)).await;
+                            self.log("INFO", format!("Приоритетный слот Twitch · {} · @{}.", category.name, profile.login)).await;
                         } else {
                             self.log("INFO", format!("Фарм Stream Database · {} · @{} · {} мин.", category.stream_database_badge_title, profile.login, stream_database_minutes(&category.stream_database_badge_objective, ""))).await;
                         }
                     }
                 } else {
-                    let category = &enabled_categories[start_index];
+                    let Some(category) = enabled_categories.get(start_index) else { continue; };
                     category_profile = None;
                     category_watch_runtime = WatchRuntime { broadcast_id:String::new(), last_minute:0, last_spade_lookup:0, last_hls_lookup:0, spade_url:String::new(), hls_url:String::new(), seen_segments:HashSet::new() };
                     category_watch_slot = Some(json!({
@@ -3859,7 +3887,7 @@ impl AppState {
                 let selected_count = rotating_slots.min(rotating_streamers.len());
                 for offset in 0..selected_count {
                     let index = (inner.rotation_cursor + offset) % rotating_streamers.len();
-                    current.push(rotating_streamers[index].clone());
+                    if let Some(login) = rotating_streamers.get(index) { current.push(login.clone()); }
                 }
                 inner.rotation_all_online_in_slots = !online.is_empty() && online.iter().all(|profile| current.contains(&profile.login));
                 if online.is_empty() {
@@ -4866,7 +4894,7 @@ impl AppState {
         let highest = |values: &[f64]| -> usize {
             let mut selected = 0usize;
             for index in 1..values.len() {
-                if values[index] > values[selected] {
+                if let Some(candidate) = values.get(index) { if values.get(selected).map(|current| candidate > current).unwrap_or(false) { selected = index; } }
                     selected = index;
                 }
             }
@@ -4875,7 +4903,7 @@ impl AppState {
         let lowest = |values: &[f64]| -> usize {
             let mut selected = 0usize;
             for index in 1..values.len() {
-                if values[index] < values[selected] {
+                if let Some(candidate) = values.get(index) { if values.get(selected).map(|current| candidate < current).unwrap_or(false) { selected = index; } }
                     selected = index;
                 }
             }
@@ -4899,14 +4927,14 @@ impl AppState {
             "NUMBER_8" => numbered(7),
             "RANDOM" => (unix_now() as usize) % count,
             _ => {
-                if count >= 2 && (percentages[0] - percentages[1]).abs() < settings.get("percentage_gap").and_then(Value::as_f64).unwrap_or(20.0) {
+                if count >= 2 && percentages.first().zip(percentages.get(1)).map(|(first,second)| (first-second).abs()).unwrap_or(f64::MAX) < settings.get("percentage_gap").and_then(Value::as_f64).unwrap_or(20.0) {
                     highest(&odds)
                 } else {
                     highest(&prediction.outcomes.iter().map(|outcome| outcome.total_users as f64).collect::<Vec<_>>())
                 }
             }
         };
-        let outcome = &prediction.outcomes[choice];
+        let Some(outcome) = prediction.outcomes.get(choice) else { return Ok(false); };
         let mut amount = ((balance as f64 * settings.get("percentage").and_then(Value::as_f64).unwrap_or(5.0).max(0.0) / 100.0).floor() as u64)
             .min(settings.get("max_points").and_then(Value::as_u64).unwrap_or(50000));
         if settings.get("stealth_mode").and_then(Value::as_bool).unwrap_or(false) && amount >= outcome.top_points && outcome.top_points > 0 {
@@ -4921,9 +4949,9 @@ impl AppState {
                 "TOTAL_POINTS" => total_points as f64,
                 "DECISION_USERS" | "TOTAL_USERS_DECISION" => outcome.total_users as f64,
                 "DECISION_POINTS" | "TOTAL_POINTS_DECISION" => outcome.total_points as f64,
-                "ODDS" => odds[choice],
-                "ODDS_PERCENTAGE" => odds_percentages[choice],
-                "PERCENTAGE_USERS" => percentages[choice],
+                "ODDS" => odds.get(choice).copied().unwrap_or(0.0),
+                "ODDS_PERCENTAGE" => odds_percentages.get(choice).copied().unwrap_or(0.0),
+                "PERCENTAGE_USERS" => percentages.get(choice).copied().unwrap_or(0.0),
                 "TOP_POINTS" => outcome.top_points as f64,
                 _ => total_users as f64,
             };
@@ -4974,7 +5002,7 @@ impl AppState {
         };
         if let Some(errors) = response.get("errors").and_then(Value::as_array).filter(|items| !items.is_empty()) {
             self.reset_prediction_submission(event_id).await;
-            return Err(format!("Twitch отклонил ставку @{}: {}", prediction.login, errors[0].get("message").and_then(Value::as_str).unwrap_or("GraphQL error")));
+            return Err(format!("Twitch отклонил ставку @{}: {}", prediction.login, errors.first().and_then(|error| error.get("message")).and_then(Value::as_str).unwrap_or("GraphQL error")));
         }
         let make_prediction = match response.pointer("/data/makePrediction") {
             Some(value) => value,
@@ -5516,7 +5544,7 @@ fn stream_database_html_to_text(source: &str) -> String {
     let text = entity_pattern.replace_all(&text, |captures: &regex::Captures| {
         let entity = captures.get(1).map(|value| value.as_str()).unwrap_or_default();
         let code = if entity.starts_with('x') || entity.starts_with('X') {
-            u32::from_str_radix(&entity[1..], 16).ok()
+            u32::from_str_radix(&entity.strip_prefix('x').or_else(|| entity.strip_prefix('X')).unwrap_or(entity), 16).ok()
         } else {
             entity.parse::<u32>().ok()
         };
@@ -5561,7 +5589,7 @@ fn stream_database_extract_section(text: &str, label: &str, next_labels: &[&str]
     let start = lines.iter().position(|line| line.to_lowercase() == target);
     let Some(start) = start else { return String::new(); };
     let end = lines.iter().enumerate().skip(start + 1).find(|(_, line)| next_labels.iter().any(|next| line.eq_ignore_ascii_case(next))).map(|(index, _)| index).unwrap_or(lines.len());
-    lines[start + 1..end].join("\n")
+    lines.get(start + 1..end).unwrap_or_default().join("\n")
 }
 
 fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
@@ -5684,7 +5712,7 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
         }
         let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
         if segments.len() >= 3 && segments[0] == "directory" && (segments[1] == "category" || segments[1] == "game") {
-            let category_slug = segments[2].to_string();
+            let Some(category_slug) = segments.get(2).map(|value| value.to_string()) else { continue; };
             if category_slugs.iter().all(|value| !value.eq_ignore_ascii_case(&category_slug)) {
                 category_slugs.push(category_slug);
                 let name = label.trim();
@@ -5879,7 +5907,7 @@ fn merge_account_badges(mut existing: Vec<Value>, incoming: Vec<Value>) -> Vec<V
     for badge in incoming.into_iter().filter(|badge| !is_broadcaster_badge(badge)) {
         let key = badge_merge_key(&badge);
         if let Some(index) = existing.iter().position(|current| badge_merge_key(current) == key) {
-            existing[index] = badge;
+            if let Some(existing_badge) = existing.get_mut(index) { *existing_badge = badge; } else { existing.push(badge); }
         } else {
             existing.push(badge);
         }
@@ -6259,7 +6287,7 @@ fn normalize_twitch_asset_url(value: &str) -> String {
     if result.starts_with("//") {
         result = format!("https:{}", result);
     } else if result.starts_with("http://") {
-        result = format!("https://{}", &result[7..]);
+        result = result.strip_prefix("http://").map(|value| format!("https://{}", value)).unwrap_or(result);
     }
     result = result
         .replace("{width}", "144")
@@ -6449,14 +6477,14 @@ fn merge_drop_campaigns(previous: &[DropCampaign], incoming: Vec<DropCampaign>) 
         }
         let key = format!("{}:{}", campaign.platform, campaign.id);
         let current = if let Some(index) = positions.get(&key).copied() {
-            merge_drop_campaign(&merged[index], campaign)
+            merged.get(index).map(|existing| merge_drop_campaign(existing, campaign)).unwrap_or(campaign)
         } else if let Some(old) = previous_by_id.get(&key) {
             merge_drop_campaign(old, campaign)
         } else {
             campaign
         };
         if let Some(index) = positions.get(&key).copied() {
-            merged[index] = current;
+            if let Some(existing) = merged.get_mut(index) { *existing = current; } else { merged.push(current); }
         } else {
             positions.insert(key, merged.len());
             merged.push(current);
@@ -6925,6 +6953,15 @@ fn open_channel_in_browser(login: String, platform: String, state: State<'_, App
     };
     state.app.opener().open_url(url.clone(), None::<&str>).map_err(|error| format!("Не удалось открыть канал в системном браузере: {}", error))?;
     Ok(json!({"ok":true,"url":url}))
+}
+
+#[tauri::command]
+fn open_logs_folder(app: AppHandle) -> Result<Value, String> {
+    let path = logging::logs_dir();
+    fs::create_dir_all(&path).map_err(|error| format!("Не удалось создать папку логов: {}", error))?;
+    app.opener().open_path(path.to_string_lossy().to_string(), None::<&str>)
+        .map_err(|error| format!("Не удалось открыть папку логов: {}", error))?;
+    Ok(json!({"ok":true,"path":path}))
 }
 
 #[tauri::command]
@@ -8159,7 +8196,9 @@ fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    logging::initialize();
+    logging::write("INFO", "Twitch Farming process starting");
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
             let _ = app.emit("app-toast", "Приложение уже запущено");
@@ -8168,7 +8207,9 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let app_handle = app.handle().clone();
-            app.manage(AppState::new(app_handle));
+            let app_state = AppState::new(app_handle).map_err(std::io::Error::other)?;
+            app.manage(app_state);
+            logging::write("INFO", "Tauri setup completed");
             let state = app.state::<AppState>().inner().clone();
             let popup = WebviewWindowBuilder::new(
                 app,
@@ -8241,6 +8282,7 @@ fn main() {
             check_updates,
             open_channel_in_browser,
             open_external_url,
+            open_logs_folder,
             install_update,
             open_twitch_activation,
             twitch_login_start,
@@ -8274,6 +8316,8 @@ fn main() {
             clear_cache,
             tray_menu_action
         ])
-        .run(tauri::generate_context!())
-        .expect("Tauri application failed to start");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        logging::write_crash(format!("Tauri application failed to start or exited with error: {}", error));
+    }
 }
