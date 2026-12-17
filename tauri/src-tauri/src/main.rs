@@ -135,6 +135,10 @@ struct TwitchCategory {
     #[serde(default)]
     target_channels: Vec<String>,
     #[serde(default)]
+    target_categories: Vec<String>,
+    #[serde(default)]
+    target_category_ids: Vec<String>,
+    #[serde(default)]
     target_any_live: bool,
     #[serde(default)]
     stream_database_badge_id: String,
@@ -175,6 +179,9 @@ struct StreamDatabaseBadge {
     category_slug: String,
     category_id: String,
     target_channels: Vec<String>,
+    target_categories: Vec<String>,
+    target_category_ids: Vec<String>,
+    prerequisite_badges: Vec<String>,
     target_any_live: bool,
     minutes_required: u64,
     starts_at: u64,
@@ -196,6 +203,9 @@ impl Default for StreamDatabaseBadge {
             category_slug: String::new(),
             category_id: String::new(),
             target_channels: Vec::new(),
+            target_categories: Vec::new(),
+            target_category_ids: Vec::new(),
+            prerequisite_badges: Vec::new(),
             target_any_live: false,
             minutes_required: 0,
             starts_at: 0,
@@ -1326,8 +1336,7 @@ impl AppState {
             }
             if !token.is_empty() {
                 let mut category_names = parsed_badges.iter()
-                    .filter(|badge| !badge.category.is_empty() && badge.category_id.is_empty())
-                    .map(|badge| badge.category.clone())
+                    .flat_map(|badge| badge.target_categories.iter().cloned())
                     .collect::<Vec<_>>();
                 category_names.sort_by_key(|name| name.to_lowercase());
                 category_names.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
@@ -1342,8 +1351,16 @@ impl AppState {
                         if let Some(game) = found {
                             let category_id = game.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
                             let image = game.get("box_art_url").and_then(Value::as_str).unwrap_or_default().to_string();
-                            for badge in parsed_badges.iter_mut().filter(|badge| badge.category.eq_ignore_ascii_case(&category_name)) {
-                                badge.category_id = category_id.clone();
+                            for badge in parsed_badges.iter_mut().filter(|badge| badge.target_categories.iter().any(|name| name.eq_ignore_ascii_case(&category_name))) {
+                                if badge.target_category_ids.len() != badge.target_categories.len() {
+                                    badge.target_category_ids = vec![String::new(); badge.target_categories.len()];
+                                }
+                                if let Some(index) = badge.target_categories.iter().position(|name| name.eq_ignore_ascii_case(&category_name)) {
+                                    badge.target_category_ids[index] = category_id.clone();
+                                }
+                                if badge.category_id.is_empty() {
+                                    badge.category_id = category_id.clone();
+                                }
                                 if badge.image_url.is_empty() && !image.is_empty() {
                                     badge.image_url = image.replace("{width}", "144").replace("{height}", "192");
                                 }
@@ -3378,7 +3395,7 @@ impl AppState {
             let twitch_channels = inner.config.channels.iter().any(|login| !login.starts_with("kick:"));
             let category_targets = inner.config.categories.iter().any(|category| category.enabled);
             let badge_targets = inner.stream_database_badges.iter()
-                .any(|badge| stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges));
+                .any(|badge| stream_database_badge_is_active(badge, unix_now()) && badge.minutes_required > 0 && stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) && !stream_database_badge_is_owned(badge, &inner.twitch_badges));
             let twitch_targets = twitch_channels || category_targets || badge_targets;
             let kick_channels = inner.config.channels.iter().any(|login| login.starts_with("kick:"));
             let run_twitch = twitch_targets && !inner.token.is_empty() && !inner.user_id.is_empty();
@@ -3592,13 +3609,15 @@ impl AppState {
                 let inner = self.inner.lock().await;
                 let mut targets = inner.config.categories.iter().filter(|category| category.enabled).cloned().collect::<Vec<_>>();
                 targets.extend(inner.stream_database_badges.iter()
-                    .filter(|badge| stream_database_badge_is_active(badge, now) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .filter(|badge| stream_database_badge_is_active(badge, now) && badge.minutes_required > 0 && stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
                     .map(|badge| TwitchCategory {
                         id:badge.category_id.clone(),
                         name:if badge.category.is_empty() { badge.title.clone() } else { badge.category.clone() },
                         image_url:badge.image_url.clone(),
                         enabled:true,
                         target_channels:badge.target_channels.clone(),
+                        target_categories:badge.target_categories.clone(),
+                        target_category_ids:badge.target_category_ids.clone(),
                         target_any_live:badge.target_any_live,
                         stream_database_badge_id:badge.id.clone(),
                         stream_database_badge_title:badge.title.clone(),
@@ -3656,6 +3675,8 @@ impl AppState {
                     let mut params = vec![("first".to_string(), "100".to_string())];
                     if !category.target_channels.is_empty() {
                         params.extend(category.target_channels.iter().map(|login| ("user_login".to_string(), login.clone())));
+                    } else if !category.target_category_ids.is_empty() {
+                        params.extend(category.target_category_ids.iter().filter(|id| !id.is_empty()).map(|id| ("game_id".to_string(), id.clone())));
                     } else if !category.id.is_empty() {
                         params.push(("game_id".to_string(), category.id.clone()));
                     }
@@ -5388,6 +5409,18 @@ fn stream_database_badge_is_active(badge: &StreamDatabaseBadge, now: u64) -> boo
     (badge.starts_at == 0 || badge.starts_at <= now) && (badge.ends_at == 0 || badge.ends_at >= now)
 }
 
+fn stream_database_badge_prerequisites_met(badge: &StreamDatabaseBadge, all_badges: &[StreamDatabaseBadge], owned_badges: &[Value]) -> bool {
+    badge.prerequisite_badges.iter().all(|required_id| {
+        if let Some(required) = all_badges.iter().find(|candidate| candidate.id == *required_id || candidate.set_id == *required_id) {
+            return stream_database_badge_is_owned(required, owned_badges);
+        }
+        let mut required = StreamDatabaseBadge::default();
+        required.id = required_id.clone();
+        required.set_id = required_id.split(':').next().unwrap_or(required_id).to_string();
+        stream_database_badge_is_owned(&required, owned_badges)
+    })
+}
+
 fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
     if inner.token.is_empty() || inner.user_id.is_empty() {
         return Vec::new();
@@ -5407,8 +5440,12 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
         .map(|badge| {
             let farm_status = if !active_badge_id.is_empty() && active_badge_id == badge.id {
                 "watching"
+            } else if !stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) {
+                "blocked_by_prerequisite"
             } else if priority_count >= 2 {
                 "blocked_by_priority"
+            } else if badge.minutes_required == 0 {
+                "unsupported_objective"
             } else {
                 "queued"
             };
@@ -5426,6 +5463,9 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
                 "category_slug":badge.category_slug,
                 "category_id":badge.category_id,
                 "target_channels":badge.target_channels,
+                "target_categories":badge.target_categories,
+                "target_category_ids":badge.target_category_ids,
+                "prerequisite_badges":badge.prerequisite_badges,
                 "target_any_live":badge.target_any_live,
                 "minutes_required":badge.minutes_required,
                 "starts_at":badge.starts_at,
@@ -5522,10 +5562,17 @@ fn stream_database_parse_date(value: &str, is_end: bool) -> u64 {
 fn stream_database_minutes(objective: &str, description: &str) -> u64 {
     let text = if objective.trim().is_empty() { description } else { objective };
     let pattern = Regex::new(r"(?i)\b([0-9]+)\s*(minutes?|mins?|hours?|hrs?)\b").unwrap();
-    let Some(captures) = pattern.captures(text) else { return 0; };
-    let amount = captures.get(1).and_then(|value| value.as_str().parse::<u64>().ok()).unwrap_or(0);
-    let unit = captures.get(2).map(|value| value.as_str().to_lowercase()).unwrap_or_default();
-    if unit.starts_with("hour") || unit.starts_with("hr") { amount.saturating_mul(60) } else { amount }
+    let daily_pattern = Regex::new(r"(?i)\beach\s+day\s+for\s+([0-9]+)\s+days?\b").unwrap();
+    let multiplier = daily_pattern.captures(text)
+        .and_then(|captures| captures.get(1))
+        .and_then(|value| value.as_str().parse::<u64>().ok())
+        .unwrap_or(1);
+    pattern.captures_iter(text).fold(0u64, |total, captures| {
+        let amount = captures.get(1).and_then(|value| value.as_str().parse::<u64>().ok()).unwrap_or(0);
+        let unit = captures.get(2).map(|value| value.as_str().to_lowercase()).unwrap_or_default();
+        let minutes = if unit.starts_with("hour") || unit.starts_with("hr") { amount.saturating_mul(60) } else { amount };
+        total.saturating_add(minutes.saturating_mul(multiplier))
+    })
 }
 
 fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(String, String)>), String> {
@@ -5541,17 +5588,27 @@ fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(
     let mut card_links = 0usize;
     for (href, label) in stream_database_anchors(html) {
         let decoded_href = href.replace("&amp;", "&");
-        let path = decoded_href.split('?').next().unwrap_or_default();
+        let target = match Url::parse(STREAM_DATABASE_BADGES_URL).and_then(|base| base.join(&decoded_href)) {
+            Ok(value) => value,
+            Err(_) => continue
+        };
+        let host = target.host_str().unwrap_or_default();
+        if !host.eq_ignore_ascii_case("streamdatabase.com") && !host.eq_ignore_ascii_case("www.streamdatabase.com") {
+            continue;
+        }
+        let path = target.path();
         let Some(relative) = path.strip_prefix("/twitch/global-badges/") else { continue; };
         if relative.trim_matches('/').split('/').count() < 2 {
             continue;
         }
         card_links += 1;
         let normalized = label.to_lowercase();
-        if !normalized.contains("cost: free") || normalized.contains("ended") || normalized.contains("starts ") || normalized.contains("upcoming") {
+        let cost_is_free = Regex::new(r"(?i)\bcost\s*:\s*free\b").unwrap().is_match(&label);
+        let is_active = Regex::new(r"(?i)\bactive\b").unwrap().is_match(&label);
+        if !cost_is_free || !is_active || normalized.contains("paid") || normalized.contains("ended") || normalized.contains("starts ") || normalized.contains("upcoming") {
             continue;
         }
-        cards.push((decoded_href, label));
+        cards.push((target.to_string(), label));
     }
     if card_links == 0 {
         return Err("не найдены карточки глобальных бейджей; структура HTML изменилась".to_string());
@@ -5561,11 +5618,20 @@ fn stream_database_parse_listing_page(html: &str) -> Result<(usize, usize, Vec<(
 
 fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: &str) -> Result<StreamDatabaseBadge, String> {
     let text = stream_database_html_to_text(html);
+    let list_title = list_label.lines().map(str::trim).filter(|line| !line.is_empty()).last().unwrap_or_default();
     let title = stream_database_extract_field(&text, "Title");
-    let title = if title.is_empty() { list_label.split_whitespace().last().unwrap_or_default().to_string() } else { title };
+    let title = if title.is_empty() { list_title.to_string() } else { title };
     let set_id = stream_database_extract_field(&text, "Set ID");
     let version_id = stream_database_extract_field(&text, "Version ID");
-    let objective = stream_database_extract_field(&text, "Objective");
+    let objective = {
+        let section = stream_database_extract_section(&text, "Objectives", &["Category", "Categories", "Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+        if section.is_empty() {
+            let singular = stream_database_extract_section(&text, "Objective", &["Category", "Categories", "Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+            if singular.is_empty() { stream_database_extract_field(&text, "Objective") } else { singular }
+        } else {
+            section
+        }
+    };
     let description = stream_database_extract_field(&text, "Description");
     let availability = stream_database_extract_field(&text, "Availability").to_lowercase();
     if title.is_empty() || set_id.is_empty() {
@@ -5575,44 +5641,83 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
         return Err(format!("карточка {} уже не имеет статуса Active", title));
     }
     let anchors = stream_database_anchors(html);
-    let mut category = stream_database_extract_field(&text, "Category");
-    let mut category_slug = String::new();
+    let category_section = {
+        let section = stream_database_extract_section(&text, "Categories", &["Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+        if section.is_empty() {
+            let singular = stream_database_extract_section(&text, "Category", &["Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+            if singular.is_empty() { stream_database_extract_field(&text, "Category") } else { singular }
+        } else {
+            section
+        }
+    };
+    let mut target_categories = Vec::new();
+    let mut category_slugs = Vec::new();
     for (href, label) in anchors.iter() {
-        if let Ok(url) = Url::parse(href).or_else(|_| Url::parse(&format!("https://www.streamdatabase.com{}", href))) {
-            let host = url.host_str().unwrap_or_default();
-            if host.ends_with("twitch.tv") {
-                let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
-                if segments.len() >= 3 && segments[0] == "directory" && (segments[1] == "category" || segments[1] == "game") {
-                    category_slug = segments[2].to_string();
-                    category = label.trim().to_string();
-                    break;
+        let url = match Url::parse(href).or_else(|_| Url::parse(&format!("https://www.streamdatabase.com{}", href))) {
+            Ok(value) => value,
+            Err(_) => continue
+        };
+        let host = url.host_str().unwrap_or_default();
+        if !host.eq_ignore_ascii_case("twitch.tv") && !host.eq_ignore_ascii_case("www.twitch.tv") {
+            continue;
+        }
+        let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
+        if segments.len() >= 3 && segments[0] == "directory" && (segments[1] == "category" || segments[1] == "game") {
+            let category_slug = segments[2].to_string();
+            if category_slugs.iter().all(|value| !value.eq_ignore_ascii_case(&category_slug)) {
+                category_slugs.push(category_slug);
+                let name = label.trim();
+                if !name.is_empty() && target_categories.iter().all(|value| !value.eq_ignore_ascii_case(name)) {
+                    target_categories.push(name.to_string());
                 }
             }
         }
     }
-    let channels_section = stream_database_extract_section(&text, "Channels", &["Started", "Ends", "History"]);
+    if target_categories.is_empty() && !category_section.is_empty() {
+        target_categories.extend(category_section.split(|character| character == ',' || character == '\n' || character == ';')
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && !value.eq_ignore_ascii_case("any"))
+            .map(str::to_string));
+    }
+    target_categories.sort_by_key(|value| value.to_lowercase());
+    target_categories.dedup_by(|left, right| left.eq_ignore_ascii_case(right));
+    let category = target_categories.join(", ");
+    let category_slug = category_slugs.first().cloned().unwrap_or_default();
+    let channel_section = {
+        let section = stream_database_extract_section(&text, "Channels", &["Started", "Ends", "History", "Availability"]);
+        if section.is_empty() {
+            let singular = stream_database_extract_section(&text, "Channel", &["Started", "Ends", "History", "Availability"]);
+            if singular.is_empty() { stream_database_extract_field(&text, "Channel") } else { singular }
+        } else {
+            section
+        }
+    };
     let mut target_channels = Vec::new();
-    if !channels_section.to_lowercase().contains("any") {
+    if !channel_section.to_lowercase().contains("any") {
         for (href, label) in anchors.iter() {
-            if label.is_empty() || !channels_section.to_lowercase().contains(&label.to_lowercase()) {
+            if label.is_empty() || !channel_section.to_lowercase().contains(&label.to_lowercase()) {
                 continue;
             }
-            if let Ok(url) = Url::parse(href).or_else(|_| Url::parse(&format!("https://www.twitch.tv{}", href))) {
-                if url.host_str().unwrap_or_default().ends_with("twitch.tv") {
-                    let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
-                    if segments.len() == 1 && !["directory", "downloads", "subscriptions", "settings", "inventory"].contains(&segments[0]) {
-                        let login = segments[0].to_lowercase();
-                        if !login.is_empty() && login.chars().all(|character| character.is_ascii_alphanumeric() || character == '_') {
-                            target_channels.push(login);
-                        }
-                    }
+            let url = match Url::parse(href).or_else(|_| Url::parse(&format!("https://www.twitch.tv{}", href))) {
+                Ok(value) => value,
+                Err(_) => continue
+            };
+            let host = url.host_str().unwrap_or_default();
+            if !host.eq_ignore_ascii_case("twitch.tv") && !host.eq_ignore_ascii_case("www.twitch.tv") {
+                continue;
+            }
+            let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
+            if segments.len() == 1 && !["directory", "downloads", "subscriptions", "settings", "inventory"].contains(&segments[0]) {
+                let login = segments[0].to_lowercase();
+                if !login.is_empty() && login.chars().all(|character| character.is_ascii_alphanumeric() || character == '_') {
+                    target_channels.push(login);
                 }
             }
         }
     }
     target_channels.sort();
     target_channels.dedup();
-    let target_any_live = target_channels.is_empty() && category.is_empty() && channels_section.to_lowercase().contains("any");
+    let target_any_live = target_channels.is_empty() && channel_section.to_lowercase().contains("any");
     let starts_text = stream_database_extract_field(&text, "Started");
     let ends_text = stream_database_extract_field(&text, "Ends");
     let starts_at = stream_database_parse_date(&starts_text, false);
@@ -5626,30 +5731,58 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     if image_url.is_empty() {
         return Err(format!("не удалось извлечь CDN-изображение бейджа {}", title));
     }
-    let minutes_required = stream_database_minutes(&objective, &description);
-    if minutes_required == 0 {
-        return Err(format!("не удалось определить время просмотра в карточке {}", title));
+    if objective.is_empty() {
+        return Err(format!("в карточке {} не найдено Objective или Objectives", title));
     }
     if category.is_empty() && target_channels.is_empty() && !target_any_live {
-        return Err(format!("в карточке {} не найдены Category или Channels", title));
+        return Err(format!("в карточке {} не найдены Category/Categories или Channel/Channels", title));
     }
+    let mut prerequisite_badges = Vec::new();
+    let objective_lower = objective.to_lowercase();
+    if objective_lower.contains("unlock") || objective_lower.contains("obtain") || objective_lower.contains("earn") {
+        for (href, label) in anchors.iter() {
+            if label.trim().is_empty() || !objective_lower.contains(&label.to_lowercase()) {
+                continue;
+            }
+            let url = match Url::parse(href).or_else(|_| Url::parse(&format!("https://www.streamdatabase.com{}", href))) {
+                Ok(value) => value,
+                Err(_) => continue
+            };
+            let host = url.host_str().unwrap_or_default();
+            if !host.eq_ignore_ascii_case("streamdatabase.com") && !host.eq_ignore_ascii_case("www.streamdatabase.com") {
+                continue;
+            }
+            let Some(relative) = url.path().strip_prefix("/twitch/global-badges/") else { continue; };
+            let parts = relative.trim_matches('/').split('/').collect::<Vec<_>>();
+            if parts.len() >= 2 {
+                let required_id = format!("{}:{}", parts[0], parts[1]);
+                if prerequisite_badges.iter().all(|value| value != &required_id) {
+                    prerequisite_badges.push(required_id);
+                }
+            }
+        }
+    }
+    let minutes_required = stream_database_minutes(&objective, &description);
     Ok(StreamDatabaseBadge {
-        id: format!("{}:{}", set_id, version_id),
+        id:format!("{}:{}", set_id, version_id),
         set_id,
         version_id,
         title,
         description,
         objective,
         image_url,
-        detail_url: detail_url.to_string(),
+        detail_url:detail_url.to_string(),
         category,
         category_slug,
-        category_id: String::new(),
+        category_id:String::new(),
         target_channels,
+        target_categories,
+        target_category_ids:Vec::new(),
+        prerequisite_badges,
         target_any_live,
         minutes_required,
         starts_at,
-        ends_at,
+        ends_at
     })
 }
 
