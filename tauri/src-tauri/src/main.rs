@@ -3496,7 +3496,9 @@ impl AppState {
                     }
                     if current.contains(&profile.login) {
                         if profile.is_live {
-                            profile.watch_state = "watching".to_string();
+                            if profile.watch_state.is_empty() || profile.watch_state == "queued" || profile.watch_state == "priority" {
+                                profile.watch_state = "watching".to_string();
+                            }
                         } else if pinned_channels.contains(&profile.login) {
                             profile.watch_state = "priority".to_string();
                         } else {

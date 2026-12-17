@@ -239,11 +239,15 @@ const rotation = state.watchRotation || {};
 const hasQueuedChannels = state.channels.some(channel =>
 (channel.platform || "twitch") !== "kick" && String(channel.watchState || channel.watch_state || "").toLowerCase() === "queued"
 );
-if (hasQueuedChannels || rotation.can_rotate) {
+if (rotation.can_rotate) {
 const remaining = Math.max(0,Math.ceil(Number(rotation.deadline_unix || 0) - Date.now() / 1000));
 const minutes = String(Math.floor(remaining / 60)).padStart(2,"0");
 const seconds = String(remaining % 60).padStart(2,"0");
 caption.textContent = (state.language === "ru" ? "РОТАЦИЯ • " : "ROTATION • ") + minutes + ":" + seconds;
+} else if (getPriorityChannels("twitch").length > 0) {
+caption.textContent = state.language === "ru" ? "СЛОТ ПРИОРИТЕТА ЗАКРЕПЛЁН" : "PRIORITY SLOT PINNED";
+} else if (hasQueuedChannels) {
+caption.textContent = state.language === "ru" ? "СЛОТЫ ЗАКРЕПЛЕНЫ" : "SLOTS PINNED";
 } else if (rotation.all_online_in_slots) {
 caption.textContent = state.language === "ru" ? "ВСЕ ОНЛАЙН-КАНАЛЫ В СЛОТАХ" : "ALL LIVE CHANNELS IN SLOTS";
 } else if (Number(rotation.online_count || 0) > 0) {
