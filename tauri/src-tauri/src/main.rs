@@ -3805,7 +3805,7 @@ impl AppState {
                     break;
                 }
                 if let Some((profile, slot, category_index)) = selected_category {
-                    let category = &enabled_categories[category_index];
+                    let Some(category) = enabled_categories.get(category_index) else { continue; };
                     let selected_target_id = category.stream_database_badge_id.as_str();
                     let previous_target_id = category_watch_slot.as_ref().and_then(|value| value.get("badge_id")).and_then(Value::as_str).unwrap_or_default();
                     let changed = category_profile.as_ref().map(|current| current.broadcast_id != profile.broadcast_id || current.game_id != profile.game_id).unwrap_or(true)
@@ -4703,7 +4703,9 @@ impl AppState {
             for topic in topics.iter() {
                 let mut data = json!({"topics":[topic]});
                 if topic.starts_with("community-points-user-v1.") || topic.starts_with("predictions-user-v1.") {
-                    data["auth_token"] = json!(token.clone());
+                    if let Some(object) = data.as_object_mut() {
+                        object.insert("auth_token".to_string(), json!(token.clone()));
+                    }
                 }
                 let listen = json!({
                     "type":"LISTEN",
@@ -5756,7 +5758,12 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
             continue;
         }
         let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
-        if segments.len() >= 3 && segments[0] == "directory" && (segments[1] == "category" || segments[1] == "game") {
+        if segments.len() >= 3 {
+            let Some(segment0) = segments.first() else { continue; };
+            let Some(segment1) = segments.get(1) else { continue; };
+            if *segment0 != "directory" || (*segment1 != "category" && *segment1 != "game") {
+                continue;
+            }
             let Some(category_slug) = segments.get(2).map(|value| value.to_string()) else { continue; };
             if category_slugs.iter().all(|value| !value.eq_ignore_ascii_case(&category_slug)) {
                 category_slugs.push(category_slug);
@@ -5801,8 +5808,12 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
                 continue;
             }
             let segments = url.path_segments().map(|segments| segments.collect::<Vec<_>>()).unwrap_or_default();
-            if segments.len() == 1 && !["directory", "downloads", "subscriptions", "settings", "inventory"].contains(&segments[0]) {
-                let login = segments[0].to_lowercase();
+            if segments.len() == 1 {
+                let Some(segment) = segments.first() else { continue; };
+                if ["directory", "downloads", "subscriptions", "settings", "inventory"].contains(segment) {
+                    continue;
+                }
+                let login = segment.to_lowercase();
                 if !login.is_empty() && login.chars().all(|character| character.is_ascii_alphanumeric() || character == '_') {
                     target_channels.push(login);
                 }
@@ -5854,8 +5865,8 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
             }
             let Some(relative) = url.path().strip_prefix("/twitch/global-badges/") else { continue; };
             let parts = relative.trim_matches('/').split('/').collect::<Vec<_>>();
-            if parts.len() >= 2 {
-                let required_id = format!("{}:{}", parts[0], parts[1]);
+            if let (Some(set_part),Some(version_part)) = (parts.first(),parts.get(1)) {
+                let required_id = format!("{}:{}", set_part, version_part);
                 if prerequisite_badges.iter().all(|value| value != &required_id) {
                     prerequisite_badges.push(required_id);
                 }
@@ -6497,7 +6508,16 @@ fn merge_drop_campaign(previous: &DropCampaign, mut current: DropCampaign) -> Dr
         let key = drop_reward_identity(&current.id, &reward);
         let merged_reward = previous_rewards.get(&key).map(|old| merge_drop_reward(old, reward.clone())).unwrap_or(reward);
         if let Some(index) = reward_positions.get(&key).copied() {
-            current_rewards[index] = merge_drop_reward(&current_rewards[index], merged_reward);
+            if let Some(existing) = current_rewards.get(index).cloned() {
+                let merged = merge_drop_reward(&existing, merged_reward);
+                if let Some(target) = current_rewards.get_mut(index) {
+                    *target = merged;
+                } else {
+                    current_rewards.push(merged);
+                }
+            } else {
+                current_rewards.push(merged_reward);
+            }
         } else {
             reward_positions.insert(key, current_rewards.len());
             current_rewards.push(merged_reward);
@@ -7111,7 +7131,8 @@ async fn install_update_inner(state: &AppState) -> Result<Value, String> {
         if read == 0 {
             break;
         }
-        staged_file.write_all(&buffer[..read]).map_err(|error| format!("Не удалось записать новый EXE: {}", error))?;
+        let chunk = buffer.get(..read).ok_or("Некорректный размер блока распаковки EXE.")?;
+        staged_file.write_all(chunk).map_err(|error| format!("Не удалось записать новый EXE: {}", error))?;
         extracted_bytes = extracted_bytes.saturating_add(read as u64);
         let percent = 85 + ((extracted_bytes.saturating_mul(12) / extracted_total_bytes).min(12)) as u8;
         emit_update_progress(state, "extract", percent, downloaded_bytes, total_bytes, extracted_bytes, extracted_total_bytes, "");
@@ -7832,7 +7853,11 @@ async fn edit_channel(old_login: String, new_login: String, state: State<'_, App
             }
         }
         if let Some(index) = inner.config.channels.iter().position(|v|v == &old_login) {
-            inner.config.channels[index] = new_login.clone();
+            if let Some(channel) = inner.config.channels.get_mut(index) {
+                *channel = new_login.clone();
+            } else {
+                return Err("Канал не найден.".to_string());
+            }
             for priority in inner.config.priority_channels.iter_mut() {
                 if priority == &old_login { *priority = new_login.clone(); }
             }
