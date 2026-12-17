@@ -1304,8 +1304,7 @@ impl AppState {
                     let badge = match badge_result {
                         Ok(value) => value,
                         Err(error) => {
-                            let title = label.lines().map(str::trim).filter(|line| !line.is_empty()).last().unwrap_or("без названия");
-                            logging::write("WARNING", format!("Stream Database: карточка пропущена · {} · {}", title, error));
+                            logging::write("WARNING", format!("Stream Database: карточка пропущена · {}", error));
                             continue;
                         }
                     };
