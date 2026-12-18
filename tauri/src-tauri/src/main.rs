@@ -1184,7 +1184,7 @@ impl AppState {
         }
         let response = tokio::time::timeout(
             Duration::from_secs(12),
-            self.kick_http.get(parsed)
+            self.kick_http.get(parsed.as_str())
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .header("Accept-Language", "en-US,en;q=0.9")
                 .header("Referer", STREAM_DATABASE_BADGES_URL)
@@ -1249,12 +1249,14 @@ impl AppState {
                 let pages = (2..=page_count).map(|page| async move {
                     let page_url = format!("{}?page={}", STREAM_DATABASE_BADGES_URL, page);
                     let html = self.fetch_stream_database_html(&page_url).await?;
-                    let (actual_page, actual_count, page_cards) = stream_database_parse_listing_page(&html)?;
+                    let page_diagnostic = format!("HTTP 200; размер ответа {} байт; первые 300 символов: {}", html.len(), html.chars().take(300).collect::<String>());
+                    let (actual_page, actual_count, page_cards) = stream_database_parse_listing_page(&html)
+                        .map_err(|error| format!("{}; {}", error, page_diagnostic))?;
                     if actual_page != page {
-                        return Err(format!("Stream Database вернул страницу {} вместо {}", actual_page, page));
+                        return Err(format!("Stream Database вернул страницу {} вместо {}; {}", actual_page, page, page_diagnostic));
                     }
                     if actual_count < page {
-                        return Err(format!("пагинация Stream Database изменилась на странице {}", page));
+                        return Err(format!("пагинация Stream Database изменилась на странице {}; {}", page, page_diagnostic));
                     }
                     Ok::<Vec<(String, String)>, String>(page_cards)
                 });
@@ -5483,7 +5485,7 @@ fn stream_database_anchors(source: &str) -> Vec<(String, String)> {
 fn stream_database_extract_field(text: &str, label: &str) -> String {
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
     let target = label.to_lowercase();
-    let known_labels = ["title", "description", "set id", "version id", "click action", "click url", "availability", "objective", "objectives", "category", "categories", "channel", "channels", "started", "ends", "added", "history", "cost", "set_id", "version.id"];
+    let known_labels = ["title", "description", "set id", "version id", "click action", "click url", "availability", "objective", "objectives", "category", "categories", "channel", "channels", "started", "starts", "ends", "ended", "added", "history", "cost", "set_id", "version.id"];
     for (index, line) in lines.iter().enumerate() {
         let lower = line.to_lowercase();
         if lower == target {
@@ -5608,9 +5610,9 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     let version_id = stream_database_extract_field(&text, "Version ID");
     let version_id = if version_id.is_empty() { detail_parts.last().cloned().unwrap_or_else(|| "1".to_string()) } else { version_id };
     let objective = {
-        let section = stream_database_extract_section(&text, "Objectives", &["Category", "Categories", "Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+        let section = stream_database_extract_section(&text, "Objectives", &["Category", "Categories", "Channel", "Channels", "Started", "Starts", "Ends", "Ended", "History", "Availability"]);
         if section.is_empty() {
-            let singular = stream_database_extract_section(&text, "Objective", &["Category", "Categories", "Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+            let singular = stream_database_extract_section(&text, "Objective", &["Category", "Categories", "Channel", "Channels", "Started", "Starts", "Ends", "Ended", "History", "Availability"]);
             if singular.is_empty() { stream_database_extract_field(&text, "Objective") } else { singular }
         } else {
             section
@@ -5623,9 +5625,9 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     }
     let anchors = stream_database_anchors(html);
     let category_section = {
-        let section = stream_database_extract_section(&text, "Categories", &["Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+        let section = stream_database_extract_section(&text, "Categories", &["Channel", "Channels", "Started", "Starts", "Ends", "Ended", "History", "Availability"]);
         if section.is_empty() {
-            let singular = stream_database_extract_section(&text, "Category", &["Channel", "Channels", "Started", "Ends", "History", "Availability"]);
+            let singular = stream_database_extract_section(&text, "Category", &["Channel", "Channels", "Started", "Starts", "Ends", "Ended", "History", "Availability"]);
             if singular.is_empty() { stream_database_extract_field(&text, "Category") } else { singular }
         } else {
             section
@@ -5670,9 +5672,9 @@ fn stream_database_parse_badge_detail(html: &str, detail_url: &str, list_label: 
     let category = target_categories.join(", ");
     let category_slug = category_slugs.first().cloned().unwrap_or_default();
     let channel_section = {
-        let section = stream_database_extract_section(&text, "Channels", &["Started", "Ends", "History", "Availability"]);
+        let section = stream_database_extract_section(&text, "Channels", &["Started", "Starts", "Ends", "Ended", "History", "Availability"]);
         if section.is_empty() {
-            let singular = stream_database_extract_section(&text, "Channel", &["Started", "Ends", "History", "Availability"]);
+            let singular = stream_database_extract_section(&text, "Channel", &["Started", "Starts", "Ends", "Ended", "History", "Availability"]);
             if singular.is_empty() { stream_database_extract_field(&text, "Channel") } else { singular }
         } else {
             section
