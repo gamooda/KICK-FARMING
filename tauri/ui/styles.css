@@ -595,6 +595,16 @@ button{cursor:pointer}
 
 .stream-badge-status.prerequisite{border-color:#906b42;background:#3a2c1e;color:#f3d09d}
 .stream-badge-status.unsupported{border-color:#875047;background:#392222;color:#ffcfbf}
+.stream-badge-status.conditions{border-color:#a47a46;background:#49351f;color:#ffd69e}
+.stream-badge-actions{display:flex;align-items:center;gap:7px;margin-top:3px}
+.stream-badge-farm-button,.stream-badge-open-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:27px;padding:5px 9px;border:1px solid #55466d;border-radius:7px;background:#282338;color:#d7c6f4;font-size:9px;font-weight:800;cursor:pointer}
+.stream-badge-farm-button:hover,.stream-badge-open-button:hover{border-color:#9877c8;background:#332a46;color:#fff}
+.stream-badge-farm-button.enabled{border-color:#467d63;background:#1d382b;color:#b8f1d0}
+.stream-badge-farm-indicator{width:7px;height:7px;border-radius:50%;background:#86789b}
+.stream-badge-farm-button.enabled .stream-badge-farm-indicator{background:#75d69d;box-shadow:0 0 0 3px #75d69d22}
+.stream-badge-open-button{width:28px;padding:5px}
+.stream-badge-open-button svg{width:13px;height:13px}
+.stream-badge-farm-button:disabled,.stream-badge-open-button:disabled{opacity:.55;cursor:default}
 
 .category-platform-badge{align-self:flex-start;display:inline-flex;}
 .category-slot-card.kick .slot-overline{color:#8fdbb7}
