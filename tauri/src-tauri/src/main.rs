@@ -33,7 +33,7 @@ const CLIENT_ID: &str = "ue6666qo983tsx6so1t0vnawi233wa";
 const CLIENT_VERSION: &str = "ef928475-9403-42f2-8a34-55784bd08e16";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
 const STREAM_DATABASE_BADGES_URL: &str = "https://www.streamdatabase.com/twitch/global-badges";
-const STREAM_DATABASE_REFRESH_INTERVAL: u64 = 900;
+const STREAM_DATABASE_REFRESH_INTERVAL: u64 = 1500;
 const STREAM_DATABASE_REQUEST_TIMEOUT: u64 = 30;
 const STREAM_DATABASE_REQUEST_ATTEMPTS: usize = 3;
 const STREAM_DATABASE_RETRY_DELAY_MILLIS: u64 = 1700;
@@ -467,6 +467,7 @@ impl Default for PersistedConfig {
         options.insert("chat".to_string(), true);
         let mut app_settings = BTreeMap::new();
         app_settings.insert("auto_start_farm".to_string(), false);
+        app_settings.insert("auto_check_stream_database".to_string(), false);
         Self {
             username: String::new(),
             twitch_user_id: String::new(),
@@ -597,7 +598,7 @@ fn is_farming_event(message: &str) -> bool {
     }
     [
         "запуск фарма", "запущен twitch-фарм", "запущен kick-фарм",
-        "проверка статуса", "проверен статус", "инициализация channel points",
+        "новый доступный бейдж", "проверка статуса", "проверен статус", "инициализация channel points",
         "подготовка channel points", "подключение pubsub",
         "бонусный сундук", "в эфире", "не в эфире", "офлайн", "слот просмотра",
         "слот 1", "minute-watched", "watch_status", "фарм остановлен",
@@ -1438,6 +1439,9 @@ impl AppState {
                 (available, new_badges)
             };
             self.log("INFO", format!("Stream Database: найдено {} бесплатных активных бейджей, ещё не полученных аккаунтом Twitch.", available)).await;
+            if !manual && !new_badges.is_empty() {
+                let _ = self.app.emit("stream-database-new-badges", json!({"badges":new_badges.clone()}));
+            }
             for title in new_badges {
                 self.log("SUCCESS", format!("Stream Database: новый доступный бейдж · {}.", title)).await;
             }
@@ -1881,6 +1885,109 @@ impl AppState {
         serde_json::from_str(&body).map_err(|error| format!("Kick Cloudflare API вернул некорректный JSON: {}", error))
     }
 
+    async fn search_kick_categories(&self, token: &str, query: &str) -> Result<Vec<Value>, String> {
+        let mut categories = Vec::new();
+        let mut official_error = String::new();
+        if query.chars().count() >= 3 {
+            let mut endpoint = Url::parse("https://api.kick.com/public/v2/categories")
+                .map_err(|error| format!("Некорректный адрес Kick API: {}", error))?;
+            endpoint.query_pairs_mut().append_pair("name", query).append_pair("limit", "20");
+            let response = self.http.get(endpoint.as_str())
+                .bearer_auth(token)
+                .header("Accept", "application/json")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Origin", KICK_MAIN)
+                .header("Referer", "https://kick.com/")
+                .header("User-Agent", AVATAR_USER_AGENT)
+                .timeout(Duration::from_secs(18))
+                .send()
+                .await;
+            match response {
+                Ok(response) if response.status().is_success() => {
+                    let body = response.text().await.unwrap_or_default();
+                    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
+                        let rows = kick_extract_rows(&payload, &["data","categories","items","results"]);
+                        categories = rows.into_iter().filter_map(|item| {
+                            let id = item.get("id").map(value_to_string).unwrap_or_default();
+                            let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+                            if id.is_empty() || name.is_empty() {
+                                return None;
+                            }
+                            let image_url = item.get("thumbnail").or_else(|| item.get("thumbnail_url")).or_else(|| item.get("image_url"))
+                                .and_then(Value::as_str).map(kick_image_url).unwrap_or_default();
+                            let slug = item.get("slug").and_then(Value::as_str).map(str::to_string)
+                                .unwrap_or_else(|| normalize_kick_category_slug(&name));
+                            Some(json!({
+                                "id":id,
+                                "name":name,
+                                "platform":"kick",
+                                "slug":slug,
+                                "image_url":image_url,
+                                "viewers_count":item.get("viewer_count").or_else(|| item.get("viewers_count")).or_else(|| item.get("viewers")).and_then(value_as_u64).unwrap_or(0),
+                                "stream_count":item.get("stream_count").or_else(|| item.get("streams_count")).or_else(|| item.get("channels")).and_then(value_as_u64).unwrap_or(0)
+                            }))
+                        }).collect();
+                    } else {
+                        official_error = "Kick API вернул некорректный JSON.".to_string();
+                    }
+                }
+                Ok(response) => {
+                    official_error = format!("Kick API public v2 вернул HTTP {}.", response.status().as_u16());
+                }
+                Err(error) => {
+                    official_error = format!("Kick API public v2: {}", error);
+                }
+            }
+        }
+        if categories.is_empty() {
+            let mut endpoint = Url::parse(&format!("{}/api/v1/search/categories", KICK_MAIN))
+                .map_err(|error| format!("Некорректный адрес поиска категорий Kick: {}", error))?;
+            endpoint.query_pairs_mut().append_pair("q", query).append_pair("limit", "20");
+            let payload = self.kick_cloudflare_get(token, endpoint.as_str(), true, 25).await
+                .map_err(|error| if official_error.is_empty() { error } else { format!("{} · резервный поиск Kick: {}", official_error, error) })?;
+            let rows = kick_extract_rows(&payload, &["categories","subcategories","items","results","data"]);
+            categories = rows.into_iter().filter_map(|item| {
+                let id = item.get("id").or_else(|| item.get("category_id")).or_else(|| item.get("kick_id")).map(value_to_string).unwrap_or_default();
+                let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+                if id.is_empty() || name.is_empty() {
+                    return None;
+                }
+                let banner = item.get("banner").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+                let image_url = item.get("thumbnail_url").or_else(|| item.get("thumbnail")).or_else(|| item.get("banner_url"))
+                    .or_else(|| item.get("image_url")).or_else(|| item.get("cover_url"))
+                    .or_else(|| banner.get("url")).or_else(|| banner.get("src"))
+                    .and_then(Value::as_str).map(kick_image_url).unwrap_or_default();
+                let slug = item.get("slug").and_then(Value::as_str).map(str::to_string)
+                    .unwrap_or_else(|| normalize_kick_category_slug(&name));
+                Some(json!({
+                    "id":id,
+                    "name":name,
+                    "platform":"kick",
+                    "slug":slug,
+                    "image_url":image_url,
+                    "viewers_count":item.get("viewers").or_else(|| item.get("viewer_count")).or_else(|| item.get("viewers_count")).and_then(value_as_u64).unwrap_or(0),
+                    "stream_count":item.get("channels").or_else(|| item.get("stream_count")).or_else(|| item.get("live_streams")).and_then(value_as_u64).unwrap_or(0)
+                }))
+            }).collect();
+        }
+        if categories.is_empty() {
+            return Ok(categories);
+        }
+        let stats = futures_util::future::join_all(categories.into_iter().map(|mut category| async move {
+            let id = category.get("id").map(value_to_string).unwrap_or_default();
+            let slug = category.get("slug").and_then(Value::as_str).unwrap_or_default().to_string();
+            let name = category.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+            let streams = self.kick_live_channels_for_category(&id, &slug, &name).await;
+            let viewers = streams.iter().map(|stream| stream.get("viewer_count").and_then(value_as_u64).unwrap_or(0)).sum::<u64>();
+            if let Some(object) = category.as_object_mut() {
+                object.insert("viewers_count".to_string(), Value::from(viewers));
+                object.insert("stream_count".to_string(), Value::from(streams.len() as u64));
+            }
+            category
+        })).await;
+        Ok(stats)
+    }
+
     async fn kick_live_channels_for_category(&self, category_id: &str, category_slug: &str, category_name: &str) -> Vec<Value> {
         if category_id.is_empty() {
             self.log("WARNING", format!("Kick: у категории {} отсутствует ID.", category_name)).await;
@@ -1985,7 +2092,7 @@ impl AppState {
             right_count.cmp(&left_count)
         });
         streamers.dedup_by(|left,right| left.get("login") == right.get("login"));
-        streamers.truncate(12);
+        streamers.truncate(100);
         streamers
     }
 
@@ -7006,75 +7113,55 @@ async fn search_categories(query: String, state: State<'_, AppState>) -> Result<
     if twitch_token.is_empty() && kick_token.is_empty() {
         return Err("Подключи аккаунт Twitch или Kick, чтобы искать категории.".to_string());
     }
+    let twitch_query = query.clone();
+    let twitch_search = async {
+        if twitch_token.is_empty() {
+            return Ok::<Vec<Value>,String>(Vec::new());
+        }
+        let response = state.gql_raw(&twitch_token, json!({
+            "query":"query TwitchCategorySearch($query: String!, $first: Int!) { searchCategories(query: $query, first: $first) { edges { node { id name displayName boxArtURL(width: 285, height: 380) viewersCount broadcastersCount } } } }",
+            "variables":{"query":twitch_query,"first":20}
+        })).await?;
+        if response.get("errors").and_then(Value::as_array).map(|items| !items.is_empty()).unwrap_or(false) {
+            return Err("Twitch GQL отклонил поиск категорий.".to_string());
+        }
+        let rows = response.pointer("/data/searchCategories/edges").and_then(Value::as_array).cloned().unwrap_or_default();
+        let categories = rows.into_iter().filter_map(|edge| {
+            let node = edge.get("node").filter(|value| value.is_object())?;
+            let id = node.get("id").and_then(Value::as_str).unwrap_or_default();
+            let name = node.get("displayName").and_then(Value::as_str).or_else(|| node.get("name").and_then(Value::as_str)).unwrap_or_default();
+            if id.is_empty() || name.is_empty() {
+                return None;
+            }
+            Some(json!({
+                "id":id,
+                "name":name,
+                "platform":"twitch",
+                "slug":"",
+                "image_url":node.get("boxArtURL").and_then(Value::as_str).unwrap_or_default(),
+                "viewers_count":node.get("viewersCount").and_then(Value::as_u64).unwrap_or(0),
+                "stream_count":node.get("broadcastersCount").and_then(Value::as_u64).unwrap_or(0)
+            }))
+        }).collect::<Vec<_>>();
+        Ok(categories)
+    };
+    let kick_search = async {
+        if kick_token.is_empty() {
+            Ok::<Vec<Value>,String>(Vec::new())
+        } else {
+            state.search_kick_categories(&kick_token, &query).await
+        }
+    };
+    let (twitch_result,kick_result) = tokio::join!(twitch_search,kick_search);
     let mut categories = Vec::new();
     let mut errors = Vec::new();
-    if !twitch_token.is_empty() {
-        match state.gql_raw(&twitch_token, json!({
-            "query":"query TwitchCategorySearch($query: String!, $first: Int!) { searchCategories(query: $query, first: $first) { edges { node { id name displayName boxArtURL(width: 285, height: 380) viewersCount broadcastersCount } } } }",
-            "variables":{"query":query,"first":20}
-        })).await {
-            Ok(response) => {
-                if response.get("errors").and_then(Value::as_array).map(|items| !items.is_empty()).unwrap_or(false) {
-                    errors.push("Twitch GQL отклонил поиск категорий.".to_string());
-                } else {
-                    let rows = response.pointer("/data/searchCategories/edges").and_then(Value::as_array).cloned().unwrap_or_default();
-                    categories.extend(rows.into_iter().filter_map(|edge| {
-                        let node = edge.get("node").filter(|value| value.is_object())?;
-                        let id = node.get("id").and_then(Value::as_str).unwrap_or_default();
-                        let name = node.get("displayName").and_then(Value::as_str).or_else(|| node.get("name").and_then(Value::as_str)).unwrap_or_default();
-                        if id.is_empty() || name.is_empty() {
-                            return None;
-                        }
-                        Some(json!({
-                            "id":id,
-                            "name":name,
-                            "platform":"twitch",
-                            "slug":"",
-                            "image_url":node.get("boxArtURL").and_then(Value::as_str).unwrap_or_default(),
-                            "viewers_count":node.get("viewersCount").and_then(Value::as_u64).unwrap_or(0),
-                            "stream_count":node.get("broadcastersCount").and_then(Value::as_u64).unwrap_or(0)
-                        }))
-                    }));
-                }
-            }
-            Err(error) => errors.push(format!("Twitch: {}", error))
-        }
+    match twitch_result {
+        Ok(mut values) => categories.append(&mut values),
+        Err(error) => errors.push(format!("Twitch: {}", error))
     }
-    if !kick_token.is_empty() {
-        let mut endpoint = Url::parse(&format!("{}/api/v1/search/categories", KICK_MAIN))
-            .map_err(|error| format!("Некорректный адрес поиска категорий Kick: {}", error))?;
-        endpoint.query_pairs_mut().append_pair("q", &query).append_pair("limit", "20");
-        match state.kick_cloudflare_get(&kick_token, endpoint.as_str(), true, 25).await {
-            Ok(payload) => {
-                let rows = kick_extract_rows(&payload, &["categories","subcategories","items","results","data"]);
-                let mut kick_categories = rows.into_iter().filter_map(|item| {
-                    let id = item.get("id").or_else(|| item.get("category_id")).or_else(|| item.get("kick_id")).map(value_to_string).unwrap_or_default();
-                    let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
-                    if id.is_empty() || name.is_empty() {
-                        return None;
-                    }
-                    let banner = item.get("banner").filter(|value| value.is_object()).unwrap_or(&Value::Null);
-                    let image_url = item.get("thumbnail_url").or_else(|| item.get("thumbnail")).or_else(|| item.get("banner_url"))
-                        .or_else(|| item.get("image_url")).or_else(|| item.get("cover_url"))
-                        .or_else(|| banner.get("url")).or_else(|| banner.get("src"))
-                        .and_then(Value::as_str).map(kick_image_url).unwrap_or_default();
-                    let slug = item.get("slug").and_then(Value::as_str).unwrap_or_default().to_string();
-                    let viewers_count = item.get("viewers").or_else(|| item.get("viewer_count")).or_else(|| item.get("viewers_count")).and_then(value_as_u64).unwrap_or(0);
-                    let stream_count = item.get("channels").or_else(|| item.get("stream_count")).or_else(|| item.get("live_streams")).and_then(value_as_u64).unwrap_or(0);
-                    Some(json!({
-                        "id":id,
-                        "name":name,
-                        "platform":"kick",
-                        "slug":slug,
-                        "image_url":image_url,
-                        "viewers_count":viewers_count,
-                        "stream_count":stream_count
-                    }))
-                }).collect::<Vec<_>>();
-                categories.append(&mut kick_categories);
-            }
-            Err(error) => errors.push(format!("Kick: {}", error))
-        }
+    match kick_result {
+        Ok(mut values) => categories.append(&mut values),
+        Err(error) => errors.push(format!("Kick: {}", error))
     }
     if categories.is_empty() && !errors.is_empty() {
         return Err(errors.join(" · "));
@@ -7796,10 +7883,6 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     if let Err(error) = state.refresh_twitch_badges().await {
         state.log("WARNING", format!("Twitch: не удалось обновить значки профиля: {}", error)).await;
     }
-    let stream_database_state = (*state).clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = stream_database_state.refresh_stream_database_badges(false).await;
-    });
     let _ = state.refresh_profiles().await;
     if let Err(error) = state.refresh_followers().await {
         state.log("WARNING", error).await;
@@ -8312,10 +8395,25 @@ async fn restore_auth_task(state: AppState) {
     }
     let stream_database_state = state.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = stream_database_state.refresh_stream_database_badges(false).await;
+        let mut last_attempt_at = 0u64;
         loop {
-            sleep(Duration::from_secs(STREAM_DATABASE_REFRESH_INTERVAL)).await;
-            let _ = stream_database_state.refresh_stream_database_badges(false).await;
+            let (enabled, connected, refreshing, updated_at) = {
+                let inner = stream_database_state.inner.lock().await;
+                (
+                    inner.config.app_settings.get("auto_check_stream_database").copied().unwrap_or(false),
+                    !inner.token.is_empty() && !inner.user_id.is_empty(),
+                    inner.stream_database_refreshing,
+                    inner.stream_database_updated_at
+                )
+            };
+            let now = unix_now();
+            let cache_stale = updated_at == 0 || now.saturating_sub(updated_at) >= STREAM_DATABASE_REFRESH_INTERVAL;
+            let retry_due = last_attempt_at == 0 || now.saturating_sub(last_attempt_at) >= STREAM_DATABASE_REFRESH_INTERVAL;
+            if enabled && connected && !refreshing && cache_stale && retry_due {
+                last_attempt_at = now;
+                let _ = stream_database_state.refresh_stream_database_badges(false).await;
+            }
+            sleep(Duration::from_secs(60)).await;
         }
     });
     state.prepare_channel_assets().await;
