@@ -34,6 +34,9 @@ const CLIENT_VERSION: &str = "ef928475-9403-42f2-8a34-55784bd08e16";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
 const STREAM_DATABASE_BADGES_URL: &str = "https://www.streamdatabase.com/twitch/global-badges";
 const STREAM_DATABASE_REFRESH_INTERVAL: u64 = 900;
+const STREAM_DATABASE_REQUEST_TIMEOUT: u64 = 30;
+const STREAM_DATABASE_REQUEST_ATTEMPTS: usize = 3;
+const STREAM_DATABASE_RETRY_DELAY_MILLIS: u64 = 1700;
 const TWITCH_BADGE_REFRESH_INTERVAL: u64 = 45;
 const AVATAR_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36";
 const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux; Android 7.1; Smart Box C1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36";
@@ -1186,59 +1189,125 @@ impl AppState {
         if parsed.scheme() != "https" || !matches!(host.as_str(), "www.streamdatabase.com" | "streamdatabase.com") {
             return Err("недопустимый адрес источника Stream Database".to_string());
         }
-        let response = tokio::time::timeout(
-            Duration::from_secs(12),
-            self.kick_http.get(parsed.as_str())
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Referer", STREAM_DATABASE_BADGES_URL)
-                .header("User-Agent", AVATAR_USER_AGENT)
-                .header("Sec-Fetch-Dest", "document")
-                .header("Sec-Fetch-Mode", "navigate")
-                .header("Sec-Fetch-Site", "none")
-                .header("Upgrade-Insecure-Requests", "1")
-                .timeout(Duration::from_secs(12))
-                .send()
-        ).await.map_err(|_| "таймаут соединения при запросе Stream Database".to_string())?
-            .map_err(|error| {
-                if error.is_timeout() {
-                    format!("таймаут соединения: {}", error)
-                } else if error.is_connect() {
-                    format!("ошибка сети при подключении к Stream Database: {}", error)
-                } else {
-                    format!("сетевая ошибка Stream Database: {}", error)
+        let mut last_error = String::new();
+        for attempt in 0..STREAM_DATABASE_REQUEST_ATTEMPTS {
+            let fetched: Result<(u16, String), String> = if attempt == 0 {
+                let response = tokio::time::timeout(
+                    Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT + 2),
+                    self.kick_http.get(parsed.as_str())
+                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                        .header("Accept-Language", "en-US,en;q=0.9")
+                        .header("Referer", STREAM_DATABASE_BADGES_URL)
+                        .header("User-Agent", AVATAR_USER_AGENT)
+                        .header("Sec-Fetch-Dest", "document")
+                        .header("Sec-Fetch-Mode", "navigate")
+                        .header("Sec-Fetch-Site", "none")
+                        .header("Upgrade-Insecure-Requests", "1")
+                        .timeout(Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT))
+                        .send()
+                ).await
+                    .map_err(|_| "таймаут соединения при запросе Stream Database".to_string())
+                    .and_then(|result| result.map_err(|error| format!("ошибка сети Stream Database через Chrome TLS: {}", error)));
+                match response {
+                    Ok(response) => {
+                        let status = response.status().as_u16();
+                        tokio::time::timeout(
+                            Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT + 2),
+                            response.text()
+                        ).await
+                            .map_err(|_| "таймаут чтения ответа Stream Database".to_string())
+                            .and_then(|result| result.map_err(|error| format!("ошибка чтения HTML Stream Database через Chrome TLS: {}", error)))
+                            .map(|body| (status, body))
+                    }
+                    Err(error) => Err(error)
                 }
-            })?;
-        let status = response.status();
-        let body = tokio::time::timeout(Duration::from_secs(12), response.text())
-            .await
-            .map_err(|_| "таймаут чтения ответа Stream Database".to_string())?
-            .map_err(|error| format!("ошибка чтения HTML Stream Database: {}", error))?;
-        let diagnostic = format!("HTTP {}; размер ответа {} байт; первые 300 символов: {}", status.as_u16(), body.len(), body.chars().take(300).collect::<String>());
-        logging::write("DEBUG", format!("Stream Database response: {} for {}", diagnostic, url));
-        if !status.is_success() {
-            return Err(format!("Stream Database вернул HTTP {}: {}", status.as_u16(), diagnostic));
+            } else {
+                let response = tokio::time::timeout(
+                    Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT + 2),
+                    self.http.get(parsed.as_str())
+                        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                        .header("Accept-Language", "en-US,en;q=0.9")
+                        .header("Referer", STREAM_DATABASE_BADGES_URL)
+                        .header("User-Agent", AVATAR_USER_AGENT)
+                        .header("Sec-Fetch-Dest", "document")
+                        .header("Sec-Fetch-Mode", "navigate")
+                        .header("Sec-Fetch-Site", "none")
+                        .header("Upgrade-Insecure-Requests", "1")
+                        .timeout(Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT))
+                        .send()
+                ).await
+                    .map_err(|_| "таймаут соединения при резервном запросе Stream Database через системный сетевой стек".to_string())
+                    .and_then(|result| result.map_err(|error| format!("ошибка сети Stream Database через системный DNS и сетевой стек: {}", error)));
+                match response {
+                    Ok(response) => {
+                        let status = response.status().as_u16();
+                        tokio::time::timeout(
+                            Duration::from_secs(STREAM_DATABASE_REQUEST_TIMEOUT + 2),
+                            response.text()
+                        ).await
+                            .map_err(|_| "таймаут чтения ответа Stream Database через системный сетевой стек".to_string())
+                            .and_then(|result| result.map_err(|error| format!("ошибка чтения HTML Stream Database через системный сетевой стек: {}", error)))
+                            .map(|body| (status, body))
+                    }
+                    Err(error) => Err(error)
+                }
+            };
+            let (status, body) = match fetched {
+                Ok(value) => value,
+                Err(error) => {
+                    last_error = error.clone();
+                    if attempt + 1 < STREAM_DATABASE_REQUEST_ATTEMPTS {
+                        self.log("WARNING", format!(
+                            "Stream Database: сбой запроса через {}; следующая попытка {}/{} через 1,7 с: {}",
+                            if attempt == 0 { "Chrome TLS" } else { "системный DNS / сетевой стек" },
+                            attempt + 2,
+                            STREAM_DATABASE_REQUEST_ATTEMPTS,
+                            error
+                        )).await;
+                        sleep(Duration::from_millis(STREAM_DATABASE_RETRY_DELAY_MILLIS)).await;
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            let diagnostic = format!("HTTP {}; размер ответа {} байт; первые 300 символов: {}", status, body.len(), body.chars().take(300).collect::<String>());
+            logging::write("DEBUG", format!("Stream Database response: {} for {}", diagnostic, url));
+            if (status == 408 || status == 429 || (500..=599).contains(&status)) && attempt + 1 < STREAM_DATABASE_REQUEST_ATTEMPTS {
+                last_error = format!("Stream Database временно вернул HTTP {}", status);
+                self.log("WARNING", format!(
+                    "{}; повторная попытка {}/{} через 1,7 с.",
+                    last_error,
+                    attempt + 2,
+                    STREAM_DATABASE_REQUEST_ATTEMPTS
+                )).await;
+                sleep(Duration::from_millis(STREAM_DATABASE_RETRY_DELAY_MILLIS)).await;
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(format!("Stream Database вернул HTTP {}: {}", status, diagnostic));
+            }
+            let lower = body.to_ascii_lowercase();
+            if lower.contains("just a moment") || lower.contains("cf-chl-") || lower.contains("checking your browser") {
+                return Err(format!("Stream Database вернул страницу защиты Cloudflare вместо списка бейджей; {}", diagnostic));
+            }
+            if body.trim().is_empty() {
+                return Err(format!("Stream Database вернул пустую HTML-страницу; {}", diagnostic));
+            }
+            return Ok(body);
         }
-        let lower = body.to_ascii_lowercase();
-        if lower.contains("just a moment") || lower.contains("cf-chl-") || lower.contains("checking your browser") {
-            return Err(format!("Stream Database вернул страницу защиты Cloudflare вместо списка бейджей; {}", diagnostic));
-        }
-        if body.trim().is_empty() {
-            return Err(format!("Stream Database вернул пустую HTML-страницу; {}", diagnostic));
-        }
-        Ok(body)
+        Err(last_error)
     }
 
-    async fn refresh_stream_database_badges(&self) -> Result<usize, String> {
-        let (token, already_refreshing) = {
+    async fn refresh_stream_database_badges(&self, manual: bool) -> Result<usize, String> {
+        let token = {
             let mut inner = self.inner.lock().await;
             if inner.stream_database_refreshing {
                 return Ok(inner.stream_database_badges.len());
             }
             inner.stream_database_refreshing = true;
-            (inner.token.clone(), false)
+            inner.stream_database_error.clear();
+            inner.token.clone()
         };
-        let _ = already_refreshing;
         self.emit_stream_database_badges().await;
         let result = async {
             let first_page = self.fetch_stream_database_html(STREAM_DATABASE_BADGES_URL).await?;
@@ -1382,7 +1451,9 @@ impl AppState {
             Err(error) => {
                 {
                     let mut inner = self.inner.lock().await;
-                    inner.stream_database_error = error.clone();
+                    let has_active_cache = inner.stream_database_badges.iter()
+                        .any(|badge| stream_database_badge_is_active(badge, unix_now()));
+                    inner.stream_database_error = if manual || !has_active_cache { error.clone() } else { String::new() };
                     inner.stream_database_refreshing = false;
                 }
                 self.log("WARNING", format!("Stream Database: не удалось получить или разобрать данные: {}", error)).await;
@@ -7742,9 +7813,7 @@ async fn twitch_login_poll(state: State<'_, AppState>) -> Result<Value, String> 
     }
     let stream_database_state = (*state).clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = stream_database_state.refresh_stream_database_badges().await {
-            stream_database_state.log("WARNING", format!("Stream Database: {}", error)).await;
-        }
+        let _ = stream_database_state.refresh_stream_database_badges(false).await;
     });
     let _ = state.refresh_profiles().await;
     if let Err(error) = state.refresh_followers().await {
@@ -8132,8 +8201,8 @@ async fn refresh_followers(state: State<'_, AppState>) -> Result<Value,String> {
 }
 
 #[tauri::command]
-async fn refresh_stream_database_badges(state: State<'_, AppState>) -> Result<Value,String> {
-    let count = state.refresh_stream_database_badges().await?;
+async fn refresh_stream_database_badges(manual: Option<bool>, state: State<'_, AppState>) -> Result<Value,String> {
+    let count = state.refresh_stream_database_badges(manual.unwrap_or(false)).await?;
     Ok(json!({"ok":true,"count":count}))
 }
 
@@ -8258,10 +8327,10 @@ async fn restore_auth_task(state: AppState) {
     }
     let stream_database_state = state.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = stream_database_state.refresh_stream_database_badges().await;
+        let _ = stream_database_state.refresh_stream_database_badges(false).await;
         loop {
             sleep(Duration::from_secs(STREAM_DATABASE_REFRESH_INTERVAL)).await;
-            let _ = stream_database_state.refresh_stream_database_badges().await;
+            let _ = stream_database_state.refresh_stream_database_badges(false).await;
         }
     });
     state.prepare_channel_assets().await;

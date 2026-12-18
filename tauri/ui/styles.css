@@ -574,7 +574,7 @@ button{cursor:pointer}
 .stream-database-error-copy span{color:#e5b3a5;font-size:9px;line-height:14px;overflow-wrap:anywhere}
 .stream-database-error .button{flex:0 0 auto;min-height:28px;padding:5px 9px;font-size:9px;border-color:#946054;color:#ffe0d6;background:#4a2b29}
 .stream-database-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:9px;align-content:start}
-.stream-badge-card{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px;border:1px solid #383148;border-radius:9px;background:linear-gradient(135deg,#1b1929,#15141f)}
+.stream-badge-card{position:relative;display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px 10px 43px;border:1px solid #383148;border-radius:9px;background:linear-gradient(135deg,#1b1929,#15141f)}
 .stream-badge-card:hover{border-color:#70569b}
 .stream-badge-art{width:54px;height:54px;flex:0 0 54px;display:grid;place-items:center;overflow:hidden;border:1px solid #4a3b61;border-radius:10px;background:#252033;color:#d9c6ff}
 .stream-badge-art img{width:100%;height:100%;object-fit:contain}
@@ -596,7 +596,9 @@ button{cursor:pointer}
 .stream-badge-status.prerequisite{border-color:#906b42;background:#3a2c1e;color:#f3d09d}
 .stream-badge-status.unsupported{border-color:#875047;background:#392222;color:#ffcfbf}
 .stream-badge-status.conditions{border-color:#a47a46;background:#49351f;color:#ffd69e}
-.stream-badge-actions{display:flex;align-items:center;gap:7px;margin-top:3px}
+.stream-badge-actions{position:absolute;right:9px;bottom:8px;display:flex;align-items:center;gap:7px;margin:0;opacity:0;transform:translateY(3px);pointer-events:none;transition:opacity .18s ease,transform .18s ease}
+.stream-badge-card:hover .stream-badge-actions,.stream-badge-card:focus-within .stream-badge-actions{opacity:1;transform:translateY(0);pointer-events:auto}
+@media(hover:none){.stream-badge-actions{opacity:1;transform:none;pointer-events:auto}}
 .stream-badge-farm-button,.stream-badge-open-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:27px;padding:5px 9px;border:1px solid #55466d;border-radius:7px;background:#282338;color:#d7c6f4;font-size:9px;font-weight:800;cursor:pointer}
 .stream-badge-farm-button:hover,.stream-badge-open-button:hover{border-color:#9877c8;background:#332a46;color:#fff}
 .stream-badge-farm-button.enabled{border-color:#467d63;background:#1d382b;color:#b8f1d0}

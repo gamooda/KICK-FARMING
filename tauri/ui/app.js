@@ -1829,7 +1829,7 @@ const runStreamDatabaseRefresh = async () => {
 const buttons = ["refreshStreamDatabase","retryStreamDatabase"].map(id => document.getElementById(id)).filter(Boolean);
 buttons.forEach(button => button.disabled = true);
 try {
-await invokeBackend("refresh_stream_database_badges");
+await invokeBackend("refresh_stream_database_badges",{manual:true});
 await pullRuntimeState();
 } catch (error) {
 showToast(String(error));
