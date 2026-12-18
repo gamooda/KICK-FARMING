@@ -947,7 +947,8 @@ const viewers = money(item.viewers_count || 0) + " " + T("categoryViewers");
 const streams = money(item.stream_count || 0) + " " + T("categoryStreams");
 const platformBadge = '<span class="platform-badge ' + platform + ' category-platform-badge">' + platform.toUpperCase() + '</span>';
 const connected = platform === "kick" ? state.kickAuthenticated : state.authenticated;
-return '<article class="category-search-card"><div class="category-search-cover">' + image + '</div><div class="category-search-info">' + platformBadge + '<strong>' + escapeHTML(item.name || "") + '</strong><span>' + viewers + ' · ' + streams + '</span></div><button type="button" class="button ' + (exists ? "button-secondary" : "button-primary") + ' category-add-button" data-category-add="' + escapeHTML(id) + '" data-category-platform="' + platform + '"' + (exists || locked || !connected ? " disabled" : "") + '>' + T(exists ? "addedCategory" : "addCategory") + '</button></article>';
+const actionLabel = T(exists ? "addedCategory" : "addCategory");
+return '<article class="category-search-card"><div class="category-search-cover">' + image + '</div><div class="category-search-info">' + platformBadge + '<strong title="' + escapeHTML(item.name || "") + '">' + escapeHTML(item.name || "") + '</strong><span>' + viewers + ' · ' + streams + '</span></div><button type="button" class="category-add-button" data-category-add="' + escapeHTML(id) + '" data-category-platform="' + platform + '" aria-label="' + escapeHTML(actionLabel) + '" title="' + escapeHTML(actionLabel) + '"' + (exists || locked || !connected ? " disabled" : "") + '>' + (exists ? "✓" : "+") + '</button></article>';
 }).join("");
 if (!state.categorySearchResults.length && query.length >= 2 && !state.categorySearchLoading && !state.categorySearchError) results.innerHTML = '<div class="empty-state">' + T("categorySearchEmpty") + '</div>';
 selected.innerHTML = state.categories.length ? state.categories.map(item => {
@@ -956,7 +957,9 @@ const platform = platformOf(item);
 const image = item.image_url ? '<img src="' + escapeHTML(item.image_url) + '" alt="" loading="lazy">' : svgIcon("categories");
 const enabled = item.enabled !== false;
 const platformBadge = '<span class="platform-badge ' + platform + ' category-platform-badge">' + platform.toUpperCase() + '</span>';
-return '<article class="category-selected-card"><div class="category-selected-cover">' + image + '</div><div class="category-selected-info">' + platformBadge + '<strong>' + escapeHTML(item.name || "") + '</strong><span>' + T(enabled ? "categoryEnabled" : "categoryDisabled") + '</span></div><div class="category-selected-actions"><button type="button" class="button button-secondary" data-category-toggle="' + escapeHTML(id) + '" data-category-platform="' + platform + '" data-enabled="' + (!enabled) + '"' + (locked ? " disabled" : "") + '>' + T(enabled ? "disableCategory" : "enableCategory") + '</button><button type="button" class="button button-danger" data-category-remove="' + escapeHTML(id) + '" data-category-platform="' + platform + '"' + (locked ? " disabled" : "") + '>' + T("removeCategory") + '</button></div></article>';
+const toggleLabel = T(enabled ? "disableCategory" : "enableCategory");
+const removeLabel = T("removeCategory");
+return '<article class="category-selected-card"><div class="category-selected-cover">' + image + '</div><div class="category-selected-info">' + platformBadge + '<strong title="' + escapeHTML(item.name || "") + '">' + escapeHTML(item.name || "") + '</strong><span>' + T(enabled ? "categoryEnabled" : "categoryDisabled") + '</span></div><div class="category-selected-actions"><button type="button" class="category-icon-action" data-category-toggle="' + escapeHTML(id) + '" data-category-platform="' + platform + '" data-enabled="' + (!enabled) + '" aria-label="' + escapeHTML(toggleLabel) + '" title="' + escapeHTML(toggleLabel) + '"' + (locked ? " disabled" : "") + '>' + (enabled ? "✓" : "○") + '</button><button type="button" class="category-icon-action danger" data-category-remove="' + escapeHTML(id) + '" data-category-platform="' + platform + '" aria-label="' + escapeHTML(removeLabel) + '" title="' + escapeHTML(removeLabel) + '"' + (locked ? " disabled" : "") + '>×</button></div></article>';
 }).join("") : '<div class="empty-state">' + T("noSelectedCategories") + '</div>';
 const count = document.getElementById("categoryCount");
 if (count) count.textContent = String(state.categories.length);
@@ -2161,18 +2164,6 @@ document.getElementById("twitchUsername").value = "";
 await pullBackendState();
 } catch (error) { showToast(String(error)); }
 });
-document.getElementById("clearAvatars").addEventListener("click",async () => {
-try { await invokeBackend("clear_cache",{category:"avatars"});await pullBackendState(); }
-catch (error) { showToast(String(error)); }
-});
-document.getElementById("clearCurrency").addEventListener("click",async () => {
-try { await invokeBackend("clear_cache",{category:"currency"});await pullBackendState(); }
-catch (error) { showToast(String(error)); }
-});
-document.getElementById("refreshBranding").addEventListener("click",async () => {
-try { await invokeBackend("refresh_branding");await pullBackendState(); }
-catch (error) { showToast(String(error)); }
-});
 document.getElementById("checkUpdates").addEventListener("click",async () => {
 const status = document.getElementById("updateStatus");
 const install = document.getElementById("installUpdate");
@@ -2311,7 +2302,60 @@ if (!card || event.target.closest("button,a,input,select,textarea,[data-action]"
 moveChannel(card.dataset.channel);
 });
 }
+async function initializeStartup() {
+const gate = document.getElementById("startupGate");
+const status = document.getElementById("startupStatus");
+const detail = document.getElementById("startupDetail");
+const retry = document.getElementById("startupRetry");
+let retryTimer = null;
+let checking = false;
+const setStatus = (message,description) => {
+if (status) status.textContent = message;
+if (detail && description !== undefined) detail.textContent = description;
+};
+if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+await window.__TAURI__.event.listen("startup-progress",event => {
+setStatus(String(event.payload || "Подготовка приложения..."),"Загрузка конфигурации, профилей и кэша");
+});
+}
+const attempt = async () => {
+if (checking) return;
+checking = true;
+if (retryTimer) {
+window.clearTimeout(retryTimer);
+retryTimer = null;
+}
+retry.disabled = true;
+retry.hidden = true;
+setStatus("Проверяем доступ к Twitch, Kick и API...","Подключение к серверам с ограничением времени ожидания");
+try {
+if (!window.__TAURI__ || !window.__TAURI__.core) throw new Error("Запустите приложение через Twitch Farming.exe.");
+await invokeBackend("initialize_startup");
+setStatus("Подготавливаем интерфейс...","Восстановление завершено. Загружаем настройки и данные аккаунтов.");
+await initializeBackend();
+document.body.classList.remove("booting");
+document.body.classList.add("startup-ready");
+window.setTimeout(() => {if (gate) gate.remove();},360);
+if (!localStorage.getItem("tf-tutorial-done")) window.setTimeout(tutorialStart,500);
+} catch (error) {
+setStatus("Нет подключения к интернету. Ожидание сети...",String(error || "Серверы Twitch, Kick или API временно недоступны."));
+retry.hidden = false;
+retry.disabled = false;
+checking = false;
+retryTimer = window.setTimeout(attempt,4000);
+}
+};
+retry.addEventListener("click",() => {
+if (retryTimer) {
+window.clearTimeout(retryTimer);
+retryTimer = null;
+}
+attempt();
+});
+await attempt();
+}
 function init() {
+document.body.classList.add("booting");
 applyIcons();
 initTwitchLogo();
 initNativeWebView();
@@ -2330,7 +2374,6 @@ renderDrops();
 renderFollowers();
 renderLogs();
 renderFeeds();
-initializeBackend();
-if (!localStorage.getItem("tf-tutorial-done")) window.setTimeout(tutorialStart,500);
+initializeStartup();
 }
 init();

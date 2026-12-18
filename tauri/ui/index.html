@@ -7,7 +7,20 @@
 <title>Twitch Farming</title>
 <link rel="stylesheet" href="styles.css">
 </head>
-<body>
+<body class="booting">
+<div class="startup-gate" id="startupGate" role="status" aria-live="polite">
+<div class="startup-card">
+<div class="startup-brand">
+<img class="startup-logo" src="logo.svg" alt="">
+<div class="startup-brand-copy"><strong>TWITCH FARMING</strong><span>ПОДГОТОВКА К ЗАПУСКУ</span></div>
+</div>
+<div class="startup-progress-row">
+<div class="startup-spinner" aria-hidden="true"></div>
+<div class="startup-status-copy"><strong id="startupStatus">Проверяем подключение к интернету...</strong><span id="startupDetail">Проверка доступа к Twitch, Kick и API</span></div>
+</div>
+<button class="startup-retry" id="startupRetry" type="button" hidden>Повторить сейчас</button>
+</div>
+</div>
 <div class="app-shell">
 <header class="titlebar" id="titlebar" data-tauri-drag-region>
 <div class="title-search" data-tauri-drag-region>
@@ -182,12 +195,10 @@
 <div class="update-progress" id="updateProgress" hidden><div class="update-progress-heading"><span id="updateProgressLabel">Скачивание обновления</span><strong id="updateProgressPercent">0%</strong></div><div class="update-progress-track"><span id="updateProgressBar"></span></div><div class="update-progress-meta" id="updateProgressMeta">0,0 МБ / —</div></div>
 <div class="button-row"><button class="button button-primary" id="checkUpdates" type="button"><span data-icon="refresh"></span><span>Проверить обновления</span></button><button class="button button-secondary" id="installUpdate" type="button" hidden>Установить и перезапустить</button></div>
 </section>
-<section class="setting-card">
+<section class="setting-card app-options-card">
 <div class="setting-eyebrow" data-i18n="appOptions">ПРИЛОЖЕНИЕ</div><p class="setting-description" data-i18n="appOptionsDesc">Поведение окна и локальные параметры интерфейса.</p>
 <div class="setting-row"><span data-i18n="interfaceLanguage">Язык интерфейса</span><select class="field compact-select" id="settingsLanguage"><option value="ru">Русский</option><option value="en">English</option></select></div>
-<div class="setting-divider"></div>
 <label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox" id="settingAutoStart"><i></i></label>
-<div class="button-grid"><button class="button button-secondary" id="clearAvatars"><span data-icon="image"></span><span data-i18n="avatarCache">Кэш аватарок</span></button><button class="button button-secondary" id="clearCurrency"><span data-icon="trash"></span><span data-i18n="currencyCache">Кэш валют</span></button><button class="button button-secondary wide" id="refreshBranding"><span data-icon="palette"></span><span data-i18n="refreshCurrency">Обновить валюты</span></button></div>
 </section>
 </div>
 </div>

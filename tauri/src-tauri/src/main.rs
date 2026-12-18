@@ -582,6 +582,7 @@ impl Drop for RefreshFlagGuard {
 struct AppState {
     inner: Arc<Mutex<Inner>>,
     twitch_badge_refreshing: Arc<AtomicBool>,
+    startup_initialized: Arc<AtomicBool>,
     http: Client,
     kick_http: wreq::Client,
     kick_tv_http: Arc<Mutex<wreq::Client>>,
@@ -698,6 +699,7 @@ impl AppState {
                 rotation_all_online_in_slots: false,
             })),
             twitch_badge_refreshing: Arc::new(AtomicBool::new(false)),
+            startup_initialized: Arc::new(AtomicBool::new(false)),
             http: Client::builder()
                 .user_agent(USER_AGENT)
                 .timeout(Duration::from_secs(20))
@@ -7255,6 +7257,38 @@ async fn set_category_enabled(category_platform: String, category_id: String, en
     Ok(json!({"ok":true,"enabled":enabled}))
 }
 
+async fn check_startup_endpoint(client: &Client, url: &str, service: &str) -> Result<(), String> {
+    let response = client
+        .get(url)
+        .header("Range", "bytes=0-0")
+        .timeout(Duration::from_secs(7))
+        .send()
+        .await
+        .map_err(|error| format!("{}: {}", service, error))?;
+    if response.status().is_server_error() {
+        return Err(format!("{} временно недоступен: HTTP {}", service, response.status()));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn initialize_startup(state: State<'_, AppState>) -> Result<Value, String> {
+    let (twitch, kick, api) = tokio::join!(
+        check_startup_endpoint(&state.http, "https://www.twitch.tv/", "Twitch"),
+        check_startup_endpoint(&state.http, "https://kick.com/", "Kick"),
+        check_startup_endpoint(&state.http, "https://api.github.com/", "API")
+    );
+    twitch?;
+    kick?;
+    api?;
+    if !state.startup_initialized.swap(true, Ordering::AcqRel) {
+        logging::write("INFO", "Startup connectivity checks passed");
+        let _ = state.app.emit("startup-progress", "Восстановление авторизации и начальных данных...");
+        restore_auth_task(state.inner().clone()).await;
+    }
+    Ok(json!({"ok":true,"initialized":true}))
+}
+
 #[tauri::command]
 async fn get_app_state(state: State<'_, AppState>) -> Result<Value, String> {
     Ok(state.snapshot().await)
@@ -8382,12 +8416,15 @@ async fn clear_cache(category: String, state: State<'_, AppState>) -> Result<Val
 
 async fn restore_auth_task(state: AppState) {
     logging::write("INFO", "Background authentication restore task started");
+    let _ = state.app.emit("startup-progress", "Проверка сохранённой авторизации Twitch...");
     state.restore_auth().await;
+    let _ = state.app.emit("startup-progress", "Проверка сохранённой авторизации Kick...");
     state.restore_kick_session().await;
     let (twitch_connected, kick_connected) = {
         let inner = state.inner.lock().await;
         (!inner.token.is_empty() && !inner.user_id.is_empty(), !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty())
     };
+    let _ = state.app.emit("startup-progress", "Загрузка бейджей и профилей аккаунтов...");
     if twitch_connected || kick_connected {
         let (twitch_result, kick_result) = tokio::join!(state.refresh_twitch_badges(), state.refresh_kick_badges());
         if twitch_connected {
@@ -8424,7 +8461,9 @@ async fn restore_auth_task(state: AppState) {
             sleep(Duration::from_secs(1)).await;
         }
     });
+    let _ = state.app.emit("startup-progress", "Подготовка локальных изображений и профилей каналов...");
     state.prepare_channel_assets().await;
+    let _ = state.app.emit("startup-progress", "Завершение первичной инициализации...");
     let auto_start = {
         let inner = state.inner.lock().await;
         inner.config.app_settings.get("auto_start_farm").copied().unwrap_or(false) && !inner.config.channels.is_empty()
@@ -8520,7 +8559,6 @@ fn main() {
             let app_state = AppState::new(app_handle).map_err(std::io::Error::other)?;
             app.manage(app_state);
             logging::write("INFO", "Tauri setup completed");
-            let state = app.state::<AppState>().inner().clone();
             let popup = WebviewWindowBuilder::new(
                 app,
                 "tray-menu",
@@ -8581,12 +8619,10 @@ fn main() {
                     }
                 });
             }
-            tauri::async_runtime::spawn(async move {
-                restore_auth_task(state).await;
-            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            initialize_startup,
             get_app_state,
             get_runtime_state,
             check_updates,
