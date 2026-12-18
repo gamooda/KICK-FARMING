@@ -160,20 +160,22 @@ try {
       ["Counter-Strike 2","ПРИОРИТЕТ ВКЛЮЧЁН","#bb8452","#52351f","C"],
       ["Marvel Rivals","ПРИОРИТЕТ ВКЛЮЧЁН","#5e83ba","#2a456e","M"]
     ].map(item => '<article class="category-selected-card"><div class="category-selected-cover"><img src="' + dataImage(item[4],item[2],item[3]) + '" alt=""></div><div class="category-selected-info"><strong>' + item[0] + '</strong><span>' + item[1] + '</span></div><div class="category-selected-actions"><button class="button button-secondary">Выкл.</button><button class="button button-danger">Убрать</button></div></article>').join("");
-    const reward = (name, watched, required, progress, received) =>
-      '<div class="reward-row"><div class="reward-art">' + icon(received ? "check" : "gift") + '</div><div class="reward-info"><strong>' + name + '</strong><span>' + watched + ' / ' + required + ' мин.</span>' + (received ? "" : '<div class="reward-progress"><span style="width:' + progress + '%"></span></div>') + '</div>' + (received ? '<span class="reward-received">Получено</span>' : '<span class="reward-percent">' + progress + '%</span>') + '</div>';
-    const campaign = (platform, game, title, description, colors, rewards, streamers) =>
-      '<article class="campaign-card"><div class="campaign-head"><div class="campaign-game-art"><img src="' + dataImage(game.slice(0,1),colors[0],colors[1]) + '" alt=""></div><div class="campaign-info"><div class="campaign-game">' + game + '</div><h3 class="campaign-title">' + title + '</h3><p class="campaign-desc">' + description + '</p><div class="campaign-badges"><span class="platform-badge ' + platform.toLowerCase() + '">' + platform + '</span><span class="watch-drop">За просмотр</span></div></div></div><div class="reward-list">' + rewards + '</div>' + streamers + '</article>';
-    const streamer = (name, login, count, colors) =>
-      '<div class="drop-streamer-row"><div class="drop-streamer-avatar"><img src="' + avatar(name.slice(0,1),colors[0],colors[1]) + '" alt=""></div><div class="drop-streamer-info"><strong>' + name + '</strong><span>@' + login + ' · ' + count + ' зрителей</span></div><button class="button button-secondary drop-streamer-add">Добавить в фарм</button></div>';
-    document.getElementById("activeCampaignCount").textContent = "3";
-    document.getElementById("progressRewardCount").textContent = "5";
-    document.getElementById("dropsUpdated").textContent = "Сегодня, 20:14";
-    document.getElementById("dropsStatus").textContent = "Кампании Twitch и Kick синхронизированы · 5 наград в прогрессе";
-    document.getElementById("dropsGrid").innerHTML =
-      campaign("TWITCH","Dota 2","The International 2026","Собирай награды за просмотр трансляций турнира.",["#8b62c7","#33204f"],reward("Набор зрителя",42,120,35,false)+reward("Сундук турнира",90,90,100,true),'<div class="drop-streamers"><div class="drop-streamers-heading">Активные эфиры категории</div>'+streamer("Nix","nix","18 420",["#8b62c7","#33204f"])+streamer("Mila","mila_tv","4 820",["#a15e81","#51263e"])+'</div>') +
-      campaign("TWITCH","Counter-Strike 2","Operation: Vanguard","Эксклюзивные предметы за просмотр официальных трансляций.",["#b78554","#4b321f"],reward("Контейнер Vanguard",18,90,20,false)+reward("Сувенирный кейс",55,60,92,false),"") +
-      campaign("KICK","GTA V","Kick Drops: Los Santos","Бонусы за просмотр выбранных каналов Kick.",["#36996b","#174b35"],reward("Зелёный набор",35,60,58,false)+reward("Транспортный жетон",60,60,100,true),"");
+    const autoCheck = document.getElementById("toggleStreamDatabaseAutoCheck");
+    if (autoCheck) {
+      autoCheck.classList.add("enabled");
+      autoCheck.setAttribute("aria-pressed", "true");
+    }
+    const streamDatabaseCount = document.getElementById("streamDatabaseCount");
+    if (streamDatabaseCount) streamDatabaseCount.textContent = "2";
+    const streamDatabaseStatus = document.getElementById("streamDatabaseStatus");
+    if (streamDatabaseStatus) streamDatabaseStatus.textContent = "Источник Stream Database · обновлено: сегодня, 20:14";
+    const streamDatabaseGrid = document.getElementById("streamDatabaseGrid");
+    if (streamDatabaseGrid) {
+      streamDatabaseGrid.innerHTML = [
+        '<article class="stream-badge-card"><div class="stream-badge-art"><img src="' + dataImage("D", "#8b62c7", "#33204f") + '" alt=""></div><div class="stream-badge-content"><div class="stream-badge-top"><strong>Dota 2 Supporter</strong><span class="stream-badge-status queued">Доступен</span></div><p>Смотри трансляции категории Dota 2.</p><div class="stream-badge-meta"><span>Игра: Dota 2</span><span>Просмотр: 60 мин.</span><span>До: 31.12.2026</span></div><div class="stream-badge-actions"><button class="stream-badge-farm-button">Фармить</button><button class="stream-badge-open-button">Страница</button></div></div></article>',
+        '<article class="stream-badge-card"><div class="stream-badge-art"><img src="' + dataImage("C", "#b78554", "#4b321f") + '" alt=""></div><div class="stream-badge-content"><div class="stream-badge-top"><strong>Community Viewer</strong><span class="stream-badge-status conditions">Условия</span></div><p>Выполни дополнительные условия Stream Database.</p><div class="stream-badge-meta"><span>Канал: @nix</span><span>Просмотр: 90 мин.</span><span>До: 31.12.2026</span></div><div class="stream-badge-actions"><button class="stream-badge-farm-button">Фармить</button><button class="stream-badge-open-button">Страница</button></div></div></article>'
+      ].join("");
+    }
     document.getElementById("followersStatus").textContent = "Подписки Twitch и Kick синхронизированы.";
     document.getElementById("followerCount").textContent = "24 канала";
     const followerData = [
