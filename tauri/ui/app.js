@@ -57,7 +57,7 @@ language:localStorage.getItem("tf-language") || "ru",
 twitchBadges:[],kickBadges:[],
 watchRotation:{online_count:0,can_rotate:false,all_online_in_slots:false,deadline_unix:0},
 priorityChannels:[],
-streamDatabaseBadges:[],streamDatabaseError:"",streamDatabaseUpdatedAt:0,streamDatabaseRefreshing:false,
+streamDatabaseBadges:[],streamDatabaseError:"",streamDatabaseUpdatedAt:0,streamDatabaseRefreshing:false,streamDatabaseNextCheckAt:0,streamDatabaseLastUpdatedSeen:-1,streamDatabaseLastRefreshing:false,streamDatabaseTimerId:null,
 statusText:"",
 renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:"",categories:""},dataSignatures:{followers:"",logs:""},followersRevision:0,sortedFollowersRevision:-1,sortedFollowers:[],followersVisibleCount:60,followerQueryKey:null,logsRevision:0,logsVisibleCount:200,logsFilterKey:null,lockNoticeAt:0,lastRuntimeChannelSignature:"",
 channels:[],followers:[],categories:[],categoryWatchSlot:null,kickCategoryWatchSlot:null,categorySearchResults:[],categorySearchLoading:false,categorySearchError:"",categorySearchTimer:null,categorySearchSequence:0,slots:[null,null],kickSlots:[null,null],watchSlots:[],
@@ -1096,6 +1096,45 @@ await pullRuntimeState();
 showToast(String(error));
 }
 }
+const STREAM_DATABASE_AUTO_INTERVAL_SECONDS = 1500;
+function updateStreamDatabaseCountdown() {
+const button = document.getElementById("refreshStreamDatabase");
+const label = button ? button.querySelector(".stream-db-refresh-label") : null;
+const icon = button ? button.querySelector("[data-icon]") : null;
+const countdown = document.getElementById("streamDatabaseCountdown");
+if (!button || !countdown) return;
+const enabled = Boolean(state.appSettings && state.appSettings.auto_check_stream_database);
+const now = Math.floor(Date.now() / 1000);
+if (state.streamDatabaseUpdatedAt !== state.streamDatabaseLastUpdatedSeen) {
+state.streamDatabaseLastUpdatedSeen = state.streamDatabaseUpdatedAt;
+state.streamDatabaseNextCheckAt = enabled ? Math.max(now,state.streamDatabaseUpdatedAt + STREAM_DATABASE_AUTO_INTERVAL_SECONDS) : 0;
+}
+if (enabled && state.streamDatabaseRefreshing && (!state.streamDatabaseLastRefreshing || !state.streamDatabaseNextCheckAt)) {
+state.streamDatabaseNextCheckAt = now + STREAM_DATABASE_AUTO_INTERVAL_SECONDS;
+}
+state.streamDatabaseLastRefreshing = state.streamDatabaseRefreshing;
+if (!enabled) {
+state.streamDatabaseNextCheckAt = 0;
+button.classList.remove("countdown-active");
+button.disabled = state.streamDatabaseRefreshing;
+countdown.textContent = "";
+countdown.hidden = true;
+if (label) label.hidden = false;
+if (icon) icon.hidden = false;
+return;
+}
+if (!state.streamDatabaseNextCheckAt) state.streamDatabaseNextCheckAt = Math.max(now,state.streamDatabaseUpdatedAt + STREAM_DATABASE_AUTO_INTERVAL_SECONDS);
+const remaining = Math.max(0,state.streamDatabaseNextCheckAt - now);
+const minutes = Math.floor(remaining / 60).toString().padStart(2,"0");
+const seconds = (remaining % 60).toString().padStart(2,"0");
+button.classList.add("countdown-active");
+button.disabled = true;
+countdown.textContent = minutes + ":" + seconds;
+countdown.hidden = false;
+if (label) label.hidden = true;
+if (icon) icon.hidden = true;
+}
+
 function renderStreamDatabaseBadges() {
 const grid = document.getElementById("streamDatabaseGrid");
 if (!grid) return;
@@ -1121,7 +1160,8 @@ const count = document.getElementById("streamDatabaseCount");
 const status = document.getElementById("streamDatabaseStatus");
 if (errorPanel) errorPanel.hidden = !state.streamDatabaseError;
 if (errorMessage) errorMessage.textContent = state.streamDatabaseError;
-retryButtons.forEach(button => button.disabled = state.streamDatabaseRefreshing);
+retryButtons.forEach(button => button.disabled = state.streamDatabaseRefreshing || autoCheckEnabled);
+updateStreamDatabaseCountdown();
 if (count) count.textContent = String(badges.length);
 const updated = state.streamDatabaseUpdatedAt > 0 ? new Date(state.streamDatabaseUpdatedAt * 1000).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US") : "—";
 if (status) {
@@ -1721,22 +1761,29 @@ frames.push({transform:"translate(" + shiftX + "px," + shiftY + "px) rotate(" + 
 icon.animate(frames,{duration:280,easing:"linear"});
 }
 function initRipples() {
-document.addEventListener("pointerdown",event => {
+const selector = "button,.button,.filter-button,.nav-button,.slot-card,.follower-card,.switch-row,select";
+const attached = new WeakSet();
+const bind = element => {
+if (attached.has(element)) return;
+attached.add(element);
+element.addEventListener("pointerdown",event => {
 if (event.button !== 0) return;
-const element = event.target.closest("button,.filter-button,.nav-button,.slot-card,.follower-card,.switch-row,select");
-if (!element || element.disabled) return;
-const rect = element.getBoundingClientRect();
+const button = event.currentTarget;
+if (button.disabled || button.matches(":disabled")) return;
+const nestedTarget = event.target instanceof Element ? event.target.closest(selector) : null;
+if (nestedTarget && nestedTarget !== button && button.contains(nestedTarget)) return;
+const rect = event.currentTarget.getBoundingClientRect();
 const size = Math.hypot(rect.width,rect.height) * 2;
 const ripple = document.createElement("span");
 ripple.className = "ripple-wave";
 ripple.style.setProperty("--ripple-x",(event.clientX - rect.left) + "px");
 ripple.style.setProperty("--ripple-y",(event.clientY - rect.top) + "px");
 ripple.style.setProperty("--ripple-size",size + "px");
-const primary = element.classList.contains("button-primary") || element.classList.contains("nav-button") && element.classList.contains("active");
+const primary = button.classList.contains("button-primary") || button.classList.contains("nav-button") && button.classList.contains("active");
 ripple.style.setProperty("--ripple-color",primary ? "rgb(255,255,255)" : "rgb(167,139,250)");
-const existingWaves = element.querySelectorAll(":scope > .ripple-wave");
+const existingWaves = button.querySelectorAll(":scope > .ripple-wave");
 if (existingWaves.length >= 4) existingWaves[0].remove();
-element.appendChild(ripple);
+button.appendChild(ripple);
 const rippleFrames = [];
 for (let index = 0; index <= 24; index += 1) {
 const progress = index / 24;
@@ -1745,9 +1792,19 @@ rippleFrames.push({transform:"translate(-50%,-50%) scale(" + eased + ")",opacity
 }
 const rippleAnimation = ripple.animate(rippleFrames,{duration:380,easing:"linear",fill:"forwards"});
 rippleAnimation.onfinish = () => ripple.remove();
-const icon = element.querySelector("svg[data-icon-name]");
+const icon = button.querySelector("svg[data-icon-name]");
 if (icon) animateSvgIcon(icon);
-},true);
+});
+};
+document.querySelectorAll(selector).forEach(bind);
+const observer = new MutationObserver(records => {
+records.forEach(record => record.addedNodes.forEach(node => {
+if (!(node instanceof Element)) return;
+if (node.matches(selector)) bind(node);
+node.querySelectorAll(selector).forEach(bind);
+}));
+});
+observer.observe(document.body,{childList:true,subtree:true});
 }
 function initNativeWebView() {
 document.addEventListener("contextmenu",event => {
@@ -1852,6 +1909,7 @@ document.querySelectorAll("#page-settings .switch-row input").forEach(input => i
 scheduleSettingsSave(false);
 }));
 const runStreamDatabaseRefresh = async () => {
+if (state.appSettings && state.appSettings.auto_check_stream_database) return;
 const buttons = ["refreshStreamDatabase","retryStreamDatabase"].map(id => document.getElementById(id)).filter(Boolean);
 buttons.forEach(button => button.disabled = true);
 try {
@@ -1860,8 +1918,9 @@ await pullRuntimeState();
 } catch (error) {
 showToast(String(error));
 } finally {
-buttons.forEach(button => button.disabled = state.streamDatabaseRefreshing);
+buttons.forEach(button => button.disabled = state.streamDatabaseRefreshing || Boolean(state.appSettings && state.appSettings.auto_check_stream_database));
 state.renderCache.drops = "";
+updateStreamDatabaseCountdown();
 renderDrops();
 }
 };
@@ -1900,6 +1959,7 @@ const enabled = !Boolean(state.appSettings.auto_check_stream_database);
 const previousSettings = {...state.appSettings};
 button.disabled = true;
 state.appSettings = {...state.appSettings,auto_check_stream_database:enabled};
+if (!enabled) state.streamDatabaseNextCheckAt = 0;
 state.renderCache.drops = "";
 renderDrops();
 const request = state.settingsSaveQueue.then(() => invokeBackend("save_settings",{input:{appSettings:{auto_check_stream_database:enabled}}}));
@@ -2259,6 +2319,8 @@ initRipples();
 initWindowControls();
 initEvents();
 window.setInterval(renderRotationCaption,1000);
+state.streamDatabaseTimerId = window.setInterval(updateStreamDatabaseCountdown,1000);
+updateStreamDatabaseCountdown();
 renderRotationCaption();
 applyLanguage();
 syncFarmControls();

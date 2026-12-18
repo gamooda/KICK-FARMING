@@ -1846,12 +1846,18 @@ impl AppState {
             }
             request = request.bearer_auth(token).header("Cookie", format!("session_token={}", token));
         }
-        let response = request.send().await.map_err(|error| format!("Ошибка запроса Kick через Chrome TLS: {}", error))?;
+        let route = Url::parse(url).map(|value| format!("{}{}", value.host_str().unwrap_or_default(), value.path())).unwrap_or_else(|_| url.to_string());
+        let response = match request.send().await {
+            Ok(response) => response,
+            Err(error) => {
+                self.log("WARNING", format!("Kick Cloudflare API: GET {} — ошибка сетевого запроса: {}", route, error)).await;
+                return Err(format!("Ошибка запроса Kick через Chrome TLS: {}", error));
+            }
+        };
         let status = response.status();
         let content_type = response.headers().get("content-type").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
         let server = response.headers().get("server").and_then(|value| value.to_str().ok()).unwrap_or("не указан").to_string();
         let cf_ray = response.headers().get("cf-ray").and_then(|value| value.to_str().ok()).unwrap_or("нет").to_string();
-        let route = Url::parse(url).map(|value| format!("{}{}", value.host_str().unwrap_or_default(), value.path())).unwrap_or_else(|_| url.to_string());
         let body = response.text().await.unwrap_or_default();
         self.log(
             if status.is_success() { "INFO" } else { "WARNING" },
@@ -1885,92 +1891,91 @@ impl AppState {
         serde_json::from_str(&body).map_err(|error| format!("Kick Cloudflare API вернул некорректный JSON: {}", error))
     }
 
-    async fn search_kick_categories(&self, token: &str, query: &str) -> Result<Vec<Value>, String> {
+    async fn search_kick_categories(&self, query: &str) -> Result<Vec<Value>, String> {
+        let map_category = |item: &Value| -> Option<Value> {
+            let id = item.get("id").or_else(|| item.get("category_id")).or_else(|| item.get("kick_id")).map(value_to_string).unwrap_or_default();
+            let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
+            if id.is_empty() || name.is_empty() {
+                return None;
+            }
+            let banner = item.get("banner").filter(|value| value.is_object()).unwrap_or(&Value::Null);
+            let image_url = item.get("thumbnail_url")
+                .or_else(|| item.get("thumbnail"))
+                .or_else(|| item.get("image_url"))
+                .or_else(|| item.get("banner_url"))
+                .or_else(|| banner.get("src"))
+                .or_else(|| banner.get("url"))
+                .or_else(|| banner.get("responsive").and_then(|value| value.get("src")))
+                .or_else(|| banner.get("responsive").and_then(|value| value.get("url")))
+                .and_then(Value::as_str)
+                .map(kick_image_url)
+                .unwrap_or_default();
+            let slug = item.get("slug").and_then(Value::as_str).map(str::to_string)
+                .unwrap_or_else(|| normalize_kick_category_slug(&name));
+            Some(json!({
+                "id":id,
+                "name":name,
+                "platform":"kick",
+                "slug":slug,
+                "image_url":image_url,
+                "viewers_count":item.get("viewers").or_else(|| item.get("viewer_count")).or_else(|| item.get("viewers_count")).and_then(value_as_u64).unwrap_or(0),
+                "stream_count":item.get("stream_count").or_else(|| item.get("streams_count")).or_else(|| item.get("channels")).and_then(value_as_u64).unwrap_or(0)
+            }))
+        };
         let mut categories = Vec::new();
-        let mut official_error = String::new();
-        if query.chars().count() >= 3 {
-            let mut endpoint = Url::parse("https://api.kick.com/public/v2/categories")
-                .map_err(|error| format!("Некорректный адрес Kick API: {}", error))?;
-            endpoint.query_pairs_mut().append_pair("name", query).append_pair("limit", "20");
-            let response = self.http.get(endpoint.as_str())
-                .bearer_auth(token)
-                .header("Accept", "application/json")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .header("Origin", KICK_MAIN)
-                .header("Referer", "https://kick.com/")
-                .header("User-Agent", AVATAR_USER_AGENT)
-                .timeout(Duration::from_secs(18))
-                .send()
-                .await;
-            match response {
-                Ok(response) if response.status().is_success() => {
-                    let body = response.text().await.unwrap_or_default();
-                    if let Ok(payload) = serde_json::from_str::<Value>(&body) {
-                        let rows = kick_extract_rows(&payload, &["data","categories","items","results"]);
-                        categories = rows.into_iter().filter_map(|item| {
-                            let id = item.get("id").map(value_to_string).unwrap_or_default();
-                            let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
-                            if id.is_empty() || name.is_empty() {
-                                return None;
-                            }
-                            let image_url = item.get("thumbnail").or_else(|| item.get("thumbnail_url")).or_else(|| item.get("image_url"))
-                                .and_then(Value::as_str).map(kick_image_url).unwrap_or_default();
-                            let slug = item.get("slug").and_then(Value::as_str).map(str::to_string)
-                                .unwrap_or_else(|| normalize_kick_category_slug(&name));
-                            Some(json!({
-                                "id":id,
-                                "name":name,
-                                "platform":"kick",
-                                "slug":slug,
-                                "image_url":image_url,
-                                "viewers_count":item.get("viewer_count").or_else(|| item.get("viewers_count")).or_else(|| item.get("viewers")).and_then(value_as_u64).unwrap_or(0),
-                                "stream_count":item.get("stream_count").or_else(|| item.get("streams_count")).or_else(|| item.get("channels")).and_then(value_as_u64).unwrap_or(0)
-                            }))
-                        }).collect();
-                    } else {
-                        official_error = "Kick API вернул некорректный JSON.".to_string();
+        let mut errors = Vec::new();
+        let mut had_successful_response = false;
+        let mut endpoint = Url::parse(&format!("{}/api/search", KICK_MAIN))
+            .map_err(|error| format!("Некорректный адрес поиска категорий Kick: {}", error))?;
+        endpoint.query_pairs_mut().append_pair("searched_word", query);
+        match self.kick_cloudflare_get("", endpoint.as_str(), false, 25).await {
+            Ok(payload) => {
+                had_successful_response = true;
+                let rows = kick_extract_rows(&payload, &["categories","data","items","results"]);
+                categories = rows.iter().filter_map(map_category).collect();
+            }
+            Err(error) => errors.push(format!("Kick web search: {}", error))
+        }
+        if categories.is_empty() {
+            let mut endpoint = Url::parse("https://kick.com/api/v2/search/categories")
+                .map_err(|error| format!("Некорректный резервный адрес поиска категорий Kick: {}", error))?;
+            endpoint.query_pairs_mut().append_pair("q", query).append_pair("limit", "20");
+            match self.kick_cloudflare_get("", endpoint.as_str(), false, 25).await {
+                Ok(payload) => {
+                    had_successful_response = true;
+                    let rows = kick_extract_rows(&payload, &["categories","subcategories","data","items","results"]);
+                    categories = rows.iter().filter_map(map_category).collect();
+                }
+                Err(error) => errors.push(format!("Kick category search fallback: {}", error))
+            }
+        }
+        if categories.is_empty() {
+            let query_key = query.to_lowercase();
+            for page in 1..=5 {
+                let mut endpoint = Url::parse("https://kick.com/api/v1/subcategories")
+                    .map_err(|error| format!("Некорректный адрес списка подкатегорий Kick: {}", error))?;
+                endpoint.query_pairs_mut().append_pair("limit", "32").append_pair("page", &page.to_string());
+                match self.kick_cloudflare_get("", endpoint.as_str(), false, 25).await {
+                    Ok(payload) => {
+                        had_successful_response = true;
+                        let rows = kick_extract_rows(&payload, &["subcategories","categories","data","items","results"]);
+                        categories = rows.iter()
+                            .filter(|item| item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).map(|name| name.to_lowercase().contains(&query_key)).unwrap_or(false))
+                            .filter_map(map_category)
+                            .take(20)
+                            .collect();
+                        if !categories.is_empty() {
+                            break;
+                        }
                     }
-                }
-                Ok(response) => {
-                    official_error = format!("Kick API public v2 вернул HTTP {}.", response.status().as_u16());
-                }
-                Err(error) => {
-                    official_error = format!("Kick API public v2: {}", error);
+                    Err(error) => errors.push(format!("Kick subcategories page {}: {}", page, error))
                 }
             }
         }
         if categories.is_empty() {
-            let mut endpoint = Url::parse(&format!("{}/api/v1/search/categories", KICK_MAIN))
-                .map_err(|error| format!("Некорректный адрес поиска категорий Kick: {}", error))?;
-            endpoint.query_pairs_mut().append_pair("q", query).append_pair("limit", "20");
-            let payload = self.kick_cloudflare_get(token, endpoint.as_str(), true, 25).await
-                .map_err(|error| if official_error.is_empty() { error } else { format!("{} · резервный поиск Kick: {}", official_error, error) })?;
-            let rows = kick_extract_rows(&payload, &["categories","subcategories","items","results","data"]);
-            categories = rows.into_iter().filter_map(|item| {
-                let id = item.get("id").or_else(|| item.get("category_id")).or_else(|| item.get("kick_id")).map(value_to_string).unwrap_or_default();
-                let name = item.get("name").or_else(|| item.get("display_name")).and_then(Value::as_str).unwrap_or_default().trim().to_string();
-                if id.is_empty() || name.is_empty() {
-                    return None;
-                }
-                let banner = item.get("banner").filter(|value| value.is_object()).unwrap_or(&Value::Null);
-                let image_url = item.get("thumbnail_url").or_else(|| item.get("thumbnail")).or_else(|| item.get("banner_url"))
-                    .or_else(|| item.get("image_url")).or_else(|| item.get("cover_url"))
-                    .or_else(|| banner.get("url")).or_else(|| banner.get("src"))
-                    .and_then(Value::as_str).map(kick_image_url).unwrap_or_default();
-                let slug = item.get("slug").and_then(Value::as_str).map(str::to_string)
-                    .unwrap_or_else(|| normalize_kick_category_slug(&name));
-                Some(json!({
-                    "id":id,
-                    "name":name,
-                    "platform":"kick",
-                    "slug":slug,
-                    "image_url":image_url,
-                    "viewers_count":item.get("viewers").or_else(|| item.get("viewer_count")).or_else(|| item.get("viewers_count")).and_then(value_as_u64).unwrap_or(0),
-                    "stream_count":item.get("channels").or_else(|| item.get("stream_count")).or_else(|| item.get("live_streams")).and_then(value_as_u64).unwrap_or(0)
-                }))
-            }).collect();
-        }
-        if categories.is_empty() {
+            if !had_successful_response && !errors.is_empty() {
+                return Err(errors.join(" · "));
+            }
             return Ok(categories);
         }
         let stats = futures_util::future::join_all(categories.into_iter().map(|mut category| async move {
@@ -7149,7 +7154,7 @@ async fn search_categories(query: String, state: State<'_, AppState>) -> Result<
         if kick_token.is_empty() {
             Ok::<Vec<Value>,String>(Vec::new())
         } else {
-            state.search_kick_categories(&kick_token, &query).await
+            state.search_kick_categories(&query).await
         }
     };
     let (twitch_result,kick_result) = tokio::join!(twitch_search,kick_search);
@@ -7161,7 +7166,10 @@ async fn search_categories(query: String, state: State<'_, AppState>) -> Result<
     }
     match kick_result {
         Ok(mut values) => categories.append(&mut values),
-        Err(error) => errors.push(format!("Kick: {}", error))
+        Err(error) => {
+            state.log("WARNING", format!("Kick: поиск категорий завершился ошибкой: {}", error)).await;
+            errors.push(format!("Kick: {}", error));
+        }
     }
     if categories.is_empty() && !errors.is_empty() {
         return Err(errors.join(" · "));
@@ -8413,7 +8421,7 @@ async fn restore_auth_task(state: AppState) {
                 last_attempt_at = now;
                 let _ = stream_database_state.refresh_stream_database_badges(false).await;
             }
-            sleep(Duration::from_secs(60)).await;
+            sleep(Duration::from_secs(1)).await;
         }
     });
     state.prepare_channel_assets().await;
