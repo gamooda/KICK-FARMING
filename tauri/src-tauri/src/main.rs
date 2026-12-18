@@ -1409,7 +1409,7 @@ impl AppState {
                 let old_ids = inner.stream_database_badges.iter().map(|badge| badge.id.clone()).collect::<HashSet<_>>();
                 inner.stream_database_badges = parsed_badges.clone();
                 let allowed_badge_ids = inner.stream_database_badges.iter()
-                    .filter(|badge| stream_database_badge_is_active(badge, unix_now()) && stream_database_badge_is_simple_watch(badge) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .filter(|badge| stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
                     .map(|badge| badge.id.clone())
                     .collect::<HashSet<_>>();
                 inner.config.stream_database_farm_enabled.retain(|id| allowed_badge_ids.contains(id));
@@ -3321,7 +3321,7 @@ impl AppState {
             let twitch_category_targets = inner.config.categories.iter().any(|category| category.platform == "twitch" && category.enabled);
             let kick_category_targets = inner.config.categories.iter().any(|category| category.platform == "kick" && category.enabled);
             let badge_targets = inner.stream_database_badges.iter()
-                .any(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, unix_now()) && stream_database_badge_is_simple_watch(badge) && stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) && !stream_database_badge_is_owned(badge, &inner.twitch_badges));
+                .any(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges));
             let twitch_targets = twitch_channels || twitch_category_targets || badge_targets;
             let kick_channels = inner.config.channels.iter().any(|login| login.starts_with("kick:"));
             let kick_targets = kick_channels || kick_category_targets;
@@ -3364,7 +3364,7 @@ impl AppState {
                     "login":"",
                     "viewer_count":0
                 })).or_else(|| inner.stream_database_badges.iter()
-                    .find(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, unix_now()) && stream_database_badge_is_simple_watch(badge) && stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .find(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, unix_now()) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
                     .map(|badge| json!({
                         "badge_id":badge.id,
                         "badge_title":badge.title,
@@ -3551,7 +3551,7 @@ impl AppState {
                 let inner = self.inner.lock().await;
                 let mut targets = inner.config.categories.iter().filter(|category| category.platform == "twitch" && category.enabled).cloned().collect::<Vec<_>>();
                 targets.extend(inner.stream_database_badges.iter()
-                    .filter(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, now) && stream_database_badge_is_simple_watch(badge) && stream_database_badge_prerequisites_met(badge, &inner.stream_database_badges, &inner.twitch_badges) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
+                    .filter(|badge| inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id) && stream_database_badge_is_active(badge, now) && !stream_database_badge_is_owned(badge, &inner.twitch_badges))
                     .map(|badge| TwitchCategory {
                         id:badge.category_id.clone(),
                         name:if badge.category.is_empty() { badge.title.clone() } else { badge.category.clone() },
@@ -5507,18 +5507,6 @@ fn stream_database_clean_description(value: &str) -> String {
         .join(" ")
 }
 
-fn stream_database_badge_prerequisites_met(badge: &StreamDatabaseBadge, all_badges: &[StreamDatabaseBadge], owned_badges: &[Value]) -> bool {
-    badge.prerequisite_badges.iter().all(|required_id| {
-        if let Some(required) = all_badges.iter().find(|candidate| candidate.id == *required_id || candidate.set_id == *required_id) {
-            return stream_database_badge_is_owned(required, owned_badges);
-        }
-        let mut required = StreamDatabaseBadge::default();
-        required.id = required_id.clone();
-        required.set_id = required_id.split(':').next().unwrap_or(required_id).to_string();
-        stream_database_badge_is_owned(&required, owned_badges)
-    })
-}
-
 fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
     let now = unix_now();
     let active_badge_id = inner.category_watch_slot.as_ref()
@@ -5541,14 +5529,14 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
             let farm_enabled = inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id);
             let farm_status = if owned {
                 "owned"
-            } else if !auto_farm_supported {
-                "conditions"
             } else if farm_enabled && !active_badge_id.is_empty() && active_badge_id == badge.id {
                 "watching"
             } else if farm_enabled && priority_count >= 2 {
                 "blocked_by_priority"
             } else if farm_enabled {
                 "queued"
+            } else if !auto_farm_supported {
+                "conditions"
             } else {
                 "available"
             };
@@ -6972,9 +6960,6 @@ async fn set_stream_database_badge_farming(badge_id: String, enabled: bool, stat
         }
         if stream_database_badge_is_owned(badge, &inner.twitch_badges) {
             return Err("Этот бейдж уже получен на аккаунте Twitch.".to_string());
-        }
-        if !stream_database_badge_is_simple_watch(badge) {
-            return Err("Для этого бейджа есть особые условия. Автоматический фарм недоступен.".to_string());
         }
         let title = badge.title.clone();
         if enabled {

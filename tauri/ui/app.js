@@ -683,8 +683,10 @@ return {...previous,...item,id:item.login,platform:item.platform || (String(item
 state.lastRuntimeChannelSignature = "";
 state.renderCache.channels = "";
 state.renderCache.slots = "";
+state.renderCache.followers = "";
 renderChannels();
 renderSlots();
+renderFollowers();
 });
 await window.__TAURI__.event.listen("backend-followers",event => {
 const payload = event.payload || {};
@@ -1158,8 +1160,8 @@ statusText = T("streamDbNeedsPrerequisite").replace("{badges}",prerequisiteTitle
 statusClass = "prerequisite";
 }
 const owned = Boolean(badge.owned) || farmStatus === "owned";
-const canFarm = Boolean(badge.auto_farm_supported) && !owned;
 const farmEnabled = Boolean(badge.farm_enabled);
+const canFarm = !owned && (Boolean(badge.auto_farm_supported) || farmStatus === "conditions" || farmEnabled);
 const farmButton = canFarm
 ? '<button class="stream-badge-farm-button' + (farmEnabled ? ' enabled' : '') + '" data-stream-badge-farm data-badge-id="' + escapeHTML(badge.id || "") + '" aria-pressed="' + String(farmEnabled) + '"><span class="stream-badge-farm-indicator"></span><span>' + T(farmEnabled ? "streamDbFarmDisable" : "streamDbFarmEnable") + '</span></button>'
 : "";
@@ -1214,18 +1216,30 @@ function renderFollowers() {
 if (!document.getElementById("page-followers").classList.contains("active")) return;
 const grid = document.getElementById("followersGrid");
 const q = document.getElementById("followerInput").value.trim().toLowerCase();
-if (state.sortedFollowersRevision !== state.followersRevision) {
+const channelSignature = state.channels.map(channel => String(channel.login || channel.id || "").toLowerCase()).sort().join("|");
+if (state.sortedFollowersRevision !== state.followersRevision || state.sortedFollowersChannelKey !== channelSignature) {
+const addedLogins = new Set(state.channels.map(channel => String(channel.login || channel.id || "").toLowerCase()));
 state.sortedFollowers = state.followers.slice().sort((first,second) => {
-const liveOrder = Number(Boolean(second.is_live)) - Number(Boolean(first.is_live));
-if (liveOrder) return liveOrder;
-const firstPlatform = first.platform === "kick" || String(first.login).startsWith("kick:") ? 1 : 0;
-const secondPlatform = second.platform === "kick" || String(second.login).startsWith("kick:") ? 1 : 0;
+const firstLogin = String(first.login || "").toLowerCase();
+const secondLogin = String(second.login || "").toLowerCase();
+const firstAdded = addedLogins.has(firstLogin);
+const secondAdded = addedLogins.has(secondLogin);
+const firstGroup = first.is_live ? 0 : firstAdded ? 1 : 2;
+const secondGroup = second.is_live ? 0 : secondAdded ? 1 : 2;
+if (firstGroup !== secondGroup) return firstGroup - secondGroup;
+if (first.is_live && second.is_live) {
+const addedOrder = Number(secondAdded) - Number(firstAdded);
+if (addedOrder) return addedOrder;
+}
+const firstPlatform = first.platform === "kick" || firstLogin.startsWith("kick:") ? 1 : 0;
+const secondPlatform = second.platform === "kick" || secondLogin.startsWith("kick:") ? 1 : 0;
 if (firstPlatform !== secondPlatform) return firstPlatform - secondPlatform;
 const firstName = String(first.display_name || first.login || "");
 const secondName = String(second.display_name || second.login || "");
-return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || String(first.login).localeCompare(String(second.login));
+return firstName.localeCompare(secondName,undefined,{sensitivity:"base"}) || firstLogin.localeCompare(secondLogin);
 });
 state.sortedFollowersRevision = state.followersRevision;
+state.sortedFollowersChannelKey = channelSignature;
 state.followerQueryKey = null;
 }
 if (state.followerQueryKey !== q) {
@@ -1234,7 +1248,6 @@ state.followersVisibleCount = 60;
 }
 const filtered = state.sortedFollowers.filter(follower => !q || (String(follower.display_name || "") + " " + String(follower.login || "")).toLowerCase().includes(q));
 const visible = filtered.slice(0,state.followersVisibleCount);
-const channelSignature = state.channels.map(channel => channel.login).join("|");
 const renderSignature = [state.followersRevision,q,state.followersVisibleCount,channelSignature,isFarmActive(),state.language].join("::");
 if (renderSignature === state.renderCache.followers) return;
 state.renderCache.followers = renderSignature;
