@@ -212,7 +212,7 @@
 <div class="settings-grid bet-grid">
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="strategyLimits">СТРАТЕГИЯ И ЛИМИТЫ</div><p class="setting-description" data-i18n="betParams">Основные параметры ставки.</p>
-<label class="field-label" data-i18n="strategy">Стратегия</label><select class="field" id="betStrategy"><option>SMART</option><option>MOST_VOTED</option><option>HIGH_ODDS</option><option>PERCENTAGE</option><option>SMART_MONEY</option><option>NUMBER_1</option><option>NUMBER_2</option><option>NUMBER_3</option><option>NUMBER_4</option><option>NUMBER_5</option><option>NUMBER_6</option><option>NUMBER_7</option><option>NUMBER_8</option></select>
+<label class="field-label" data-i18n="strategy">Стратегия</label><select class="field" id="betStrategy"><option>SMART</option><option>MOST_VOTED</option><option>HIGH_ODDS</option><option>PERCENTAGE</option><option selected>SMART_MONEY</option><option>NUMBER_1</option><option>NUMBER_2</option><option>NUMBER_3</option><option>NUMBER_4</option><option>NUMBER_5</option><option>NUMBER_6</option><option>NUMBER_7</option><option>NUMBER_8</option></select>
 <div class="bet-fields">
 <label><span data-i18n="balancePercent">Процент баланса</span><input class="field" id="betPercentage" type="number" min="0" max="100" value="5"></label>
 <label><span data-i18n="percentGap">Разница процентов</span><input class="field" id="betPercentageGap" type="number" min="0" max="100" value="20"></label>
@@ -221,12 +221,12 @@
 <label><span data-i18n="delay">Задержка</span><input class="field" id="betDelay" type="number" min="0" step="0.1" value="6"></label>
 <label><span data-i18n="delayMode">Отсчёт задержки</span><select class="field" id="betDelayMode"><option>FROM_START</option><option selected>FROM_END</option><option>PERCENTAGE</option></select></label>
 </div>
-<label class="switch-row"><span data-i18n="stealthMode">Скрытый режим</span><input type="checkbox" id="betStealthMode"><i></i></label>
+<label class="switch-row"><span data-i18n="stealthMode">Скрытый режим</span><input type="checkbox" id="betStealthMode" checked><i></i></label>
 </section>
 <section class="setting-card">
 <div class="setting-eyebrow" data-i18n="participantFilters">ФИЛЬТР УЧАСТНИКОВ</div><p class="setting-description" data-i18n="participantFiltersDesc">Ставка размещается только при совпадении условия.</p>
-<label class="switch-row"><span data-i18n="enableFilter">Включить фильтр</span><input type="checkbox" id="filterToggle"><i></i></label>
-<div class="filter-fields" id="filterFields"><label><span data-i18n="metric">Показатель</span><select class="field" id="betFilterBy"><option>TOTAL_USERS</option><option>DECISION_USERS</option><option>TOTAL_POINTS</option><option>DECISION_POINTS</option><option>ODDS</option><option>ODDS_PERCENTAGE</option><option>PERCENTAGE_USERS</option><option>TOP_POINTS</option></select></label><div class="filter-pair"><label><span data-i18n="condition">Условие</span><select class="field" id="betFilterCondition"><option>GT</option><option>LT</option><option>GTE</option><option>LTE</option></select></label><label><span data-i18n="value">Значение</span><input class="field" id="betFilterValue" type="number" step="0.1" value="200" placeholder="Значение" data-i18n-placeholder="value"></label></div></div>
+<label class="switch-row"><span data-i18n="enableFilter">Включить фильтр</span><input type="checkbox" id="filterToggle" checked><i></i></label>
+<div class="filter-fields" id="filterFields"><label><span data-i18n="metric">Показатель</span><select class="field" id="betFilterBy"><option>TOTAL_USERS</option><option>DECISION_USERS</option><option>TOTAL_POINTS</option><option>DECISION_POINTS</option><option>ODDS</option><option>ODDS_PERCENTAGE</option><option>PERCENTAGE_USERS</option><option>TOP_POINTS</option></select></label><div class="filter-pair"><label><span data-i18n="condition">Условие</span><select class="field" id="betFilterCondition"><option>GT</option><option>LT</option><option>GTE</option><option>LTE</option></select></label><label><span data-i18n="value">Значение</span><input class="field" id="betFilterValue" type="number" step="0.1" value="50" placeholder="Значение" data-i18n-placeholder="value"></label></div></div>
 </section>
 </div>
 
