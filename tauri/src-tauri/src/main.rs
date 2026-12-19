@@ -477,18 +477,18 @@ impl Default for PersistedConfig {
             options,
             app_settings,
             bet_settings: json!({
-                "strategy":"SMART",
+                "strategy":"SMART_MONEY",
                 "percentage":5,
                 "percentage_gap":20,
                 "max_points":50000,
                 "minimum_points":0,
-                "stealth_mode":false,
+                "stealth_mode":true,
                 "delay":6,
                 "delay_mode":"FROM_END",
-                "filter_enabled":false,
+                "filter_enabled":true,
                 "filter_by":"TOTAL_USERS",
                 "filter_condition":"GT",
-                "filter_value":200
+                "filter_value":50
             }),
             custom_presets: BTreeMap::new(),
             selected_preset: "Оптимальный".to_string(),
@@ -4993,7 +4993,7 @@ impl AppState {
             if outcome.total_points == 0 { 0.0 } else { total_points as f64 / outcome.total_points as f64 }
         }).collect::<Vec<_>>();
         let odds_percentages = odds.iter().map(|value| if *value == 0.0 { 0.0 } else { 100.0 / *value }).collect::<Vec<_>>();
-        let strategy = settings.get("strategy").and_then(Value::as_str).unwrap_or("SMART");
+        let strategy = settings.get("strategy").and_then(Value::as_str).unwrap_or("SMART_MONEY");
         let highest = |values: &[f64]| -> usize {
             let mut selected = 0usize;
             for index in 1..values.len() {
@@ -5044,13 +5044,13 @@ impl AppState {
         let Some(outcome) = prediction.outcomes.get(choice) else { return Ok(false); };
         let mut amount = ((balance as f64 * settings.get("percentage").and_then(Value::as_f64).unwrap_or(5.0).max(0.0) / 100.0).floor() as u64)
             .min(settings.get("max_points").and_then(Value::as_u64).unwrap_or(50000));
-        if settings.get("stealth_mode").and_then(Value::as_bool).unwrap_or(false) && amount >= outcome.top_points && outcome.top_points > 0 {
+        if settings.get("stealth_mode").and_then(Value::as_bool).unwrap_or(true) && amount >= outcome.top_points && outcome.top_points > 0 {
             amount = outcome.top_points.saturating_sub(1 + unix_now() % 5);
         }
-        if settings.get("filter_enabled").and_then(Value::as_bool).unwrap_or(false) {
+        if settings.get("filter_enabled").and_then(Value::as_bool).unwrap_or(true) {
             let key = settings.get("filter_by").and_then(Value::as_str).unwrap_or("TOTAL_USERS");
             let condition = settings.get("filter_condition").and_then(Value::as_str).unwrap_or("GT");
-            let filter_value = settings.get("filter_value").and_then(Value::as_f64).unwrap_or(200.0);
+            let filter_value = settings.get("filter_value").and_then(Value::as_f64).unwrap_or(50.0);
             let selected_total = match key {
                 "TOTAL_USERS" => total_users as f64,
                 "TOTAL_POINTS" => total_points as f64,
@@ -6284,6 +6284,22 @@ fn load_config() -> PersistedConfig {
     match fs::read(path).ok().and_then(|data| serde_json::from_slice::<PersistedConfig>(&data).ok()) {
         Some(mut config) => {
             let defaults = PersistedConfig::default();
+            let legacy_optimal = config.selected_preset == "Оптимальный"
+                && config.bet_settings.get("strategy").and_then(Value::as_str) == Some("SMART")
+                && config.bet_settings.get("percentage").and_then(Value::as_f64) == Some(5.0)
+                && config.bet_settings.get("percentage_gap").and_then(Value::as_f64) == Some(20.0)
+                && config.bet_settings.get("max_points").and_then(Value::as_i64) == Some(50000)
+                && config.bet_settings.get("minimum_points").and_then(Value::as_i64) == Some(0)
+                && config.bet_settings.get("stealth_mode").and_then(Value::as_bool) == Some(false)
+                && config.bet_settings.get("delay").and_then(Value::as_f64) == Some(6.0)
+                && config.bet_settings.get("delay_mode").and_then(Value::as_str) == Some("FROM_END")
+                && config.bet_settings.get("filter_enabled").and_then(Value::as_bool) == Some(false)
+                && config.bet_settings.get("filter_by").and_then(Value::as_str) == Some("TOTAL_USERS")
+                && config.bet_settings.get("filter_condition").and_then(Value::as_str) == Some("GT")
+                && config.bet_settings.get("filter_value").and_then(Value::as_f64) == Some(200.0);
+            if legacy_optimal {
+                config.bet_settings = defaults.bet_settings.clone();
+            }
             for (key,value) in defaults.options {
                 config.options.entry(key).or_insert(value);
             }
