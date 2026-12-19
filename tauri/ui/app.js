@@ -553,7 +553,7 @@ delay_mode:document.getElementById("betDelayMode").value,
 filter_enabled:document.getElementById("filterToggle").checked,
 filter_by:document.getElementById("betFilterBy").value,
 filter_condition:document.getElementById("betFilterCondition").value,
-filter_value:numberValue("betFilterValue",200)
+filter_value:numberValue("betFilterValue",50)
 };
 }
 
@@ -575,18 +575,18 @@ syncBetLockState();
 if (state.betFormDirty) return;
 const settings = state.betSettings || {};
 const values = {
-betStrategy:settings.strategy || "SMART",
+betStrategy:settings.strategy || "SMART_MONEY",
 betPercentage:settings.percentage ?? 5,
 betPercentageGap:settings.percentage_gap ?? 20,
 betMaxPoints:settings.max_points ?? 50000,
 betMinimumPoints:settings.minimum_points ?? 0,
-betStealthMode:Boolean(settings.stealth_mode),
+betStealthMode:settings.stealth_mode == null ? true : Boolean(settings.stealth_mode),
 betDelay:settings.delay ?? 6,
 betDelayMode:settings.delay_mode || "FROM_END",
-filterToggle:Boolean(settings.filter_enabled),
+filterToggle:settings.filter_enabled == null ? true : Boolean(settings.filter_enabled),
 betFilterBy:settings.filter_by || "TOTAL_USERS",
 betFilterCondition:settings.filter_condition || "GT",
-betFilterValue:settings.filter_value ?? 200
+betFilterValue:settings.filter_value ?? 50
 };
 Object.entries(values).forEach(([id,value]) => {
 const element = document.getElementById(id);
