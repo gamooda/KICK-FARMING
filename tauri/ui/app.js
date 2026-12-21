@@ -593,6 +593,7 @@ renderFeeds();
 renderCategories();
 renderAccountBadges();
 renderKickRewards();
+if (document.getElementById("page-accounts").classList.contains("active")) refreshKickRewards();
 }
 
 function applyBackendDelta(delta) {
