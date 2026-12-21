@@ -1978,9 +1978,8 @@ impl AppState {
             let ends_at = kick_reward_end_time(&challenge);
             let condition = kick_reward_condition_summary(&challenge);
             logging::write("DEBUG", format!("Kick Challenges API: id={}, recurrence={}, status={}, condition={}, ends_at={}", id, recurrence, status, condition, ends_at));
-            if ends_at > 0 {
-                let candidate = if ends_at > now { ends_at.saturating_add(8) } else { now.saturating_add(12) };
-                next_check_at = next_check_at.min(candidate);
+            if ends_at > now {
+                next_check_at = next_check_at.min(ends_at.saturating_add(8));
             }
             let mut cache_changed = false;
             let mut should_claim = false;
@@ -2009,8 +2008,32 @@ impl AppState {
             }
             let encoded_id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
             let claim_url = format!("https://web.kick.com/api/v1/gamification/challenges/{}/claim", encoded_id);
-            let claim_payload = self.kick_cloudflare_post(token, &claim_url, json!({}), 20).await?;
+            let claim_payload = match self.kick_cloudflare_post(token, &claim_url, json!({}), 20).await {
+                Ok(payload) => payload,
+                Err(error) => {
+                    let rejected = error.contains("401")
+                        || error.contains("403")
+                        || error.contains("429")
+                        || error.to_ascii_lowercase().contains("html");
+                    if rejected {
+                        let mut inner = self.inner.lock().await;
+                        if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                            inner.config.kick_reward_claims.remove(&id);
+                        }
+                        drop(inner);
+                        self.persist().await?;
+                    }
+                    return Err(error);
+                }
+            };
             if claim_payload.get("success").and_then(Value::as_bool) == Some(false) {
+                {
+                    let mut inner = self.inner.lock().await;
+                    if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                        inner.config.kick_reward_claims.remove(&id);
+                    }
+                }
+                self.persist().await?;
                 let message = claim_payload.get("message").and_then(Value::as_str).unwrap_or("Kick отклонил получение кейса.");
                 return Err(format!("Kick Rewards Hub: claim не подтверждён: {}", message));
             }
