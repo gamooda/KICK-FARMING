@@ -2040,6 +2040,14 @@ impl AppState {
             if inner.kick_token.is_empty() || inner.kick_user_id.is_empty() {
                 return Err("Подключи аккаунт Kick для получения награды.".to_string());
             }
+            if inner.kick_rewards_auth_blocked {
+                return Err("Проверка Kick Rewards Hub остановлена до повторной авторизации Kick.".to_string());
+            }
+            let now = unix_now();
+            if inner.kick_rewards_pause_until > now {
+                let minutes = inner.kick_rewards_pause_until.saturating_sub(now).saturating_add(59) / 60;
+                return Err(format!("Kick Rewards Hub временно приостановлен. Повтори попытку через {} мин.", minutes));
+            }
             let challenge = inner.kick_rewards.iter().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id.as_str())).cloned()
                 .ok_or_else(|| "Кейс Kick больше не найден. Обнови список наград.".to_string())?;
             let status = challenge.get("status").or_else(|| challenge.get("claim_status")).and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
@@ -2059,17 +2067,36 @@ impl AppState {
         let claim_payload = match self.kick_cloudflare_post(&token, &claim_url, json!({}), 20).await {
             Ok(payload) => payload,
             Err(error) => {
-                let rejected = error.contains("401")
-                    || error.contains("403")
-                    || error.contains("429")
-                    || error.to_ascii_lowercase().contains("html");
+                let lower = error.to_ascii_lowercase();
+                let unauthorized = error.contains("401");
+                let forbidden = error.contains("403");
+                let rate_limited = error.contains("429");
+                let html = lower.contains("html");
+                let rejected = unauthorized || forbidden || rate_limited || html;
                 if rejected {
-                    let mut inner = self.inner.lock().await;
-                    if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
-                        inner.config.kick_reward_claims.remove(&id);
+                    let now = unix_now();
+                    {
+                        let mut inner = self.inner.lock().await;
+                        if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                            inner.config.kick_reward_claims.remove(&id);
+                        }
+                        if unauthorized {
+                            inner.kick_rewards_auth_blocked = true;
+                        } else if forbidden || html {
+                            inner.kick_rewards_pause_until = now.saturating_add(45 * 60);
+                        } else if rate_limited {
+                            inner.kick_rewards_pause_until = now.saturating_add(15 * 60);
+                        }
                     }
-                    drop(inner);
                     self.persist().await?;
+                    self.update_kick_rewards_error("unavailable").await;
+                    if unauthorized {
+                        self.log("WARNING", "Kick Rewards Hub: ручной claim остановлен из-за HTTP 401. Переподключи аккаунт Kick.").await;
+                    } else if forbidden || html {
+                        self.log("WARNING", "Kick Rewards Hub: ручной claim приостановлен на 45 минут из-за HTTP 403 или HTML-ответа защитного слоя. Повторные запросы и обход защиты не выполняются.").await;
+                    } else {
+                        self.log("WARNING", "Kick Rewards Hub: ручной claim приостановлен на 15 минут из-за HTTP 429.").await;
+                    }
                 }
                 return Err(error);
             }
