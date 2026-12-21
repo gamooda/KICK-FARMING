@@ -811,3 +811,22 @@ body.startup-ready .startup-gate{opacity:0;visibility:hidden;pointer-events:none
 @media(max-width:1180px){.help-status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.help-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.help-filter-tool{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.help-hero{grid-template-columns:1fr}.help-platform-grid,.help-priority-layout,.help-two-column-notes,.help-actions-grid,.help-strategy-grid,.help-category-preview-grid,.help-delay-panel{grid-template-columns:1fr}.help-numbered-panel{align-items:flex-start;flex-direction:column}.help-sample-table-head,.help-sample-row{grid-template-columns:80px 42px minmax(65px,1fr) minmax(65px,1fr) 52px 60px;gap:5px}.help-sample-table-head{font-size:8px}.help-sample-row{font-size:10px}}
 @media(max-width:620px){.help-page-body{padding:10px}.help-hero{padding:14px}.help-hero h2{font-size:20px}.help-topic-nav{gap:5px}.help-topic-button{font-size:10px;padding:5px 7px}.help-slot-mini-grid,.help-status-grid,.help-metric-grid,.help-operator-grid{grid-template-columns:1fr}.help-sample-board{overflow-x:auto}.help-sample-table-head,.help-sample-row{min-width:620px}.help-filter-tool{grid-template-columns:1fr}.help-delay-inputs{grid-template-columns:1fr}}
+.kick-rewards-panel{min-height:110px}
+.kick-rewards-list{display:grid;gap:7px;margin-top:8px}
+.kick-reward-card{min-width:0;display:flex;align-items:center;gap:9px;padding:8px;border:1px solid #39314f;border-radius:9px;background:linear-gradient(145deg,#211b31,#171521)}
+.kick-reward-icon{width:38px;height:38px;min-width:38px;display:grid;place-items:center;overflow:hidden;border:1px solid #51416e;border-radius:9px;background:#282139;color:#d9c6ff;font-size:13px;font-weight:850}
+.kick-reward-icon img{width:100%;height:100%;display:block;object-fit:cover}
+.kick-reward-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.kick-reward-heading{display:flex;align-items:center;gap:7px;min-width:0}
+.kick-reward-heading strong{min-width:0;overflow:hidden;color:#f0eafa;font-size:11px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}
+.kick-reward-type{flex-shrink:0;padding:2px 5px;border:1px solid #51416e;border-radius:5px;color:#b8a8d1;font-size:8px;font-weight:800;letter-spacing:.04em}
+.kick-reward-state{display:flex;align-items:center;flex-wrap:wrap;gap:5px;color:#a9a1b7;font-size:10px;line-height:1.35}
+.kick-reward-status{color:#c3b9d1;font-weight:750}
+.kick-reward-status.is-claimable{padding:3px 6px;border:1px solid #286a4c;border-radius:5px;background:#123d2c;color:#8ce5b5;font-weight:850}
+.kick-reward-status.is-claimed{color:#9ba9c0}
+.kick-reward-winner{color:#ddd3eb}
+.kick-reward-progress{color:#b9afc9}
+.kick-reward-reset{color:#8f879f;font-size:9px}
+.kick-reward-claim{flex-shrink:0;min-width:54px;height:27px;min-height:27px;padding:0 8px;font-size:9px}
+.kick-rewards-empty,.kick-rewards-note{padding:10px;border:1px dashed #443858;border-radius:8px;background:#191624;color:#928aa5;font-size:10px;line-height:1.4;text-align:center}
+.kick-rewards-note{padding:6px 8px;text-align:left}
