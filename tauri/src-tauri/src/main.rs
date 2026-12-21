@@ -2006,10 +2006,17 @@ impl AppState {
     }
 
     async fn refresh_kick_rewards(&self) -> Result<Value, String> {
-        let token = self.inner.lock().await.kick_token.clone();
+        let (token, auth_blocked, pause_until, cached_count) = {
+            let inner = self.inner.lock().await;
+            (inner.kick_token.clone(), inner.kick_rewards_auth_blocked, inner.kick_rewards_pause_until, inner.kick_rewards.len())
+        };
         if token.is_empty() {
             self.update_kick_rewards(Vec::new(), false, "").await;
             return Ok(json!({"ok":false,"connected":false,"count":0}));
+        }
+        if auth_blocked || pause_until > unix_now() {
+            self.update_kick_rewards_error("unavailable").await;
+            return Ok(json!({"ok":false,"connected":true,"count":cached_count}));
         }
         let endpoint = "https://web.kick.com/api/v1/gamification/challenges";
         match self.kick_cloudflare_get(&token, endpoint, true, 20).await {
@@ -2023,9 +2030,34 @@ impl AppState {
                     Ok(json!({"ok":false,"connected":true,"count":0}))
                 }
             }
-            Err(_) => {
+            Err(error) => {
+                let lower = error.to_ascii_lowercase();
+                let unauthorized = error.contains("401") || error.contains("Сессия Kick истекла");
+                let forbidden = error.contains("403");
+                let rate_limited = error.contains("429") || error.contains("ограничил запросы");
+                let html = lower.contains("html");
+                if unauthorized || forbidden || rate_limited || html {
+                    let now = unix_now();
+                    {
+                        let mut inner = self.inner.lock().await;
+                        if unauthorized {
+                            inner.kick_rewards_auth_blocked = true;
+                        } else if forbidden || html {
+                            inner.kick_rewards_pause_until = now.saturating_add(45 * 60);
+                        } else if rate_limited {
+                            inner.kick_rewards_pause_until = now.saturating_add(15 * 60);
+                        }
+                    }
+                    if unauthorized {
+                        self.log("WARNING", "Kick Rewards Hub: обновление списка остановлено из-за HTTP 401. Переподключи аккаунт Kick.").await;
+                    } else if forbidden || html {
+                        self.log("WARNING", "Kick Rewards Hub: обновление списка приостановлено на 45 минут из-за HTTP 403 или HTML-ответа защитного слоя. Повторные запросы и обход защиты не выполняются.").await;
+                    } else {
+                        self.log("WARNING", "Kick Rewards Hub: обновление списка приостановлено на 15 минут из-за HTTP 429.").await;
+                    }
+                }
                 self.update_kick_rewards_error("unavailable").await;
-                Ok(json!({"ok":false,"connected":true,"count":0}))
+                Ok(json!({"ok":false,"connected":true,"count":cached_count}))
             }
         }
     }
