@@ -421,9 +421,8 @@ button.classList.remove("is-refreshing");
 }
 
 function updateKickRewardCountdowns() {
-if (!state.kickFarmRunning) return;
 Object.values(state.kickRewardTimers).forEach(timer => {
-if (timer.remainingSeconds !== null && timer.remainingSeconds !== undefined) timer.remainingSeconds = Math.max(0,timer.remainingSeconds - 1);
+if (state.kickFarmRunning && timer.remainingSeconds !== null && timer.remainingSeconds !== undefined) timer.remainingSeconds = Math.max(0,timer.remainingSeconds - 1);
 if (timer.resetSeconds !== null && timer.resetSeconds !== undefined) timer.resetSeconds = Math.max(0,timer.resetSeconds - 1);
 });
 const list = document.getElementById("kickRewardsList");
