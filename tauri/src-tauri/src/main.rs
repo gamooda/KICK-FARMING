@@ -7131,18 +7131,96 @@ fn value_to_string(value: &Value) -> String {
     value.as_str().map(str::to_string).unwrap_or_else(|| value.as_u64().map(|number| number.to_string()).unwrap_or_default())
 }
 
+fn kick_reward_number(value: &Value) -> Option<f64> {
+    value.as_f64()
+        .or_else(|| value.as_str().and_then(|text| text.trim().replace(',', ".").parse::<f64>().ok()))
+        .or_else(|| {
+            ["value", "current", "amount", "seconds", "minutes", "count", "total", "threshold", "target"]
+                .iter()
+                .find_map(|key| value.get(*key).and_then(kick_reward_number))
+        })
+}
+
+fn kick_reward_number_from(value: Option<&Value>, keys: &[&str]) -> Option<f64> {
+    let value = value?;
+    keys.iter().find_map(|key| value.get(*key).and_then(kick_reward_number))
+}
+
+fn kick_reward_remaining_seconds(challenge: &Value) -> Option<u64> {
+    let condition = challenge.get("condition");
+    let progress = condition.and_then(|value| value.get("progress")).or_else(|| challenge.get("progress"));
+    let target = condition.and_then(|value| value.get("threshold"))
+        .or_else(|| condition.and_then(|value| value.get("target")))
+        .or_else(|| condition.and_then(|value| value.get("required")))
+        .or_else(|| condition.and_then(|value| value.get("total")))
+        .or_else(|| challenge.get("target"))
+        .or_else(|| challenge.get("required"));
+    let descriptor = condition.and_then(|value| value.get("type").or_else(|| value.get("metric")).or_else(|| value.get("name")))
+        .and_then(Value::as_str)
+        .or_else(|| challenge.get("condition_type").and_then(Value::as_str))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+
+    if let Some(remaining) = kick_reward_number_from(condition, &["remaining_seconds", "seconds_remaining", "time_remaining_seconds"])
+        .or_else(|| kick_reward_number_from(Some(challenge), &["remaining_seconds", "seconds_remaining", "time_remaining_seconds"]))
+        .or_else(|| kick_reward_number_from(progress, &["remaining_seconds", "seconds_remaining", "time_remaining_seconds"]))
+    {
+        return Some(remaining.max(0.0).ceil() as u64);
+    }
+
+    if let Some(remaining) = kick_reward_number_from(condition, &["remaining_minutes", "minutes_remaining", "time_remaining_minutes"])
+        .or_else(|| kick_reward_number_from(Some(challenge), &["remaining_minutes", "minutes_remaining", "time_remaining_minutes"]))
+    {
+        return Some((remaining.max(0.0) * 60.0).ceil() as u64);
+    }
+
+    let current_seconds = kick_reward_number_from(condition, &["current_seconds", "progress_seconds", "watched_seconds", "seconds_watched"])
+        .or_else(|| kick_reward_number_from(progress, &["current_seconds", "progress_seconds", "watched_seconds", "seconds_watched", "seconds"]));
+    let target_seconds = kick_reward_number_from(condition, &["target_seconds", "threshold_seconds", "required_seconds"])
+        .or_else(|| kick_reward_number_from(target, &["target_seconds", "threshold_seconds", "required_seconds", "seconds"]));
+    if let (Some(current), Some(required)) = (current_seconds, target_seconds) {
+        return Some((required - current).max(0.0).ceil() as u64);
+    }
+
+    let current_minutes = kick_reward_number_from(condition, &["current_minutes", "progress_minutes", "watched_minutes", "minutes_watched"])
+        .or_else(|| kick_reward_number_from(progress, &["current_minutes", "progress_minutes", "watched_minutes", "minutes_watched", "minutes"]));
+    let target_minutes = kick_reward_number_from(condition, &["target_minutes", "threshold_minutes", "required_minutes"])
+        .or_else(|| kick_reward_number_from(target, &["target_minutes", "threshold_minutes", "required_minutes", "minutes"]));
+    if let (Some(current), Some(required)) = (current_minutes, target_minutes) {
+        return Some(((required - current).max(0.0) * 60.0).ceil() as u64);
+    }
+
+    let current = kick_reward_number(progress)
+        .or_else(|| kick_reward_number_from(condition, &["current", "completed", "watched", "value"]));
+    let required = kick_reward_number(target)
+        .or_else(|| kick_reward_number_from(condition, &["threshold", "target", "required", "total", "goal", "duration"]));
+    let seconds_based = descriptor.contains("second");
+    let time_based = seconds_based || descriptor.contains("minute") || descriptor.contains("watch") || descriptor.contains("time");
+    if let (Some(current), Some(required)) = (current, required) {
+        if time_based {
+            let multiplier = if seconds_based { 1.0 } else { 60.0 };
+            return Some(((required - current).max(0.0) * multiplier).ceil() as u64);
+        }
+    }
+    None
+}
+
 fn kick_reward_challenges(payload: &Value) -> Option<Vec<Value>> {
     let data = payload.get("data");
-    if let Some(items) = data.and_then(Value::as_array) {
-        return Some(items.clone());
-    }
-    if let Some(items) = data.and_then(|value| value.get("challenges")).and_then(Value::as_array) {
-        return Some(items.clone());
-    }
-    if let Some(items) = data.and_then(|value| value.get("data")).and_then(Value::as_array) {
-        return Some(items.clone());
-    }
-    payload.get("challenges").and_then(Value::as_array).cloned()
+    let items = data.and_then(Value::as_array)
+        .or_else(|| data.and_then(|value| value.get("challenges")).and_then(Value::as_array))
+        .or_else(|| data.and_then(|value| value.get("data")).and_then(Value::as_array))
+        .or_else(|| payload.get("challenges").and_then(Value::as_array))?;
+    let updated_at = unix_now();
+    Some(items.iter().cloned().map(|mut challenge| {
+        if let Some(remaining_seconds) = kick_reward_remaining_seconds(&challenge) {
+            if let Some(object) = challenge.as_object_mut() {
+                object.insert("remaining_seconds".to_string(), json!(remaining_seconds));
+                object.insert("remaining_updated_at".to_string(), json!(updated_at));
+            }
+        }
+        challenge
+    }).collect())
 }
 
 fn challenge_name_for_log(challenges: &[Value], id: &str) -> String {
@@ -7188,16 +7266,13 @@ fn kick_reward_end_time(challenge: &Value) -> u64 {
 }
 
 fn kick_reward_condition_summary(challenge: &Value) -> String {
-    let Some(condition) = challenge.get("condition") else {
-        return String::new();
-    };
-    let progress = condition.get("progress").or_else(|| condition.get("current")).map(value_to_string).unwrap_or_default();
-    let required = condition.get("required").or_else(|| condition.get("target")).or_else(|| condition.get("total")).map(value_to_string).unwrap_or_default();
-    if !progress.is_empty() && !required.is_empty() {
-        format!("{} / {}", progress, required)
-    } else {
-        serde_json::to_string(condition).unwrap_or_default()
+    let mut fields = serde_json::Map::new();
+    for key in ["condition", "progress", "target", "threshold", "remaining_seconds"] {
+        if let Some(value) = challenge.get(key) {
+            fields.insert(key.to_string(), value.clone());
+        }
     }
+    serde_json::to_string(&Value::Object(fields)).unwrap_or_default()
 }
 
 fn kick_reward_winner_details(payload: &Value) -> (String, String) {
