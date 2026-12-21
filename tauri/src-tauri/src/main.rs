@@ -533,6 +533,10 @@ struct Inner {
     kick_auth_expires_at: u64,
     kick_rewards_pause_until: u64,
     kick_rewards_auth_blocked: bool,
+    kick_rewards: Vec<Value>,
+    kick_rewards_available: bool,
+    kick_rewards_error: String,
+    kick_rewards_updated_at: u64,
     kick_followers: Vec<Follower>,
     kick_farm_running: bool,
     twitch_farm_active: bool,
@@ -665,6 +669,10 @@ impl AppState {
                 kick_auth_expires_at: 0,
                 kick_rewards_pause_until: 0,
                 kick_rewards_auth_blocked: false,
+                kick_rewards: Vec::new(),
+                kick_rewards_available: false,
+                kick_rewards_error: String::new(),
+                kick_rewards_updated_at: 0,
                 kick_followers: Vec::new(),
                 kick_farm_running: false,
                 twitch_farm_active: false,
@@ -775,6 +783,10 @@ impl AppState {
             "twitch_badges": inner.twitch_badges,
             "kick_authenticated": !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty(),
             "kick_badges": inner.kick_badges,
+            "kick_rewards": inner.kick_rewards,
+            "kick_rewards_available": inner.kick_rewards_available,
+            "kick_rewards_error": inner.kick_rewards_error,
+            "kick_rewards_updated_at": inner.kick_rewards_updated_at,
             "kick_username": inner.kick_username,
             "kick_account_profile": kick_account_profile,
             "kick_auth_code": inner.kick_auth_code,
@@ -1960,10 +1972,183 @@ impl AppState {
         serde_json::from_str(&body).map_err(|error| format!("Kick Rewards Hub: некорректный JSON в ответе claim: {}", error))
     }
 
+    async fn emit_kick_rewards(&self) {
+        let inner = self.inner.lock().await;
+        let payload = json!({
+            "challenges": inner.kick_rewards,
+            "available": inner.kick_rewards_available,
+            "error": inner.kick_rewards_error,
+            "updated_at": inner.kick_rewards_updated_at,
+            "connected": !inner.kick_token.is_empty() && !inner.kick_user_id.is_empty()
+        });
+        drop(inner);
+        let _ = self.app.emit("backend-kick-rewards", payload);
+    }
+
+    async fn update_kick_rewards(&self, challenges: Vec<Value>, available: bool, error: &str) {
+        {
+            let mut inner = self.inner.lock().await;
+            inner.kick_rewards = challenges;
+            inner.kick_rewards_available = available;
+            inner.kick_rewards_error = error.to_string();
+            inner.kick_rewards_updated_at = unix_now();
+        }
+        self.emit_kick_rewards().await;
+    }
+
+    async fn update_kick_rewards_error(&self, error: &str) {
+        {
+            let mut inner = self.inner.lock().await;
+            inner.kick_rewards_error = error.to_string();
+            inner.kick_rewards_updated_at = unix_now();
+        }
+        self.emit_kick_rewards().await;
+    }
+
+    async fn refresh_kick_rewards(&self) -> Result<Value, String> {
+        let token = self.inner.lock().await.kick_token.clone();
+        if token.is_empty() {
+            self.update_kick_rewards(Vec::new(), false, "").await;
+            return Ok(json!({"ok":false,"connected":false,"count":0}));
+        }
+        let endpoint = "https://web.kick.com/api/v1/gamification/challenges";
+        match self.kick_cloudflare_get(&token, endpoint, true, 20).await {
+            Ok(payload) => {
+                if let Some(challenges) = kick_reward_challenges(&payload) {
+                    let count = challenges.len();
+                    self.update_kick_rewards(challenges, true, "").await;
+                    Ok(json!({"ok":true,"connected":true,"count":count}))
+                } else {
+                    self.update_kick_rewards_error("unavailable").await;
+                    Ok(json!({"ok":false,"connected":true,"count":0}))
+                }
+            }
+            Err(_) => {
+                self.update_kick_rewards_error("unavailable").await;
+                Ok(json!({"ok":false,"connected":true,"count":0}))
+            }
+        }
+    }
+
+    async fn claim_kick_reward(&self, challenge_id: &str) -> Result<Value, String> {
+        let id = challenge_id.trim().to_string();
+        if id.is_empty() {
+            return Err("Не указан кейс Kick.".to_string());
+        }
+        let (token, challenge, ends_at) = {
+            let mut inner = self.inner.lock().await;
+            if inner.kick_token.is_empty() || inner.kick_user_id.is_empty() {
+                return Err("Подключи аккаунт Kick для получения награды.".to_string());
+            }
+            let challenge = inner.kick_rewards.iter().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id.as_str())).cloned()
+                .ok_or_else(|| "Кейс Kick больше не найден. Обнови список наград.".to_string())?;
+            let status = challenge.get("status").or_else(|| challenge.get("claim_status")).and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+            if status != "claimable" {
+                return Err("Этот кейс Kick сейчас недоступен для получения.".to_string());
+            }
+            let ends_at = kick_reward_end_time(&challenge);
+            if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                return Err("Получение этого кейса уже выполняется или завершено.".to_string());
+            }
+            inner.config.kick_reward_claims.insert(id.clone(), ends_at);
+            (inner.kick_token.clone(), challenge, ends_at)
+        };
+        self.persist().await?;
+        let encoded_id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        let claim_url = format!("https://web.kick.com/api/v1/gamification/challenges/{}/claim", encoded_id);
+        let claim_payload = match self.kick_cloudflare_post(&token, &claim_url, json!({}), 20).await {
+            Ok(payload) => payload,
+            Err(error) => {
+                let rejected = error.contains("401")
+                    || error.contains("403")
+                    || error.contains("429")
+                    || error.to_ascii_lowercase().contains("html");
+                if rejected {
+                    let mut inner = self.inner.lock().await;
+                    if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                        inner.config.kick_reward_claims.remove(&id);
+                    }
+                    drop(inner);
+                    self.persist().await?;
+                }
+                return Err(error);
+            }
+        };
+        if claim_payload.get("success").and_then(Value::as_bool) == Some(false) {
+            {
+                let mut inner = self.inner.lock().await;
+                if inner.config.kick_reward_claims.get(&id) == Some(&ends_at) {
+                    inner.config.kick_reward_claims.remove(&id);
+                }
+            }
+            self.persist().await?;
+            let message = claim_payload.get("message").and_then(Value::as_str).unwrap_or("Kick отклонил получение кейса.");
+            return Err(format!("Kick Rewards Hub: {}", message));
+        }
+        let winner = kick_reward_winner_details(&claim_payload);
+        let winner_value = claim_payload.get("data").and_then(|data| data.get("winner"))
+            .or_else(|| claim_payload.get("winner"))
+            .or_else(|| claim_payload.get("data").and_then(|data| data.get("reward")))
+            .or_else(|| claim_payload.get("reward"))
+            .cloned()
+            .or_else(|| {
+                if winner.0.is_empty() {
+                    None
+                } else {
+                    Some(json!({"name":winner.0.clone(),"rarity":winner.1.clone()}))
+                }
+            });
+        let endpoint = "https://web.kick.com/api/v1/gamification/challenges";
+        let mut challenges = self.inner.lock().await.kick_rewards.clone();
+        if let Ok(refreshed) = self.kick_cloudflare_get(&token, endpoint, true, 20).await {
+            if let Some(items) = kick_reward_challenges(&refreshed) {
+                challenges = items;
+            }
+        }
+        if let Some(item) = challenges.iter_mut().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id.as_str())) {
+            if let Some(object) = item.as_object_mut() {
+                object.insert("status".to_string(), Value::String("claimed".to_string()));
+                if let Some(value) = winner_value.clone() {
+                    object.insert("winner".to_string(), value);
+                }
+            }
+        } else {
+            let mut updated = challenge;
+            if let Some(object) = updated.as_object_mut() {
+                object.insert("status".to_string(), Value::String("claimed".to_string()));
+                if let Some(value) = winner_value.clone() {
+                    object.insert("winner".to_string(), value);
+                }
+            }
+            challenges.push(updated);
+        }
+        self.update_kick_rewards(challenges, true, "").await;
+        let name = challenge_name_for_log(&self.inner.lock().await.kick_rewards, &id);
+        let recurrence = kick_reward_recurrence_for_id(&self.inner.lock().await.kick_rewards, &id);
+        let case_type = if recurrence.contains("daily") { "daily" } else if recurrence.contains("weekly") { "weekly" } else { "event" };
+        let reward_text = if winner.0.is_empty() {
+            String::new()
+        } else if winner.1.is_empty() {
+            format!(" — {}", winner.0)
+        } else {
+            format!(" — {} ({})", winner.0, winner.1)
+        };
+        let language = self.inner.lock().await.config.language.clone();
+        let message = if language == "en" {
+            format!("Kick Rewards Hub: claimed case \"{}\" ({}){}.", name, case_type, reward_text)
+        } else {
+            format!("Kick Rewards Hub: получен кейс «{}» ({}){}.", name, case_type, reward_text)
+        };
+        self.log("SUCCESS", message.clone()).await;
+        let _ = self.app.emit("app-toast", message);
+        Ok(json!({"ok":true,"challenge_id":id,"winner":winner_value}))
+    }
+
     async fn check_kick_rewards(&self, token: &str) -> Result<u64, String> {
         let endpoint = "https://web.kick.com/api/v1/gamification/challenges";
         let payload = self.kick_cloudflare_get(token, endpoint, true, 20).await?;
         let challenges = kick_reward_challenges(&payload).ok_or_else(|| "Kick Rewards Hub: ответ не содержит массив challenges/data.".to_string())?;
+        self.update_kick_rewards(challenges.clone(), true, "").await;
         let now = unix_now();
         let mut next_check_at = now.saturating_add(420);
         for challenge in challenges {
@@ -2058,6 +2243,24 @@ impl AppState {
             } else {
                 format!("Kick Rewards Hub: получен кейс «{}» ({}){}.", name, case_type, reward_text)
             };
+            {
+                let mut inner = self.inner.lock().await;
+                if let Some(item) = inner.kick_rewards.iter_mut().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id.as_str())) {
+                    if let Some(object) = item.as_object_mut() {
+                        object.insert("status".to_string(), Value::String("claimed".to_string()));
+                        let winner_value = claim_payload.get("data").and_then(|data| data.get("winner"))
+                            .or_else(|| claim_payload.get("winner"))
+                            .or_else(|| claim_payload.get("data").and_then(|data| data.get("reward")))
+                            .or_else(|| claim_payload.get("reward"))
+                            .cloned()
+                            .or_else(|| if winner.0.is_empty() { None } else { Some(json!({"name":winner.0.clone(),"rarity":winner.1.clone()})) });
+                        if let Some(value) = winner_value {
+                            object.insert("winner".to_string(), value);
+                        }
+                    }
+                }
+            }
+            self.emit_kick_rewards().await;
             self.log("SUCCESS", message.clone()).await;
             let _ = self.app.emit("app-toast", message);
         }
@@ -2123,6 +2326,7 @@ impl AppState {
                         inner.kick_rewards_pause_until = until;
                     }
                     next_check_at = until;
+                    self.update_kick_rewards_error("unavailable").await;
                     self.log("WARNING", "Kick Rewards Hub: автосбор приостановлен на 45 минут из-за HTTP 403 или HTML-ответа защитного слоя. Повторные запросы и обход защиты не выполняются.").await;
                 }
                 Err(error) if error.contains("401") || error.contains("Сессия Kick истекла") => {
@@ -2131,15 +2335,18 @@ impl AppState {
                         inner.kick_rewards_auth_blocked = true;
                     }
                     next_check_at = now.saturating_add(86400);
+                    self.update_kick_rewards_error("unavailable").await;
                     self.log("WARNING", "Kick Rewards Hub: проверка остановлена из-за HTTP 401. Переподключи аккаунт Kick для возобновления.").await;
                 }
                 Err(error) if error.contains("429") || error.contains("ограничил частоту") || error.contains("ограничил запросы") => {
                     next_check_at = now.saturating_add(rate_limit_backoff);
+                    self.update_kick_rewards_error("unavailable").await;
                     self.log("WARNING", format!("Kick Rewards Hub: получен HTTP 429; следующая проверка не ранее чем через {} минут.", rate_limit_backoff / 60)).await;
                     rate_limit_backoff = rate_limit_backoff.saturating_mul(2).min(3600);
                 }
                 Err(error) => {
                     next_check_at = now.saturating_add(300);
+                    self.update_kick_rewards_error("unavailable").await;
                     self.log("WARNING", format!("Kick Rewards Hub: проверка не выполнена: {}", error)).await;
                 }
             }
@@ -6883,6 +7090,20 @@ fn kick_reward_challenges(payload: &Value) -> Option<Vec<Value>> {
     payload.get("challenges").and_then(Value::as_array).cloned()
 }
 
+fn challenge_name_for_log(challenges: &[Value], id: &str) -> String {
+    challenges.iter().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id))
+        .and_then(|item| item.get("name").and_then(Value::as_str))
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or("Kick case")
+        .to_string()
+}
+
+fn kick_reward_recurrence_for_id(challenges: &[Value], id: &str) -> String {
+    challenges.iter().find(|item| item.get("id").map(value_to_string).as_deref() == Some(id))
+        .map(kick_reward_recurrence)
+        .unwrap_or_else(|| "event".to_string())
+}
+
 fn kick_reward_recurrence(challenge: &Value) -> String {
     challenge.get("recurrence")
         .and_then(|value| value.as_str().map(str::to_string).or_else(|| value.get("type").and_then(Value::as_str).map(str::to_string)))
@@ -8658,6 +8879,16 @@ async fn stop_farm(state: State<'_, AppState>) -> Result<Value,String> {
 }
 
 #[tauri::command]
+async fn refresh_kick_rewards(state: State<'_, AppState>) -> Result<Value,String> {
+    state.refresh_kick_rewards().await
+}
+
+#[tauri::command]
+async fn claim_kick_reward(challenge_id: String, state: State<'_, AppState>) -> Result<Value,String> {
+    state.claim_kick_reward(&challenge_id).await
+}
+
+#[tauri::command]
 async fn refresh_followers(state: State<'_, AppState>) -> Result<Value,String> {
     state.refresh_followers().await?;
     Ok(json!({"ok":true}))
@@ -9010,6 +9241,8 @@ fn main() {
             start_farm,
             stop_farm,
             refresh_followers,
+            refresh_kick_rewards,
+            claim_kick_reward,
             refresh_drops,
             refresh_stream_database_badges,
             set_stream_database_badge_farming,
