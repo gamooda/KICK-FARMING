@@ -2171,7 +2171,7 @@ impl AppState {
         Ok(json!({"ok":true,"challenge_id":id,"winner":winner_value}))
     }
 
-    async fn check_kick_rewards(&self, token: &str) -> Result<u64, String> {
+    async fn check_kick_rewards(&self, token: &str, auto_claim: bool) -> Result<u64, String> {
         let endpoint = "https://web.kick.com/api/v1/gamification/challenges";
         let payload = self.kick_cloudflare_get(token, endpoint, true, 20).await?;
         let challenges = kick_reward_challenges(&payload).ok_or_else(|| "Kick Rewards Hub: ответ не содержит массив challenges/data.".to_string())?;
@@ -2206,7 +2206,7 @@ impl AppState {
                         inner.config.kick_reward_claims.insert(id.clone(), ends_at);
                         cache_changed = true;
                     }
-                } else if status == "claimable" && previous_window != Some(ends_at) {
+                } else if status == "claimable" && auto_claim && previous_window != Some(ends_at) {
                     inner.config.kick_reward_claims.insert(id.clone(), ends_at);
                     cache_changed = true;
                     should_claim = true;
@@ -2321,15 +2321,11 @@ impl AppState {
                 was_enabled = enabled;
                 continue;
             }
-            if !enabled {
-                was_enabled = false;
-                continue;
-            }
-            if !was_active || !was_enabled {
+            if !was_active || was_enabled != enabled {
                 next_check_at = 0;
             }
             was_active = true;
-            was_enabled = true;
+            was_enabled = enabled;
             if token.is_empty() || auth_blocked {
                 continue;
             }
@@ -2341,7 +2337,7 @@ impl AppState {
             if now < next_check_at {
                 continue;
             }
-            match self.check_kick_rewards(&token).await {
+            match self.check_kick_rewards(&token, enabled).await {
                 Ok(next) => {
                     next_check_at = next;
                     rate_limit_backoff = 900;
