@@ -7190,9 +7190,9 @@ fn kick_reward_remaining_seconds(challenge: &Value) -> Option<u64> {
         return Some(((required - current).max(0.0) * 60.0).ceil() as u64);
     }
 
-    let current = kick_reward_number(progress)
+    let current = progress.and_then(kick_reward_number)
         .or_else(|| kick_reward_number_from(condition, &["current", "completed", "watched", "value"]));
-    let required = kick_reward_number(target)
+    let required = target.and_then(kick_reward_number)
         .or_else(|| kick_reward_number_from(condition, &["threshold", "target", "required", "total", "goal", "duration"]));
     let seconds_based = descriptor.contains("second");
     let time_based = seconds_based || descriptor.contains("minute") || descriptor.contains("watch") || descriptor.contains("time");
