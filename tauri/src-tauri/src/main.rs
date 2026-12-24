@@ -8045,6 +8045,7 @@ fn start_portable_uninstaller() -> Result<(), String> {
         .arg(std::process::id().to_string())
         .arg(install_dir)
         .creation_flags(0x08000000)
+        .current_dir(std::env::temp_dir())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());

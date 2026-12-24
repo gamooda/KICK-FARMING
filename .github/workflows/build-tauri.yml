@@ -63,6 +63,8 @@ jobs:
             if (-not $uninstaller.Contains($ownedPath)) { throw "Portable uninstaller does not remove $ownedPath." }
           }
           if ($uninstaller -match 'Remove-Item\s+-LiteralPath\s+\$InstallDir\s+-Recurse') { throw "Portable uninstaller must not recursively delete the entire application folder." }
+          if ($uninstaller -notmatch 'Set-Location\s+-LiteralPath\s+\(\[System\.IO\.Path\]::GetTempPath\(\)\)' -or $uninstaller -notmatch 'for \(\$attempt = 0; \$attempt -lt 12; \$attempt\+\+\)') { throw "Portable uninstaller must leave its folder before deleting it and retry removal." }
+          if ((Get-Content tauri/src-tauri/src/main.rs -Raw) -notmatch '\.current_dir\(std::env::temp_dir\(\)\)') { throw "Portable uninstall helper must start outside the installation directory." }
           $frontend = Get-Content tauri/ui/app.js -Raw
           if (-not $frontend.Contains('portableUninstallConfirmText') -or -not $frontend.Contains('installation.uninstall_supported')) { throw "Portable uninstall confirmation or visibility logic is missing." }
           $config = Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json

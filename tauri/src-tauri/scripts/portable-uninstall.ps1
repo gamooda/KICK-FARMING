@@ -4,6 +4,7 @@ while (Get-Process -Id $TargetPid -ErrorAction SilentlyContinue) {
     Start-Sleep -Milliseconds 250
 }
 $InstallDir = [System.IO.Path]::GetFullPath($InstallDir)
+Set-Location -LiteralPath ([System.IO.Path]::GetTempPath())
 $files = @(
     'RewardDock.exe',
     'config.json',
@@ -29,12 +30,19 @@ foreach ($name in $directories) {
     }
 }
 if (Test-Path -LiteralPath $InstallDir -PathType Container) {
-    try {
-        $remaining = Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction Stop | Select-Object -First 1
-        if (-not $remaining) {
+    for ($attempt = 0; $attempt -lt 12; $attempt++) {
+        try {
+            $remaining = Get-ChildItem -LiteralPath $InstallDir -Force -ErrorAction Stop | Select-Object -First 1
+            if ($remaining) {
+                break
+            }
             Remove-Item -LiteralPath $InstallDir -Force -ErrorAction Stop
+            if (-not (Test-Path -LiteralPath $InstallDir)) {
+                break
+            }
+        } catch {
         }
-    } catch {
+        Start-Sleep -Milliseconds 300
     }
 }
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
