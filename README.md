@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="assets/logo.svg" width="88" height="88" alt="Twitch Farming">
+  <img src="assets/logo.svg" width="88" height="88" alt="RewardDock">
 </p>
 
-<h1 align="center">Twitch Farming</h1>
+<h1 align="center">RewardDock</h1>
 
-<p align="center">Портативное приложение для автоматического фарма Twitch Channel Points, Twitch Drops и Kick.</p>
+<p align="center">Портативное приложение для автоматического получения Channel Points, Drops, бейджей и наград Twitch и Kick.</p>
 
 <p align="center">
-  <a href="https://github.com/gamooda/KICK-FARMING/releases/latest"><img src="https://img.shields.io/badge/Release-latest-8B5CF6?style=flat-square" alt="Latest release"></a>
+  <a href="https://github.com/gamooda/RewardDock/releases/latest"><img src="https://img.shields.io/badge/Release-latest-8B5CF6?style=flat-square" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Rust-Tauri%20v2-CE8B48?style=flat-square&logo=rust&logoColor=white" alt="Rust and Tauri v2">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-555555?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 and 11">
 </p>
 
 <p align="center">
-  <a href="https://github.com/gamooda/KICK-FARMING/releases/latest">Скачать последнюю версию</a>
+  <a href="https://github.com/gamooda/RewardDock/releases/latest">Скачать последнюю версию</a>
   ·
   <a href="#установка">Установка</a>
   ·
@@ -88,17 +88,17 @@
     </td>
     <td width="33%" align="center">
       <strong>О проекте</strong><br><br>
-      <img src="assets/about.png" alt="Информация о проекте Twitch Farming" width="100%">
+      <img src="assets/about.png" alt="Информация о проекте RewardDock" width="100%">
     </td>
   </tr>
 </table>
 
 ## Установка
 
-1. Откройте [последний релиз](https://github.com/gamooda/KICK-FARMING/releases/latest).
-2. Скачайте архив **`Twitch.Farming.zip`**.
-3. Распакуйте архив в отдельную папку, например `C:\\Twitch Farming\\`.
-4. Запустите **`Twitch.Farming.exe`** на Windows 10 или Windows 11.
+1. Откройте [последний релиз](https://github.com/gamooda/RewardDock/releases/latest).
+2. Скачайте архив **`RewardDock.zip`**.
+3. Распакуйте архив в отдельную папку, например `C:\\RewardDock\\`.
+4. Запустите **`RewardDock.exe`** на Windows 10 или Windows 11.
 5. Не перемещайте EXE отдельно от рабочей папки. Приложение использует расположенную рядом папку `cache/`; при необходимости она создаётся автоматически.
 
 Для работы нужен Microsoft Edge WebView2 Runtime. На большинстве современных установок Windows 10/11 он уже присутствует.
@@ -108,7 +108,7 @@
 ## Структура проекта
 
 ```text
-KICK-FARMING/
+RewardDock/
 ├── tauri/
 │   ├── src-tauri/
 │   │   ├── src/main.rs
@@ -142,17 +142,17 @@ KICK-FARMING/
 Для локальной сборки Windows понадобятся Git, Rust stable, Node.js, Microsoft C++ Build Tools с MSVC и WebView2 Runtime.
 
 ```powershell
-git clone https://github.com/gamooda/KICK-FARMING.git
-cd KICK-FARMING
+git clone https://github.com/gamooda/RewardDock.git
+cd RewardDock
 npm install --global @tauri-apps/cli@^2
 cargo check --manifest-path tauri/src-tauri/Cargo.toml
 cd tauri
 tauri build --no-bundle
 ```
 
-Готовый EXE создаётся в `tauri/src-tauri/target/release/twitch-farming.exe`. Для пользователя публикуется портативный архив `Twitch.Farming.zip`.
+Готовый EXE создаётся в `tauri/src-tauri/target/release/reward-dock.exe`. Для пользователя публикуется портативный архив `RewardDock.zip`.
 
-Основная сборка и выпуск релизов выполняются через [GitHub Actions](https://github.com/gamooda/KICK-FARMING/actions). Workflow проверяет JavaScript и Rust, собирает Windows-приложение и публикует ZIP в [Releases](https://github.com/gamooda/KICK-FARMING/releases).
+Основная сборка и выпуск релизов выполняются через [GitHub Actions](https://github.com/gamooda/RewardDock/actions). Workflow проверяет JavaScript и Rust, собирает Windows-приложение и публикует ZIP в [Releases](https://github.com/gamooda/RewardDock/releases).
 
 ## Лицензия
 

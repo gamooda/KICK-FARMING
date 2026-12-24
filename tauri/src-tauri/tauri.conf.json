@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Twitch Farming",
+  "productName": "RewardDock",
   "version": "1.0.0",
-  "identifier": "com.gamooda.twitchfarming",
+  "identifier": "com.gamooda.rewarddock",
   "build": {
     "frontendDist": "../ui"
   },
@@ -11,7 +11,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Twitch Farming",
+        "title": "RewardDock",
         "width": 1140,
         "height": 760,
         "minWidth": 980,

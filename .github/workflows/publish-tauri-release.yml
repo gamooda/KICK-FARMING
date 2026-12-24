@@ -1,4 +1,4 @@
-name: Publish Tauri Windows Release
+name: Publish RewardDock Windows Release
 
 on:
   workflow_run:
@@ -6,52 +6,47 @@ on:
       - Build Tauri Windows
     types:
       - completed
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/publish-tauri-release.yml"
 
 permissions:
   actions: read
   contents: write
 
 concurrency:
-  group: tauri-release-${{ github.event.workflow_run.head_branch || 'main' }}
+  group: rewarddock-release-${{ github.event.workflow_run.head_branch || 'main' }}
   cancel-in-progress: false
 
 jobs:
   publish:
-    if: github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
     runs-on: windows-latest
     steps:
-      - name: Download Windows build artifacts
+      - name: Download Windows build artifact
         uses: actions/download-artifact@v4
         with:
-          name: Twitch-Farming-Tauri-Portable
+          name: RewardDock-Tauri-Portable
           path: dist
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || '50118979046' }}
+          run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Verify release files
+      - name: Verify portable ZIP
         shell: pwsh
         run: |
-          $archive = "dist/Twitch.Farming.zip"
-          if (-not (Test-Path $archive)) { throw "Portable ZIP archive is missing." }
+          $archive = "dist/RewardDock.zip"
+          if (-not (Test-Path $archive)) { throw "RewardDock ZIP archive is missing." }
           $archiveFile = Get-Item $archive
           if ($archiveFile.Length -lt 100000) { throw "Portable ZIP archive is unexpectedly small." }
           Expand-Archive -LiteralPath $archive -DestinationPath "verify" -Force
-          $exe = Get-Item "verify/Twitch.Farming.exe"
-          if ($exe.Length -lt 100000) { throw "Executable inside the ZIP archive is unexpectedly small." }
+          $exe = Get-Item "verify/RewardDock.exe"
+          if ($exe.Length -lt 100000) { throw "RewardDock executable inside the ZIP archive is unexpectedly small." }
 
-      - name: Publish release assets
+      - name: Publish RewardDock release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_number || '131' }}
-          name: Twitch Farming v1.0.${{ github.event_name == 'workflow_run' && github.event.workflow_run.run_number || '131' }}
-          target_commit: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '3b3a2968b724bdc5bba8425292c650e1449410ed' }}
+          tag_name: v1.0.${{ github.event.workflow_run.run_number }}
+          name: RewardDock v1.0.${{ github.event.workflow_run.run_number }}
+          target_commit: ${{ github.event.workflow_run.head_sha }}
           prerelease: false
           make_latest: true
-          files: dist/Twitch.Farming.zip
+          files: dist/RewardDock.zip
           generate_release_notes: true

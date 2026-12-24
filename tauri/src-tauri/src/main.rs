@@ -4094,7 +4094,7 @@ impl AppState {
     }
 
     async fn farm_loop(&self) {
-        logging::write("INFO", "Twitch farming background loop started");
+        logging::write("INFO", "RewardDock farming background loop started");
         if !self.inner.lock().await.twitch_farm_active {
             return;
         }
@@ -6900,16 +6900,16 @@ fn release_number(tag: &str) -> u64 {
 
 fn latest_tauri_asset(release: &Value) -> Option<String> {
     release.get("assets")?.as_array()?.iter()
-        .find(|asset| asset.get("name").and_then(Value::as_str) == Some("Twitch.Farming.zip"))
+        .find(|asset| asset.get("name").and_then(Value::as_str) == Some("RewardDock.zip"))
         .and_then(|asset| asset.get("browser_download_url"))
         .and_then(Value::as_str)
         .map(str::to_string)
 }
 
 async fn latest_tauri_release_page(client: &Client) -> Result<Value, String> {
-    let response = client.get("https://github.com/gamooda/KICK-FARMING/releases/latest")
+    let response = client.get("https://github.com/gamooda/RewardDock/releases/latest")
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-        .header("User-Agent", "Twitch-Farming-Updater/1.0")
+        .header("User-Agent", "RewardDock-Updater/1.0")
         .timeout(Duration::from_secs(25))
         .send().await.map_err(|error| format!("Не удалось открыть страницу GitHub Releases: {}", error))?;
     if !response.status().is_success() {
@@ -6922,23 +6922,23 @@ async fn latest_tauri_release_page(client: &Client) -> Result<Value, String> {
         .filter(|value| value.starts_with("v1.0.") && release_number(value) > 0)
         .ok_or("GitHub не перенаправил на опубликованный Tauri-релиз.")?
         .to_string();
-    if !html.contains("Twitch.Farming.exe") {
-        return Err("На странице последнего релиза не найден Twitch.Farming.exe.".to_string());
+    if !html.contains("RewardDock.zip") {
+        return Err("На странице последнего релиза не найден RewardDock.zip.".to_string());
     }
-    let release_url = format!("https://github.com/gamooda/KICK-FARMING/releases/tag/{}", tag);
-    let asset_url = format!("https://github.com/gamooda/KICK-FARMING/releases/download/{}/Twitch.Farming.exe", tag);
+    let release_url = format!("https://github.com/gamooda/RewardDock/releases/tag/{}", tag);
+    let asset_url = format!("https://github.com/gamooda/RewardDock/releases/download/{}/RewardDock.zip", tag);
     Ok(json!({
         "tag_name":tag,
         "html_url":release_url,
-        "assets":[{"name":"Twitch.Farming.exe","browser_download_url":asset_url}]
+        "assets":[{"name":"RewardDock.zip","browser_download_url":asset_url}]
     }))
 }
 
 async fn latest_tauri_release(client: &Client) -> Result<Value, String> {
     let api_error;
-    match client.get("https://api.github.com/repos/gamooda/KICK-FARMING/releases?per_page=100")
+    match client.get("https://api.github.com/repos/gamooda/RewardDock/releases?per_page=100")
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "Twitch-Farming-Updater/1.0")
+        .header("User-Agent", "RewardDock-Updater/1.0")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .timeout(Duration::from_secs(25))
         .send().await {
@@ -6953,7 +6953,7 @@ async fn latest_tauri_release(client: &Client) -> Result<Value, String> {
                     }) {
                         return Ok(release);
                     }
-                    api_error = "GitHub API не вернул опубликованный стабильный Tauri-релиз с Twitch.Farming.exe.".to_string();
+                    api_error = "GitHub API не вернул опубликованный стабильный Tauri-релиз с RewardDock.exe.".to_string();
                 }
                 Err(error) => {
                     api_error = format!("Не удалось разобрать ответ GitHub Releases API: {}", error);
@@ -8062,7 +8062,7 @@ fn open_external_url(url: String, app: AppHandle) -> Result<Value, String> {
     let parsed = Url::parse(&url).map_err(|_| "Некорректная внешняя ссылка.".to_string())?;
     let host = parsed.host_str().unwrap_or_default();
     let segments = parsed.path_segments().map(|parts| parts.collect::<Vec<_>>()).unwrap_or_default();
-    let is_repository = url == "https://github.com/gamooda/KICK-FARMING";
+    let is_repository = url == "https://github.com/gamooda/RewardDock";
     let is_stream_database_badge = parsed.scheme() == "https"
         && matches!(host, "streamdatabase.com" | "www.streamdatabase.com")
         && segments.len() == 4
@@ -8105,10 +8105,10 @@ async fn install_update_inner(state: &AppState) -> Result<Value, String> {
     if release_number(&tag) <= release_number(&current_release_tag()) {
         return Err("Установлена последняя версия.".to_string());
     }
-    let asset_url = latest_tauri_asset(&release).ok_or("В релизе отсутствует Twitch.Farming.zip.")?;
+    let asset_url = latest_tauri_asset(&release).ok_or("В релизе отсутствует RewardDock.zip.")?;
     let response = state.http.get(&asset_url)
         .header("Accept", "application/octet-stream")
-        .header("User-Agent", "Twitch-Farming-Updater/1.0")
+        .header("User-Agent", "RewardDock-Updater/1.0")
         .timeout(Duration::from_secs(300))
         .send().await.map_err(|error| format!("Не удалось скачать обновление: {}", error))?;
     if !response.status().is_success() {
@@ -8120,8 +8120,8 @@ async fn install_update_inner(state: &AppState) -> Result<Value, String> {
     }
     let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let exe_dir = current_exe.parent().ok_or("Не удалось определить папку приложения.")?;
-    let archive_path = exe_dir.join(".Twitch.Farming.update.zip");
-    let staged_exe = exe_dir.join(".Twitch.Farming.update.exe");
+    let archive_path = exe_dir.join(".RewardDock.update.zip");
+    let staged_exe = exe_dir.join(".RewardDock.update.exe");
     let _ = fs::remove_file(&archive_path);
     let _ = fs::remove_file(&staged_exe);
     let mut archive_file = tokio::fs::File::create(&archive_path).await.map_err(|error| format!("Не удалось создать файл обновления: {}", error))?;
@@ -8150,8 +8150,8 @@ async fn install_update_inner(state: &AppState) -> Result<Value, String> {
     let archive_source = fs::File::open(&archive_path).map_err(|error| format!("Не удалось открыть ZIP-архив: {}", error))?;
     let mut archive = zip::ZipArchive::new(archive_source).map_err(|error| format!("ZIP-архив повреждён: {}", error))?;
     let exe_index = (0..archive.len()).find(|index| {
-        archive.by_index(*index).map(|entry| !entry.is_dir() && entry.name().rsplit('/').next() == Some("Twitch.Farming.exe")).unwrap_or(false)
-    }).ok_or("В ZIP-архиве отсутствует Twitch.Farming.exe.")?;
+        archive.by_index(*index).map(|entry| !entry.is_dir() && entry.name().rsplit('/').next() == Some("RewardDock.exe")).unwrap_or(false)
+    }).ok_or("В ZIP-архиве отсутствует RewardDock.exe.")?;
     let mut entry = archive.by_index(exe_index).map_err(|error| format!("Не удалось прочитать EXE из ZIP: {}", error))?;
     let extracted_total_bytes = entry.size();
     if extracted_total_bytes < 1024 * 1024 || extracted_total_bytes > 250 * 1024 * 1024 {
@@ -9264,7 +9264,7 @@ fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
 
 fn main() {
     logging::initialize();
-    logging::write("INFO", "Twitch Farming process starting");
+    logging::write("INFO", "RewardDock process starting");
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
@@ -9282,7 +9282,7 @@ fn main() {
                 "tray-menu",
                 WebviewUrl::App("tray-menu.html".into()),
             )
-            .title("Twitch Farming")
+            .title("RewardDock")
             .inner_size(132.0, 60.0)
             .resizable(false)
             .decorations(false)

@@ -73,17 +73,17 @@ jobs:
           tauri build --no-bundle
           if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
           Pop-Location
-          $exe = "tauri/src-tauri/target/release/twitch-farming.exe"
+          $exe = "tauri/src-tauri/target/release/reward-dock.exe"
           if (-not (Test-Path $exe)) { throw "Standalone application executable was not created." }
           New-Item -ItemType Directory -Force "dist" | Out-Null
-          Copy-Item $exe "dist/Twitch.Farming.exe" -Force
-          Compress-Archive -Path "dist/Twitch.Farming.exe" -DestinationPath "dist/Twitch.Farming.zip" -CompressionLevel Optimal -Force
+          Copy-Item $exe "dist/RewardDock.exe" -Force
+          Compress-Archive -Path "dist/RewardDock.exe" -DestinationPath "dist/RewardDock.zip" -CompressionLevel Optimal -Force
           Get-ChildItem "dist" -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
 
       - name: Upload portable ZIP archive
         uses: actions/upload-artifact@v4
         with:
-          name: Twitch-Farming-Tauri-Portable
-          path: dist/Twitch.Farming.zip
+          name: RewardDock-Tauri-Portable
+          path: dist/RewardDock.zip
           if-no-files-found: error
 
