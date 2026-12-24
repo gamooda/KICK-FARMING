@@ -1,4 +1,4 @@
-name: Capture Tauri UI Screenshots
+name: Capture RewardDock UI and Demo GIF
 
 on:
   workflow_dispatch:
@@ -7,13 +7,17 @@ on:
       - main
     paths:
       - "tauri/ui/index.html"
+      - "tauri/ui/styles.css"
+      - "tauri/ui/app.js"
+      - "tauri/ui/help.js"
       - ".github/scripts/capture-ui.mjs"
+      - ".github/workflows/capture-ui.yml"
 
 permissions:
   contents: write
 
 concurrency:
-  group: capture-tauri-screenshots-main
+  group: capture-rewarddock-demo-main
   cancel-in-progress: false
 
 jobs:
@@ -28,24 +32,41 @@ jobs:
         with:
           node-version: 22
 
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
       - name: Install Playwright
         run: npm install --no-save playwright
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Capture interface screenshots
+      - name: Capture real application UI and demo animation
         run: node .github/scripts/capture-ui.mjs
 
-      - name: Commit screenshots
+      - name: Verify screenshots and GIF
+        run: |
+          test -s assets/accounts.png
+          test -s assets/channels.png
+          test -s assets/categories.png
+          test -s assets/followers.png
+          test -s assets/settings.png
+          test -s assets/events.png
+          test -s assets/rewarddock-demo.gif
+          file assets/rewarddock-demo.gif
+          ffprobe -v error -show_entries stream=width,height,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 assets/rewarddock-demo.gif
+
+      - name: Commit screenshots and GIF
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A assets
           if git diff --cached --quiet; then
-            echo "Screenshots are unchanged."
+            echo "Screenshots and demo GIF are unchanged."
           else
-            git commit -m "Refresh Tauri UI screenshots"
+            git commit -m "docs: record current RewardDock UI and demo"
             git fetch origin main
             git rebase origin/main
             git push origin HEAD:main
