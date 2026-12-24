@@ -838,3 +838,9 @@ body.startup-ready .startup-gate{opacity:0;visibility:hidden;pointer-events:none
 .kick-rewards-refresh svg{width:14px;height:14px}
 .kick-rewards-refresh.is-refreshing svg{animation:kick-reward-refresh-spin .8s linear infinite}
 @keyframes kick-reward-refresh-spin{to{transform:rotate(360deg)}}
+
+.install-management-card{margin-top:10px;border-color:#573747;background:linear-gradient(135deg,#211922,#17141d)}
+.install-management-card .setting-eyebrow{color:#e49aa6}
+.install-management-card .setting-description{max-width:760px}
+.install-management-card .button-row{justify-content:flex-start}
+#uninstallApp[hidden]{display:none}

@@ -45,13 +45,29 @@ GIF записан на работающем интерфейсе RewardDock: п
 
 ## Установка
 
-1. Откройте [последний релиз](https://github.com/gamooda/RewardDock/releases/latest).
-2. Скачайте архив **RewardDock.zip**.
-3. Распакуйте архив в отдельную папку, например `C:\RewardDock\`.
-4. Запустите **RewardDock.exe** на Windows 10 или Windows 11.
-5. Не перемещайте EXE отдельно от рабочей папки: рядом автоматически создаётся папка `cache/`.
+В каждом релизе доступны два независимых варианта для Windows 10/11.
 
-Для работы нужен Microsoft Edge WebView2 Runtime. На большинстве современных установок Windows 10/11 он уже присутствует.
+### Установщик — RewardDock-Setup.exe
+
+1. Скачайте **RewardDock-Setup.exe** из [последнего релиза](https://github.com/gamooda/RewardDock/releases/latest).
+2. Запустите установщик. По умолчанию приложение устанавливается только для текущего пользователя, без запроса прав администратора.
+3. Выберите папку установки и папку ярлыков в меню «Пуск».
+4. На финальном экране оставьте или снимите галочку создания ярлыка на рабочем столе.
+5. При необходимости оставьте включённым запуск RewardDock после установки.
+
+Удалить установленную версию можно через кнопку «Удалить RewardDock» в разделе «Настройки» или стандартный список установленных приложений Windows.
+
+### Portable — RewardDock.zip
+
+1. Скачайте **RewardDock.zip** из [последнего релиза](https://github.com/gamooda/RewardDock/releases/latest).
+2. Распакуйте архив в отдельную папку, например `C:\RewardDock\`.
+3. Запустите **RewardDock.exe**.
+
+Portable-версия не запускает установщик, не создаёт системные записи и не добавляет ярлыки. Для удаления закройте приложение и удалите папку, в которую распаковали архив. Папка `cache/` создаётся рядом с EXE.
+
+Обе версии используют один и тот же Rust backend и получают обновления из GitHub Releases. Встроенный обновлятор обновляет EXE, не меняя способ установки.
+
+Для работы нужен Microsoft Edge WebView2 Runtime. Установщик Tauri проверяет WebView2 и запускает bootstrapper при необходимости. На большинстве современных установок Windows 10/11 Runtime уже присутствует.
 
 После запуска подключите Twitch через OAuth, а Kick — через QR-код в официальном мобильном приложении.
 
@@ -101,7 +117,7 @@ cd tauri
 tauri build --no-bundle
 ```
 
-Готовый EXE создаётся в `tauri/src-tauri/target/release/reward-dock.exe`. Для пользователей GitHub Actions собирает портативный архив `RewardDock.zip`.
+Готовый EXE создаётся в `tauri/src-tauri/target/release/reward-dock.exe`. Для пользователей GitHub Actions собирает portable-архив `RewardDock.zip` и NSIS-установщик `RewardDock-Setup.exe`.
 
 Основная сборка и выпуск релизов выполняются через [GitHub Actions](https://github.com/gamooda/RewardDock/actions). Workflow проверяет JavaScript и Rust, собирает Windows-приложение, проверяет EXE внутри ZIP и публикует архив в [Releases](https://github.com/gamooda/RewardDock/releases).
 

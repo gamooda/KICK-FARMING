@@ -55,6 +55,10 @@ jobs:
           if ($settingsStart -lt 0 -or $settingsEnd -le $settingsStart) { throw "Settings page boundaries are invalid." }
           $settings = $html.Substring($settingsStart, $settingsEnd - $settingsStart)
           if ($settings.Contains('id="twitchAvatar"') -or $settings.Contains('id="kickAvatar"')) { throw "Account controls must not remain in Settings." }
+          if ($settings -notmatch 'id="uninstallApp"' -or $settings -notmatch 'id="installationModeStatus"') { throw "Installation management controls are missing from Settings." }
+          $config = Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($config.bundle.windows.nsis.installMode -ne "currentUser") { throw "NSIS installer must use current-user mode." }
+          if ($config.bundle.windows.nsis.startMenuFolder -ne "RewardDock") { throw "NSIS Start Menu folder is not configured." }
 
       - name: Validate Rust project
         shell: pwsh
@@ -69,21 +73,39 @@ jobs:
       - name: Build portable Windows executable
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force "dist" | Out-Null
           Push-Location tauri
           tauri build --no-bundle
-          if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
+          if ($LASTEXITCODE -ne 0) { throw "Portable Tauri build failed." }
           Pop-Location
           $exe = "tauri/src-tauri/target/release/reward-dock.exe"
-          if (-not (Test-Path $exe)) { throw "Standalone application executable was not created." }
-          New-Item -ItemType Directory -Force "dist" | Out-Null
+          if (-not (Test-Path $exe)) { throw "Portable executable was not created." }
           Copy-Item $exe "dist/RewardDock.exe" -Force
           Compress-Archive -Path "dist/RewardDock.exe" -DestinationPath "dist/RewardDock.zip" -CompressionLevel Optimal -Force
-          Get-ChildItem "dist" -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+          if ((Get-Item "dist/RewardDock.zip").Length -lt 100000) { throw "Portable ZIP archive is unexpectedly small." }
 
-      - name: Upload portable ZIP archive
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          Push-Location tauri
+          tauri build --bundles nsis
+          if ($LASTEXITCODE -ne 0) { throw "NSIS installer build failed." }
+          Pop-Location
+          $setupDirectory = "tauri/src-tauri/target/release/bundle/nsis"
+          $setupFile = Get-ChildItem -Path $setupDirectory -Filter "*-setup.exe" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $setupFile) { throw "NSIS setup executable was not created." }
+          if ($setupFile.Length -lt 1000000) { throw "NSIS setup executable is unexpectedly small." }
+          Copy-Item $setupFile.FullName "dist/RewardDock-Setup.exe" -Force
+          Get-ChildItem "dist" -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+          $signature = [System.IO.File]::ReadAllBytes("dist/RewardDock-Setup.exe")[0..1]
+          if ([System.Text.Encoding]::ASCII.GetString($signature) -ne "MZ") { throw "NSIS setup executable signature is invalid." }
+
+      - name: Upload Windows distributions
         uses: actions/upload-artifact@v4
         with:
-          name: RewardDock-Tauri-Portable
-          path: dist/RewardDock.zip
+          name: RewardDock-Windows-Distributions
+          path: |
+            dist/RewardDock.zip
+            dist/RewardDock-Setup.exe
           if-no-files-found: error
 

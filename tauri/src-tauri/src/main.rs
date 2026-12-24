@@ -8025,6 +8025,40 @@ async fn check_updates(state: State<'_, AppState>) -> Result<Value, String> {
 
 
 #[tauri::command]
+fn get_installation_info() -> Value {
+    let installed = cfg!(target_os = "windows") && app_dir().join("uninstall.exe").is_file();
+    json!({"installed":installed})
+}
+
+#[tauri::command]
+async fn uninstall_application(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let farm_running = {
+        let inner = state.inner.lock().await;
+        inner.farm_running || inner.kick_farm_running
+    };
+    if farm_running {
+        return Err("Останови фарм Twitch и Kick перед удалением RewardDock.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let uninstaller = app_dir().join("uninstall.exe");
+        if !uninstaller.is_file() {
+            return Err("Штатный деинсталлятор не найден. Вероятно, запущена portable-версия.".to_string());
+        }
+        std::process::Command::new(&uninstaller)
+            .spawn()
+            .map_err(|error| format!("Не удалось запустить удаление RewardDock: {}", error))?;
+        app.exit(0);
+        Ok(json!({"ok":true,"uninstalling":true}))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err("Удаление через системный установщик доступно только в Windows.".to_string())
+    }
+}
+
+#[tauri::command]
 fn open_channel_in_browser(login: String, platform: String, state: State<'_, AppState>) -> Result<Value, String> {
     let platform = platform.trim().to_ascii_lowercase();
     let login = login.trim().trim_start_matches('@').trim_start_matches("kick:").to_ascii_lowercase();
@@ -9344,6 +9378,8 @@ fn main() {
             get_app_state,
             get_runtime_state,
             check_updates,
+            get_installation_info,
+            uninstall_application,
             open_channel_in_browser,
             open_external_url,
             open_logs_folder,

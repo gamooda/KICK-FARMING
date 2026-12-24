@@ -23,22 +23,26 @@ jobs:
       - name: Download Windows build artifact
         uses: actions/download-artifact@v4
         with:
-          name: RewardDock-Tauri-Portable
+          name: RewardDock-Windows-Distributions
           path: dist
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Verify portable ZIP
+      - name: Verify portable ZIP and Windows installer
         shell: pwsh
         run: |
           $archive = "dist/RewardDock.zip"
-          if (-not (Test-Path $archive)) { throw "RewardDock ZIP archive is missing." }
-          $archiveFile = Get-Item $archive
-          if ($archiveFile.Length -lt 100000) { throw "Portable ZIP archive is unexpectedly small." }
-          Expand-Archive -LiteralPath $archive -DestinationPath "verify" -Force
-          $exe = Get-Item "verify/RewardDock.exe"
-          if ($exe.Length -lt 100000) { throw "RewardDock executable inside the ZIP archive is unexpectedly small." }
+          $setup = "dist/RewardDock-Setup.exe"
+          if (-not (Test-Path $archive)) { throw "RewardDock portable ZIP is missing." }
+          if (-not (Test-Path $setup)) { throw "RewardDock NSIS setup is missing." }
+          if ((Get-Item $archive).Length -lt 100000) { throw "Portable ZIP archive is unexpectedly small." }
+          if ((Get-Item $setup).Length -lt 1000000) { throw "NSIS setup executable is unexpectedly small." }
+          Expand-Archive -LiteralPath $archive -DestinationPath "verify-portable" -Force
+          $portableExe = Get-Item "verify-portable/RewardDock.exe"
+          if ($portableExe.Length -lt 1000000) { throw "RewardDock executable inside the ZIP archive is unexpectedly small." }
+          $signature = [System.IO.File]::ReadAllBytes($setup)[0..1]
+          if ([System.Text.Encoding]::ASCII.GetString($signature) -ne "MZ") { throw "RewardDock installer signature is invalid." }
 
       - name: Publish RewardDock release
         uses: softprops/action-gh-release@v2
@@ -48,5 +52,7 @@ jobs:
           target_commit: ${{ github.event.workflow_run.head_sha }}
           prerelease: false
           make_latest: true
-          files: dist/RewardDock.zip
+          files: |
+            dist/RewardDock.zip
+            dist/RewardDock-Setup.exe
           generate_release_notes: true
