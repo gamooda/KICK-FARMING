@@ -56,6 +56,15 @@ jobs:
           $settings = $html.Substring($settingsStart, $settingsEnd - $settingsStart)
           if ($settings.Contains('id="twitchAvatar"') -or $settings.Contains('id="kickAvatar"')) { throw "Account controls must not remain in Settings." }
           if ($settings -notmatch 'id="uninstallApp"' -or $settings -notmatch 'id="installationModeStatus"') { throw "Installation management controls are missing from Settings." }
+          $app = Get-Content tauri/src-tauri/src/main.rs -Raw
+          if ($app -notmatch 'start_portable_uninstaller' -or $app -notmatch 'mode.*portable') { throw "Portable uninstall command is missing." }
+          $uninstaller = Get-Content tauri/src-tauri/scripts/portable-uninstall.ps1 -Raw
+          foreach ($ownedPath in @('RewardDock.exe','config.json','kick.session','.RewardDock.update.zip','.RewardDock.update.exe','cookies','cache','logs')) {
+            if (-not $uninstaller.Contains($ownedPath)) { throw "Portable uninstaller does not remove $ownedPath." }
+          }
+          if ($uninstaller -match 'Remove-Item\s+-LiteralPath\s+\$InstallDir\s+-Recurse') { throw "Portable uninstaller must not recursively delete the entire application folder." }
+          $frontend = Get-Content tauri/ui/app.js -Raw
+          if (-not $frontend.Contains('portableUninstallConfirmText') -or -not $frontend.Contains('installation.uninstall_supported')) { throw "Portable uninstall confirmation or visibility logic is missing." }
           $config = Get-Content tauri/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
           if ($config.bundle.windows.nsis.installMode -ne "currentUser") { throw "NSIS installer must use current-user mode." }
           if ($config.bundle.windows.nsis.startMenuFolder -ne "RewardDock") { throw "NSIS Start Menu folder is not configured." }

@@ -8027,7 +8027,32 @@ async fn check_updates(state: State<'_, AppState>) -> Result<Value, String> {
 #[tauri::command]
 fn get_installation_info() -> Value {
     let installed = cfg!(target_os = "windows") && app_dir().join("uninstall.exe").is_file();
-    json!({"installed":installed})
+    json!({"installed":installed,"uninstall_supported":cfg!(target_os = "windows")})
+}
+
+#[cfg(target_os = "windows")]
+fn start_portable_uninstaller() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let install_dir = executable.parent().ok_or("Не удалось определить папку Portable RewardDock.")?;
+    let script_path = std::env::temp_dir().join(format!("RewardDock-remove-{}.ps1", Uuid::new_v4()));
+    fs::write(&script_path, include_str!("../scripts/portable-uninstall.ps1"))
+        .map_err(|error| format!("Не удалось подготовить удаление Portable RewardDock: {}", error))?;
+    let mut command = std::process::Command::new("powershell.exe");
+    command
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script_path)
+        .arg(std::process::id().to_string())
+        .arg(install_dir)
+        .creation_flags(0x08000000)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    if let Err(error) = command.spawn() {
+        let _ = fs::remove_file(&script_path);
+        return Err(format!("Не удалось запустить удаление Portable RewardDock: {}", error));
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -8042,19 +8067,21 @@ async fn uninstall_application(app: AppHandle, state: State<'_, AppState>) -> Re
     #[cfg(target_os = "windows")]
     {
         let uninstaller = app_dir().join("uninstall.exe");
-        if !uninstaller.is_file() {
-            return Err("Штатный деинсталлятор не найден. Вероятно, запущена portable-версия.".to_string());
+        if uninstaller.is_file() {
+            std::process::Command::new(&uninstaller)
+                .spawn()
+                .map_err(|error| format!("Не удалось запустить удаление RewardDock: {}", error))?;
+            app.exit(0);
+            return Ok(json!({"ok":true,"uninstalling":true,"mode":"installed"}));
         }
-        std::process::Command::new(&uninstaller)
-            .spawn()
-            .map_err(|error| format!("Не удалось запустить удаление RewardDock: {}", error))?;
+        start_portable_uninstaller()?;
         app.exit(0);
-        Ok(json!({"ok":true,"uninstalling":true}))
+        Ok(json!({"ok":true,"uninstalling":true,"mode":"portable"}))
     }
     #[cfg(not(target_os = "windows"))]
     {
         let _ = app;
-        Err("Удаление через системный установщик доступно только в Windows.".to_string())
+        Err("Удаление RewardDock доступно только в Windows.".to_string())
     }
 }
 
