@@ -338,7 +338,7 @@ try {
   }
 
   await videoPage.waitForTimeout(500);
-  await moveTo('.nav-button[data-videoPage="categories"]',true);
+  await moveTo('.nav-button[data-page="categories"]',true);
   await videoPage.waitForTimeout(420);
   await moveTo("#categorySearchInput",true);
   await videoPage.keyboard.type("dota",{delay:90});
@@ -353,13 +353,13 @@ try {
   await videoPage.waitForSelector('#categorySearchResults [data-category-add="516575"]',{timeout:7000});
   await waitForImages(videoPage,"#categorySearchResults");
   await videoPage.waitForTimeout(550);
-  await moveTo('.nav-button[data-videoPage="followers"]',true);
+  await moveTo('.nav-button[data-page="followers"]',true);
   await waitForImages(videoPage,"#followersGrid");
   await videoPage.waitForTimeout(900);
-  await moveTo('.nav-button[data-videoPage="channels"]',true);
+  await moveTo('.nav-button[data-page="channels"]',true);
   await waitForImages(videoPage,"#channelsGrid");
   await videoPage.waitForTimeout(750);
-  await moveTo('.nav-button[data-videoPage="categories"]',true);
+  await moveTo('.nav-button[data-page="categories"]',true);
   await videoPage.waitForTimeout(600);
   const video = videoPage.video();
   await videoContext.close();
