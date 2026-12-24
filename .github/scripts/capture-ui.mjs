@@ -248,7 +248,7 @@ async function preparePage(context) {
 }
 
 async function waitForImages(page,selector) {
-  await page.locator(selector + " img").evaluateAll(images => Promise.all(images.map(image => {
+  await page.locator(selector + " img").evaluateAll(images => Promise.all(images.filter(image => image.getAttribute("src") && !image.hidden).map(image => {
     if (image.complete) return Promise.resolve();
     return new Promise(resolveImage => {
       image.addEventListener("load",resolveImage,{once:true});
@@ -256,7 +256,7 @@ async function waitForImages(page,selector) {
       setTimeout(resolveImage,5000);
     });
   })));
-  const broken = await page.locator(selector + " img").evaluateAll(images => images.filter(image => !image.naturalWidth).map(image => image.src));
+  const broken = await page.locator(selector + " img").evaluateAll(images => images.filter(image => image.getAttribute("src") && !image.hidden && (!image.complete || !image.naturalWidth)).map(image => image.currentSrc || image.getAttribute("src")));
   if (broken.length) throw new Error("Demo images failed to load: " + broken.join(", "));
 }
 
