@@ -307,9 +307,9 @@ try {
     deviceScaleFactor:1,
     recordVideo:{dir:videoRoot,size:{width:1440,height:900}}
   });
-  const page = await preparePage(videoContext);
-  await page.addStyleTag({content:"#demoPointer{position:fixed;z-index:999999;left:0;top:0;width:25px;height:25px;pointer-events:none;transform:translate(-3px,-3px);transition:left .08s linear,top .08s linear;filter:drop-shadow(0 2px 3px #0009)}#demoPointer svg{display:block;width:25px;height:25px}#demoPointer.pressed{transform:translate(-3px,-3px) scale(.78)}"});
-  await page.evaluate(() => {
+  const videoPage = await preparePage(videoContext);
+  await videoPage.addStyleTag({content:"#demoPointer{position:fixed;z-index:999999;left:0;top:0;width:25px;height:25px;pointer-events:none;transform:translate(-3px,-3px);transition:left .08s linear,top .08s linear;filter:drop-shadow(0 2px 3px #0009)}#demoPointer svg{display:block;width:25px;height:25px}#demoPointer.pressed{transform:translate(-3px,-3px) scale(.78)}"});
+  await videoPage.evaluate(() => {
     const pointer = document.createElement("div");
     pointer.id = "demoPointer";
     pointer.innerHTML = '<svg viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><path d="M4 2.7 22.7 16l-8.1 1.1 4.7 6.2-3.1 2.2-4.7-6.3-4 7Z" fill="#fff" stroke="#1b1728" stroke-width="1.8" stroke-linejoin="round"/></svg>';
@@ -322,46 +322,46 @@ try {
   });
 
   async function moveTo(selector,clickTarget=false) {
-    const box = await page.locator(selector).first().boundingBox();
+    const box = await videoPage.locator(selector).first().boundingBox();
     if (!box) throw new Error("Demo interaction target not found: " + selector);
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    await page.evaluate(({x,y}) => window.moveDemoPointer(x,y,false),{x,y});
-    await page.mouse.move(x,y,{steps:9});
-    await page.waitForTimeout(160);
+    await videoPage.evaluate(({x,y}) => window.moveDemoPointer(x,y,false),{x,y});
+    await videoPage.mouse.move(x,y,{steps:9});
+    await videoPage.waitForTimeout(160);
     if (clickTarget) {
-      await page.evaluate(({x,y}) => window.moveDemoPointer(x,y,true),{x,y});
-      await page.mouse.click(x,y);
-      await page.waitForTimeout(140);
-      await page.evaluate(({x,y}) => window.moveDemoPointer(x,y,false),{x,y});
+      await videoPage.evaluate(({x,y}) => window.moveDemoPointer(x,y,true),{x,y});
+      await videoPage.mouse.click(x,y);
+      await videoPage.waitForTimeout(140);
+      await videoPage.evaluate(({x,y}) => window.moveDemoPointer(x,y,false),{x,y});
     }
   }
 
-  await page.waitForTimeout(500);
-  await moveTo('.nav-button[data-page="categories"]',true);
-  await page.waitForTimeout(420);
+  await videoPage.waitForTimeout(500);
+  await moveTo('.nav-button[data-videoPage="categories"]',true);
+  await videoPage.waitForTimeout(420);
   await moveTo("#categorySearchInput",true);
-  await page.keyboard.type("dota",{delay:90});
-  await page.waitForSelector('#categorySearchResults [data-category-add="29595"]',{timeout:7000});
-  await waitForImages(page,"#categorySearchResults");
-  await page.waitForTimeout(650);
+  await videoPage.keyboard.type("dota",{delay:90});
+  await videoPage.waitForSelector('#categorySearchResults [data-category-add="29595"]',{timeout:7000});
+  await waitForImages(videoPage,"#categorySearchResults");
+  await videoPage.waitForTimeout(650);
   await moveTo('#categorySearchResults [data-category-add="29595"]',true);
-  await page.waitForTimeout(520);
-  await page.locator("#categorySearchInput").fill("");
+  await videoPage.waitForTimeout(520);
+  await videoPage.locator("#categorySearchInput").fill("");
   await moveTo("#categorySearchInput",true);
-  await page.keyboard.type("valorant",{delay:80});
-  await page.waitForSelector('#categorySearchResults [data-category-add="516575"]',{timeout:7000});
-  await waitForImages(page,"#categorySearchResults");
-  await page.waitForTimeout(550);
-  await moveTo('.nav-button[data-page="followers"]',true);
-  await waitForImages(page,"#followersGrid");
-  await page.waitForTimeout(900);
-  await moveTo('.nav-button[data-page="channels"]',true);
-  await waitForImages(page,"#channelsGrid");
-  await page.waitForTimeout(750);
-  await moveTo('.nav-button[data-page="categories"]',true);
-  await page.waitForTimeout(600);
-  const video = page.video();
+  await videoPage.keyboard.type("valorant",{delay:80});
+  await videoPage.waitForSelector('#categorySearchResults [data-category-add="516575"]',{timeout:7000});
+  await waitForImages(videoPage,"#categorySearchResults");
+  await videoPage.waitForTimeout(550);
+  await moveTo('.nav-button[data-videoPage="followers"]',true);
+  await waitForImages(videoPage,"#followersGrid");
+  await videoPage.waitForTimeout(900);
+  await moveTo('.nav-button[data-videoPage="channels"]',true);
+  await waitForImages(videoPage,"#channelsGrid");
+  await videoPage.waitForTimeout(750);
+  await moveTo('.nav-button[data-videoPage="categories"]',true);
+  await videoPage.waitForTimeout(600);
+  const video = videoPage.video();
   await videoContext.close();
   const videoPath = await video.path();
   const gifPath = resolve(assetsRoot,"rewarddock-demo.gif");
