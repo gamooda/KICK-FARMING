@@ -339,7 +339,7 @@ button,.button,.nav-button,.filter-button,.card-action,.window-control,.follower
 .stream-db-refresh-button.countdown-active [data-icon],.stream-db-refresh-button.countdown-active .stream-db-refresh-label{display:none}
 .stream-db-countdown{display:none;align-items:center;justify-content:center;min-width:42px;color:inherit;font-family:Consolas,monospace;font-size:10px;font-weight:900;letter-spacing:.3px}
 .stream-db-refresh-button.countdown-active .stream-db-countdown{display:inline-flex}
-.nav-button .nav-icon,.button svg,.card-action svg,.filter-button svg,.window-control svg{transform-origin:center;will-change:transform}
+.nav-button .nav-icon,.button svg,.card-action svg,.filter-button svg,.window-control svg{transform-origin:center}
 @media(max-height:760px){.active-panel{margin-bottom:8px}.feed-grid{height:108px;min-height:108px}.channels-grid{min-height:100px}}
 
 .account-name{color:#E8E2F2;font-size:14px;font-weight:700;padding:1px 0}
@@ -465,7 +465,8 @@ button,.button,.nav-button,.filter-button,.card-action,.window-control,.follower
 .channel-card.loading{animation:none!important;border-color:#7652b3}
 .channel-card,.follower-card,.campaign-card,.setting-card{transition:background-color .12s,border-color .12s}
 .follower-card,.log-line{content-visibility:auto;contain-intrinsic-size:auto 48px}
-.follower-card{contain:layout paint style}
+.follower-card{contain:layout paint style;contain-intrinsic-size:auto 72px}
+.log-line{contain-intrinsic-size:auto 24px}
 .list-pagination{display:flex;justify-content:center;min-height:0;padding:8px 0 2px}
 .list-pagination:empty{display:none}
 .list-pagination .button{min-width:150px}

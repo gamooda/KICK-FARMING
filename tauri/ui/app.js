@@ -1124,7 +1124,7 @@ const list = state.channels.filter(channel => !query || (channel.display_name + 
 const selectedChannel = state.channels.find(channel => channel.id === state.selectedToMove);
 const hint = document.querySelector("#page-channels .section-hint");
 if (hint) hint.textContent = selectedChannel ? T("moveSelected").replace("{login}",String(selectedChannel.login || selectedChannel.id)) : state.running ? T("toastMoveBlocked") : T("reorderHint");
-grid.innerHTML = list.map(channel => {
+reconcileHtmlList(grid,list,channel => channel.id || channel.login,channel => {
 const channelPlatform = channel.platform || "twitch";
 const activeSlots = getActiveChannelSlots(channelPlatform);
 const slotIndex = activeSlots.findIndex(login => String(login || "").toLowerCase() === String(channel.id).toLowerCase());
@@ -1169,9 +1169,8 @@ const viewersText = [gameName ? String(gameName).slice(0,42) : "",money(viewerCo
 const streamTitle = channel.streamTitle || channel.stream_title || gameName;
 const viewers = isLive ? '<div class="channel-viewers" title="' + escapeHTML(streamTitle) + '">' + escapeHTML(viewersText) + '</div>' : "";
 return '<article class="channel-card' + (isLive ? " live" : " offline") + (isPriority ? " priority" : "") + selected + cardState + (loading ? " loading" : "") + '" draggable="false" data-channel="' + escapeHTML(channel.id) + '"><div class="channel-top">' + topBadge + platformBadge + actions + '</div>' + badges + '<div class="channel-middle">' + avatar + '</div><div class="channel-name">' + escapeHTML(name) + '</div><div class="channel-login">@' + escapeHTML(displayLogin) + '</div>' + balance + viewers + '</article>';
-}).join("");
+});
 if (!list.length) grid.innerHTML = '<div class="empty-state">' + T("noChannelsFound") + '</div>';
-grid.querySelectorAll(".channel-avatar img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
 }
 function renderCategories() {
 const page = document.getElementById("page-categories");
@@ -2022,17 +2021,12 @@ icon.animate(frames,{duration:280,easing:"linear"});
 }
 function initRipples() {
 const selector = "button,.button,.filter-button,.nav-button,.slot-card,.follower-card,.switch-row,select";
-const attached = new WeakSet();
-const bind = element => {
-if (attached.has(element)) return;
-attached.add(element);
-element.addEventListener("pointerdown",event => {
+document.addEventListener("pointerdown",event => {
 if (event.button !== 0) return;
-const button = event.currentTarget;
-if (button.disabled || button.matches(":disabled")) return;
-const nestedTarget = event.target instanceof Element ? event.target.closest(selector) : null;
-if (nestedTarget && nestedTarget !== button && button.contains(nestedTarget)) return;
-const rect = event.currentTarget.getBoundingClientRect();
+const target = event.target instanceof Element ? event.target : null;
+const button = target ? target.closest(selector) : null;
+if (!button || button.disabled || button.matches(":disabled")) return;
+const rect = button.getBoundingClientRect();
 const size = Math.hypot(rect.width,rect.height) * 2;
 const ripple = document.createElement("span");
 ripple.className = "ripple-wave";
@@ -2055,16 +2049,6 @@ rippleAnimation.onfinish = () => ripple.remove();
 const icon = button.querySelector("svg[data-icon-name]");
 if (icon) animateSvgIcon(icon);
 });
-};
-document.querySelectorAll(selector).forEach(bind);
-const observer = new MutationObserver(records => {
-records.forEach(record => record.addedNodes.forEach(node => {
-if (!(node instanceof Element)) return;
-if (node.matches(selector)) bind(node);
-node.querySelectorAll(selector).forEach(bind);
-}));
-});
-observer.observe(document.body,{childList:true,subtree:true});
 }
 function initNativeWebView() {
 document.addEventListener("contextmenu",event => {
@@ -2113,6 +2097,10 @@ if (TAURI_WINDOW) TAURI_WINDOW.toggleMaximize();
 
 function initEvents() {
 const channelsGrid = document.getElementById("channelsGrid");
+channelsGrid.addEventListener("error",event => {
+const image = event.target;
+if (image instanceof HTMLImageElement && image.matches(".channel-avatar img")) image.style.display = "none";
+},true);
 const updateChannelGridColumns = () => {
 const styles = window.getComputedStyle(channelsGrid);
 const width = channelsGrid.clientWidth - (parseFloat(styles.paddingLeft) || 0) - (parseFloat(styles.paddingRight) || 0);
