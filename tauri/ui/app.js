@@ -60,7 +60,7 @@ twitchBadges:[],kickBadges:[],
 watchRotation:{online_count:0,can_rotate:false,all_online_in_slots:false,deadline_unix:0},
 priorityChannels:[],
 streamDatabaseBadges:[],streamDatabaseError:"",streamDatabaseUpdatedAt:0,streamDatabaseRefreshing:false,streamDatabaseNextCheckAt:0,streamDatabaseLastUpdatedSeen:-1,streamDatabaseLastRefreshing:false,streamDatabaseTimerId:null,notificationEndTimerId:null,notificationDropsNotified:{},
-history:{year:0,month:0,selectedDate:"",events:[],days:{},images:{},loading:false,totalEvents:0,totalPoints:0,requestId:0},
+history:{year:0,month:0,selectedDate:"",events:[],days:{},images:{},earliestDate:"",loading:false,totalEvents:0,totalPoints:0,requestId:0},
 statusText:"",
 renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:"",categories:""},dataSignatures:{followers:"",logs:""},followersRevision:0,sortedFollowersRevision:-1,sortedFollowers:[],followersVisibleCount:60,followerQueryKey:null,logsRevision:0,logsVisibleCount:200,logsFilterKey:null,lockNoticeAt:0,lastRuntimeChannelSignature:"",
 channels:[],followers:[],categories:[],categoryWatchSlot:null,kickCategoryWatchSlot:null,categorySearchResults:[],categorySearchLoading:false,categorySearchError:"",categorySearchTimer:null,categorySearchSequence:0,slots:[null,null],kickSlots:[null,null],watchSlots:[],
@@ -1745,6 +1745,7 @@ if (requestId !== state.history.requestId) return;
 state.history.events = Array.isArray(data.events) ? data.events : [];
 state.history.days = data.days && typeof data.days === "object" ? data.days : {};
 state.history.images = data.images && typeof data.images === "object" ? data.images : {};
+state.history.earliestDate = String(data.earliest_date || "");
 state.history.totalEvents = Number(data.total_events || state.history.events.length);
 state.history.totalPoints = Number(data.total_points || 0);
 const prefix = targetYear + "-" + String(targetMonth).padStart(2,"0") + "-";
@@ -1768,7 +1769,7 @@ showToast(T("historyLoadError") + " " + String(error));
 }
 }
 
-function renderHistory() {
+function renderHistory(preserveCalendar = false) {
 const page = document.getElementById("page-history");
 if (!page || !page.classList.contains("active")) return;
 const history = state.history;
@@ -1786,29 +1787,79 @@ if (activeDays) activeDays.textContent = money(Object.keys(history.days || {}).l
 const weekdays = state.language === "ru" ? ["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"] : ["MON","TUE","WED","THU","FRI","SAT","SUN"];
 document.getElementById("historyWeekdays").innerHTML = weekdays.map(day => '<span>' + day + '</span>').join("");
 const grid = document.getElementById("historyCalendarGrid");
+const today = new Date();
+const todayKey = historyDateKey(today);
+const currentMonth = today.getFullYear() * 12 + today.getMonth();
+const viewedMonth = year * 12 + month - 1;
+const earliestDate = String(history.earliestDate || "");
+const earliestMonth = earliestDate ? Number(earliestDate.slice(0,4)) * 12 + Number(earliestDate.slice(5,7)) - 1 : currentMonth;
+const previousButton = document.getElementById("historyPrevMonth");
+const nextButton = document.getElementById("historyNextMonth");
+if (previousButton) previousButton.disabled = viewedMonth <= earliestMonth;
+if (nextButton) nextButton.disabled = viewedMonth >= currentMonth;
+if (!preserveCalendar) {
 const firstOffset = (new Date(year,month - 1,1).getDay() + 6) % 7;
 const daysInMonth = new Date(year,month,0).getDate();
 const cells = [];
 for (let index = 0; index < firstOffset; index++) cells.push('<span class="history-calendar-blank"></span>');
-const todayKey = historyDateKey(new Date());
 for (let day = 1; day <= daysInMonth; day++) {
 const key = year + "-" + String(month).padStart(2,"0") + "-" + String(day).padStart(2,"0");
 const summary = history.days[key] || {};
 const count = Number(summary.count || 0);
 const points = Number(summary.points || 0);
+const date = new Date(year,month - 1,day);
+const isPast = date < new Date(today.getFullYear(),today.getMonth(),today.getDate());
+const beforeHistory = Boolean(earliestDate && key < earliestDate);
+const isEmptyPast = isPast && !count;
+const isFuture = date > new Date(today.getFullYear(),today.getMonth(),today.getDate());
 const classes = ["history-day"];
 if (count) classes.push("has-activity");
 if (key === history.selectedDate) classes.push("selected");
 if (key === todayKey) classes.push("is-today");
+if (isEmptyPast) classes.push("is-empty-past");
+if (beforeHistory) classes.push("is-untracked");
 const detail = count ? (points > 0 ? "+" + money(points) : points < 0 ? "−" + money(Math.abs(points)) : money(count) + " ·") : "";
-cells.push('<button type="button" class="' + classes.join(" ") + '" data-history-day="' + key + '" aria-label="' + key + ', ' + money(count) + '"><span class="history-day-number">' + day + '</span><span class="history-day-meta">' + escapeHTML(detail) + '</span></button>');
+const disabled = beforeHistory || isFuture ? " disabled" : "";
+const accessible = count ? money(count) : isEmptyPast ? (state.language === "ru" ? "Наград нет" : "No rewards") : "";
+cells.push('<button type="button" class="' + classes.join(" ") + '" data-history-day="' + key + '" aria-label="' + key + ', ' + escapeHTML(accessible) + '"' + disabled + '><span class="history-day-number">' + day + '</span><span class="history-day-meta">' + escapeHTML(detail) + '</span></button>');
 }
 while (cells.length % 7) cells.push('<span class="history-calendar-blank"></span>');
 grid.innerHTML = cells.join("");
+}
 const selected = history.selectedDate || year + "-" + String(month).padStart(2,"0") + "-01";
 const selectedHeading = document.getElementById("historySelectedDate");
 if (selectedHeading) selectedHeading.textContent = historyDateFromKey(selected).toLocaleDateString(locale,{day:"numeric",month:"long",year:"numeric"});
-const selectedEvents = history.events.filter(item => item.date === selected).slice().sort((a,b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+const rawSelectedEvents = history.events.filter(item => item.date === selected).slice().sort((a,b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+const groupedRewards = new Map();
+const selectedEvents = [];
+for (const item of rawSelectedEvents) {
+if (String(item.kind || "") !== "reward") {
+selectedEvents.push(item);
+continue;
+}
+const message = String(item.message || "");
+const match = message.match(/^\s*\+?([\d,]+)\s+(.+?)\s*$/);
+if (!match) {
+selectedEvents.push(item);
+continue;
+}
+const currency = match[2].trim();
+const channel = String(item.channel || "");
+const key = [currency.toLowerCase(),channel.toLowerCase(),String(item.platform || "")].join("|");
+const existing = groupedRewards.get(key);
+const amount = Number(String(match[1]).replace(/,/g,"")) || Number(item.points_delta ?? item.points ?? 0);
+if (existing) {
+existing.points_delta += amount;
+existing.points += amount;
+existing.count += 1;
+existing.timestamp = Math.min(existing.timestamp,Number(item.timestamp || 0));
+} else {
+const grouped = {...item,title:currency,message:"",points:amount,points_delta:amount,count:1,currency};
+groupedRewards.set(key,grouped);
+selectedEvents.push(grouped);
+}
+}
+selectedEvents.sort((a,b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
 const dayCount = document.getElementById("historyDayCount");
 if (dayCount) dayCount.textContent = money(selectedEvents.length);
 const output = document.getElementById("historyEventsList");
@@ -1824,12 +1875,14 @@ output.innerHTML = selectedEvents.map(item => {
 const kind = String(item.kind || "event").replace(/[^a-z_-]/gi,"");
 const imageUrl = history.images[String(item.image_key || "")] || item.image_url || "";
 const image = imageUrl ? '<img src="' + escapeHTML(imageUrl) + '" alt="" loading="lazy">' : '<span>' + escapeHTML(kind === "badge" || kind === "drop" ? "✦" : kind === "reward" ? "◈" : kind === "prediction" ? "↗" : kind === "kick_reward" ? "◆" : kind === "error" ? "!" : "•") + '</span>';
-const title = String(item.title || T(kind === "badge" ? "historyBadge" : kind === "drop" ? "historyDrop" : kind === "prediction" ? "historyPrediction" : kind === "reward" ? "historyReward" : kind === "kick_reward" ? "historyKickReward" : kind === "farm" ? "historyFarm" : kind === "error" ? "historyError" : "historyEvent"));
+const amount = Number(item.points_delta ?? item.points ?? 0);
+const rewardTitle = kind === "reward" && item.currency ? (amount > 0 ? "+" : amount < 0 ? "−" : "") + money(Math.abs(amount)) + " " + String(item.currency) : "";
+const title = rewardTitle || String(item.title || T(kind === "badge" ? "historyBadge" : kind === "drop" ? "historyDrop" : kind === "prediction" ? "historyPrediction" : kind === "reward" ? "historyReward" : kind === "kick_reward" ? "historyKickReward" : kind === "farm" ? "historyFarm" : kind === "error" ? "historyError" : "historyEvent"));
 const message = String(item.message || "");
 const time = String(item.time || (Number(item.timestamp || 0) ? new Date(Number(item.timestamp) * 1000).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",second:"2-digit"}) : ""));
 const points = Number(item.points_delta ?? item.points ?? 0);
-const pointsText = points > 0 ? "+" + money(points) + " " + T("historyPoints") : points < 0 ? "−" + money(Math.abs(points)) + " " + T("historyPoints") : "";
-const meta = [time,pointsText,item.channel ? String(item.channel) : ""].filter(Boolean).join(" · ");
+const pointsText = kind === "reward" && item.currency ? "" : points > 0 ? "+" + money(points) + " " + T("historyPoints") : points < 0 ? "−" + money(Math.abs(points)) + " " + T("historyPoints") : "";
+const meta = [kind === "reward" && item.count > 1 ? money(item.count) + (state.language === "ru" ? " начислений" : " rewards") : time,pointsText,item.channel ? String(item.channel) : ""].filter(Boolean).join(" · ");
 return '<article class="history-event-card ' + kind + '"><div class="history-event-image">' + image + '</div><div class="history-event-copy"><strong>' + escapeHTML(title) + '</strong><span class="history-event-meta">' + escapeHTML(meta) + '</span><p>' + escapeHTML(message) + '</p></div></article>';
 }).join("");
 output.querySelectorAll("img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
@@ -1837,6 +1890,12 @@ output.querySelectorAll("img").forEach(image => image.addEventListener("error",(
 
 function shiftHistoryMonth(offset) {
 const date = new Date(state.history.year || new Date().getFullYear(),(state.history.month || new Date().getMonth() + 1) - 1 + offset,1);
+const current = new Date();
+const currentMonth = current.getFullYear() * 12 + current.getMonth();
+const targetMonth = date.getFullYear() * 12 + date.getMonth();
+const earliestDate = String(state.history.earliestDate || "");
+const earliestMonth = earliestDate ? Number(earliestDate.slice(0,4)) * 12 + Number(earliestDate.slice(5,7)) - 1 : currentMonth;
+if (targetMonth < earliestMonth || targetMonth > currentMonth) return;
 loadHistoryMonth(date.getFullYear(),date.getMonth() + 1,"");
 }
 
@@ -2373,7 +2432,8 @@ document.getElementById("historyCalendarGrid").addEventListener("click",event =>
 const button = event.target.closest("[data-history-day]");
 if (!button) return;
 state.history.selectedDate = button.dataset.historyDay;
-renderHistory();
+document.querySelectorAll("#historyCalendarGrid [data-history-day]").forEach(day => day.classList.toggle("selected",day === button));
+renderHistory(true);
 });
 const helpContent = document.getElementById("helpContent");
 helpContent.addEventListener("click",event => {

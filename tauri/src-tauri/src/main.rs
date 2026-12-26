@@ -9449,8 +9449,28 @@ fn tray_menu_action(action: String, app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+#[link(name = "shell32")]
+extern "system" {
+    fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
+}
+
+#[cfg(target_os = "windows")]
+fn set_windows_app_user_model_id() {
+    let app_id = "com.gamooda.rewarddock"
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect::<Vec<_>>();
+    let result = unsafe { SetCurrentProcessExplicitAppUserModelID(app_id.as_ptr()) };
+    if result < 0 {
+        logging::write("WARNING", format!("Windows notification identity registration failed: HRESULT {}", result));
+    }
+}
+
 fn main() {
     logging::initialize();
+    #[cfg(target_os = "windows")]
+    set_windows_app_user_model_id();
     logging::write("INFO", "RewardDock process starting");
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

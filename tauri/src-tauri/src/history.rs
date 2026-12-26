@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 static HISTORY_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+static EARLIEST_DATE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 fn app_dir() -> PathBuf {
     std::env::current_exe()
@@ -119,10 +120,66 @@ fn is_reward_event(event: &Value) -> bool {
     }
 }
 
+fn earliest_reward_date() -> Result<Option<String>, String> {
+    let cache = EARLIEST_DATE.get_or_init(|| Mutex::new(None));
+    let mut cached = cache.lock().map_err(|error| error.to_string())?;
+    if cached.is_some() {
+        return Ok(cached.clone());
+    }
+    let events_root = root().join("events");
+    if !events_root.is_dir() {
+        return Ok(None);
+    }
+    let mut years = fs::read_dir(&events_root)
+        .map_err(|error| error.to_string())?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .collect::<Vec<_>>();
+    years.sort();
+    for year_path in years {
+        let mut months = fs::read_dir(&year_path)
+            .map_err(|error| error.to_string())?
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.is_dir())
+            .collect::<Vec<_>>();
+        months.sort();
+        for month_path in months {
+            let mut days = fs::read_dir(&month_path)
+                .map_err(|error| error.to_string())?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("jsonl"))
+                .collect::<Vec<_>>();
+            days.sort();
+            for day_path in days {
+                let file = match File::open(&day_path) {
+                    Ok(file) => file,
+                    Err(_) => continue,
+                };
+                for line in BufReader::new(file).lines().flatten() {
+                    let Ok(event) = serde_json::from_str::<Value>(&line) else {
+                        continue;
+                    };
+                    if is_reward_event(&event) {
+                        if let Some(date) = event.get("date").and_then(Value::as_str) {
+                            *cached = Some(date.to_string());
+                            return Ok(cached.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub fn get_month(year: i32, month: u32) -> Result<Value, String> {
     if !(1970..=9998).contains(&year) || !(1..=12).contains(&month) {
         return Err("Некорректный месяц истории.".to_string());
     }
+    let earliest_date = earliest_reward_date()?;
     let _guard = HISTORY_LOCK.get_or_init(|| Mutex::new(())).lock().map_err(|error| error.to_string())?;
     let first = NaiveDate::from_ymd_opt(year, month, 1).ok_or("Некорректная дата истории.")?;
     let next = if month == 12 {
@@ -188,6 +245,7 @@ pub fn get_month(year: i32, month: u32) -> Result<Value, String> {
     Ok(json!({
         "year":year,
         "month":month,
+        "earliest_date":earliest_date,
         "events":events,
         "images":Value::Object(images),
         "days":Value::Object(days),
