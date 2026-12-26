@@ -62,6 +62,7 @@
 <button class="nav-button" data-page="categories"><span class="nav-icon" data-icon="categories"></span><span data-i18n="navCategories">Категории</span></button>
 <button class="nav-button" data-page="drops"><span class="nav-icon" data-icon="drops"></span><span data-i18n="navDrops">Инвентарь Drops</span></button>
 <button class="nav-button" data-page="followers"><span class="nav-icon" data-icon="followers"></span><span data-i18n="navFollowers">Фолловеры</span></button>
+<button class="nav-button" data-page="history"><span class="nav-icon" data-icon="history"></span><span data-i18n="navHistory">История</span></button>
 <button class="nav-button" data-page="settings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="navSettings">Настройки</span></button>
 <button class="nav-button" data-page="bets"><span class="nav-icon" data-icon="bets"></span><span data-i18n="navBets">Настройки прогнозов</span></button>
 <button class="nav-button" data-page="logs"><span class="nav-icon" data-icon="events"></span><span data-i18n="navLogs">События и журнал</span></button>
@@ -166,6 +167,7 @@
 <div class="section-line stream-database-heading"><h2 data-i18n="streamDbTitle">Бесплатные глобальные бейджи Twitch</h2><span class="section-hint" id="streamDatabaseCount">0</span><button class="stream-db-auto-check" id="toggleStreamDatabaseAutoCheck" type="button" aria-pressed="false" title="Включить фоновое обновление каждые 25 минут"><span class="stream-db-auto-indicator"></span><span data-i18n="streamDbAutoCheck">Автопроверка</span></button><button class="button button-secondary stream-db-refresh-button" id="refreshStreamDatabase"><span data-icon="refresh"></span><span class="stream-db-refresh-label" data-i18n="streamDbRefresh">Проверить базу</span><span class="stream-db-countdown" id="streamDatabaseCountdown" hidden></span></button></div>
 <div class="stream-database-error" id="streamDatabaseError" hidden role="alert"><div class="stream-database-error-copy"><strong data-i18n="streamDbErrorTitle">Не удалось получить или разобрать данные Stream Database</strong><span id="streamDatabaseErrorMessage"></span></div><button class="button button-secondary" id="retryStreamDatabase" data-i18n="streamDbRetry">Повторить проверку</button></div>
 <div class="status-line" id="streamDatabaseStatus">Подключи Twitch, чтобы сверить уже полученные бейджи.</div>
+<div class="status-line stream-database-progress-hint" data-i18n="streamDbProgressHint">Прогресс показывает минуты просмотра, засчитанные RewardDock при целевом фарме. Требуемое время и условия берутся из Stream Database.</div>
 <div class="stream-database-grid" id="streamDatabaseGrid"></div>
 </section>
 </div>
@@ -177,6 +179,33 @@
 <div class="status-line"><span id="followersStatus">Подключи Twitch для загрузки подписок.</span><span class="status-separator">·</span><span id="followerCount">0 каналов</span></div>
 <div class="followers-grid" id="followersGrid"></div>
 <div class="list-pagination" id="followersPagination"></div>
+</div>
+</section>
+<section class="page" id="page-history" data-page="history">
+<div class="page-heading"><div><h1 data-i18n="historyTitle">История</h1><p data-i18n="historySubtitle">Календарь фарма, наград и важных событий.</p></div></div>
+<div class="page-body history-page-body">
+<div class="history-overview">
+<div class="history-stat"><span data-i18n="historyMonthEvents">Событий за месяц</span><strong id="historyMonthEvents">0</strong></div>
+<div class="history-stat"><span data-i18n="historyMonthPoints">Очков за месяц</span><strong id="historyMonthPoints">0</strong></div>
+<div class="history-stat"><span data-i18n="historyActiveDays">Активных дней</span><strong id="historyActiveDays">0</strong></div>
+</div>
+<div class="history-layout">
+<section class="history-calendar-card">
+<div class="history-calendar-toolbar">
+<button class="history-month-button" id="historyPrevMonth" type="button" aria-label="Предыдущий месяц">‹</button>
+<strong id="historyMonthLabel">—</strong>
+<button class="history-month-button" id="historyNextMonth" type="button" aria-label="Следующий месяц">›</button>
+<button class="button button-secondary history-today-button" id="historyToday" type="button" data-i18n="historyToday">Сегодня</button>
+</div>
+<div class="history-weekdays" id="historyWeekdays"></div>
+<div class="history-calendar-grid" id="historyCalendarGrid"></div>
+<div class="history-calendar-legend"><span></span><span data-i18n="historyDayEvents">События дня</span></div>
+</section>
+<section class="history-day-card">
+<div class="history-day-heading"><div><span data-i18n="historyDayEvents">События дня</span><h2 id="historySelectedDate">—</h2></div><strong id="historyDayCount">0</strong></div>
+<div class="history-events-list" id="historyEventsList"><div class="history-empty" data-i18n="historySelectDate">Выбери дату в календаре.</div></div>
+</section>
+</div>
 </div>
 </section>
 <section class="page" id="page-settings" data-page="settings">
@@ -207,6 +236,21 @@
 <div class="setting-eyebrow" data-i18n="appOptions">ПРИЛОЖЕНИЕ</div><p class="setting-description" data-i18n="appOptionsDesc">Поведение окна и локальные параметры интерфейса.</p>
 <div class="setting-row"><span data-i18n="interfaceLanguage">Язык интерфейса</span><select class="field compact-select" id="settingsLanguage"><option value="ru">Русский</option><option value="en">English</option></select></div>
 <label class="switch-row"><span data-i18n="autoStart">Запускать фарм автоматически</span><input type="checkbox" id="settingAutoStart"><i></i></label>
+<label class="switch-row"><span data-i18n="autoStartWindows">Автозапуск вместе с ПК</span><input type="checkbox" id="settingAutoStartWindows"><i></i></label>
+<div class="setting-divider"></div>
+<div class="setting-eyebrow" data-i18n="notificationsTitle">УВЕДОМЛЕНИЯ WINDOWS</div>
+<p class="setting-description" data-i18n="notificationsDescription">Уведомления Windows работают и при сворачивании RewardDock в трей.</p>
+<label class="switch-row"><span data-i18n="notificationsEnabled">Включить уведомления Windows</span><input type="checkbox" id="settingNotificationsEnabled"><i></i></label>
+<div class="notification-options" id="notificationOptions" hidden>
+<div class="notification-options-heading" data-i18n="notificationEvents">Какие события уведомлять</div>
+<label class="notification-option"><span data-i18n="notifyNewBadges">Новые бейджи Stream Database</span><input type="checkbox" id="notifyNewBadges" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyRewards">Начисление Channel Points</span><input type="checkbox" id="notifyRewards" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyKickRewards">Доступные награды Kick</span><input type="checkbox" id="notifyKickRewards" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyAuthErrors">Проблемы авторизации</span><input type="checkbox" id="notifyAuthErrors" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyFarmErrors">Ошибки фарма и соединения</span><input type="checkbox" id="notifyFarmErrors" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyFarmStopped">Остановка фарма</span><input type="checkbox" id="notifyFarmStopped" checked><i></i></label>
+<label class="notification-option"><span data-i18n="notifyDropsEnding">Скорое окончание бейджей</span><input type="checkbox" id="notifyDropsEnding" checked><i></i></label>
+</div>
 </section>
 </div>
 </div>

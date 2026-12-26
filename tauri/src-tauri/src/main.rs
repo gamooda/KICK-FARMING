@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![recursion_limit = "512"]
 
+mod history;
 mod logging;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -455,6 +456,7 @@ struct PersistedConfig {
     kick_username: String,
     kick_user_id: String,
     kick_reward_claims: BTreeMap<String, u64>,
+    stream_database_progress_minutes: BTreeMap<String, u64>,
 }
 
 impl Default for PersistedConfig {
@@ -468,8 +470,17 @@ impl Default for PersistedConfig {
         options.insert("chat".to_string(), true);
         let mut app_settings = BTreeMap::new();
         app_settings.insert("auto_start_farm".to_string(), false);
+        app_settings.insert("auto_start_with_windows".to_string(), false);
         app_settings.insert("auto_check_stream_database".to_string(), false);
         app_settings.insert("auto_claim_kick_rewards".to_string(), true);
+        app_settings.insert("notifications_enabled".to_string(), false);
+        app_settings.insert("notify_new_badges".to_string(), true);
+        app_settings.insert("notify_rewards".to_string(), true);
+        app_settings.insert("notify_kick_rewards".to_string(), true);
+        app_settings.insert("notify_auth_errors".to_string(), true);
+        app_settings.insert("notify_farm_errors".to_string(), true);
+        app_settings.insert("notify_farm_stopped".to_string(), true);
+        app_settings.insert("notify_drops_ending".to_string(), true);
         Self {
             username: String::new(),
             twitch_user_id: String::new(),
@@ -504,6 +515,7 @@ impl Default for PersistedConfig {
             kick_username: String::new(),
             kick_user_id: String::new(),
             kick_reward_claims: BTreeMap::new(),
+            stream_database_progress_minutes: BTreeMap::new(),
         }
     }
 }
@@ -1426,8 +1438,9 @@ impl AppState {
             }
             let image_urls = parsed_badges.iter().map(|badge| badge.image_url.clone()).filter(|url| !url.is_empty()).collect::<Vec<_>>();
             save_cached_stream_database_badges(&parsed_badges)?;
-            let previous_ids = {
+            let (previous_ids, had_previous_snapshot) = {
                 let mut inner = self.inner.lock().await;
+                let had_previous_snapshot = inner.stream_database_updated_at > 0 || !inner.stream_database_badges.is_empty();
                 let old_ids = inner.stream_database_badges.iter().map(|badge| badge.id.clone()).collect::<HashSet<_>>();
                 inner.stream_database_badges = parsed_badges.clone();
                 let allowed_badge_ids = inner.stream_database_badges.iter()
@@ -1443,7 +1456,7 @@ impl AppState {
                 inner.stream_database_error.clear();
                 inner.stream_database_updated_at = unix_now();
                 inner.stream_database_refreshing = false;
-                old_ids
+                (old_ids, had_previous_snapshot)
             };
             self.cache_avatars_background(image_urls);
             self.persist().await?;
@@ -1461,7 +1474,7 @@ impl AppState {
             };
             self.log("INFO", format!("Stream Database: найдено {} бесплатных активных бейджей, ещё не полученных аккаунтом Twitch.", available)).await;
             if !manual && !new_badges.is_empty() {
-                let _ = self.app.emit("stream-database-new-badges", json!({"badges":new_badges.clone()}));
+                let _ = self.app.emit("stream-database-new-badges", json!({"badges":new_badges.clone(),"initialized":had_previous_snapshot}));
             }
             for title in new_badges {
                 self.log("SUCCESS", format!("Stream Database: новый доступный бейдж · {}.", title)).await;
@@ -1765,6 +1778,9 @@ impl AppState {
             return;
         };
         let data_url = format!("data:{};base64,{}", mime, STANDARD.encode(bytes));
+        if let Err(error) = history::cache_image_if_referenced(url, &data_url) {
+            logging::write("WARNING", format!("History image archive failed: {}", error));
+        }
         let cache_entry = serde_json::to_vec(&json!({"url":url,"data_url":data_url})).unwrap_or_default();
         let _ = write_atomic(&image_cache_path(url), &cache_entry);
         let mut inner = self.inner.lock().await;
@@ -3067,7 +3083,8 @@ impl AppState {
         logging::write(level, &message);
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
         let feed = is_farming_event(&message);
-        {
+        let message_lower = message.to_lowercase();
+        let history_record = {
             let mut inner = self.inner.lock().await;
             inner.logs.push(json!({"time":stamp,"level":level,"message":message}));
             if feed {
@@ -3080,6 +3097,55 @@ impl AppState {
             if inner.events.len() > 100 {
                 let remove = inner.events.len() - 100;
                 inner.events.drain(0..remove);
+            }
+            let serious_warning = level.eq_ignore_ascii_case("ERROR")
+                || (level.eq_ignore_ascii_case("WARNING")
+                    && ["ошибка", "не удалось", "failed", "watch_status", "401", "403", "429", "авторизац", "токен"]
+                        .iter()
+                        .any(|needle| message_lower.contains(needle)));
+            let stopped = message_lower.contains("остановка twitch-") || message_lower.contains("фарм остановлен");
+            if feed || serious_warning || stopped {
+                let badge = inner.stream_database_badges.iter()
+                    .find(|badge| !badge.title.is_empty() && message_lower.contains(&badge.title.to_lowercase()))
+                    .or_else(|| {
+                        if message_lower.contains("minute-watched") || message_lower.contains("watch_status") {
+                            inner.category_watch_slot.as_ref()
+                                .and_then(|slot| slot.get("badge_id"))
+                                .and_then(Value::as_str)
+                                .and_then(|id| inner.stream_database_badges.iter().find(|badge| badge.id == id))
+                        } else {
+                            None
+                        }
+                    });
+                let badge_title = badge.map(|value| value.title.clone());
+                let image_url = badge.map(|value| value.image_url.clone()).unwrap_or_default();
+                let image_data_url = if image_url.is_empty() { String::new() } else { inner.avatar_cache.get(&image_url).cloned().unwrap_or_default() };
+                let kind = if badge_title.is_some() {
+                    "badge"
+                } else if message_lower.contains("kick rewards hub") || message_lower.contains("награда kick") {
+                    "kick_reward"
+                } else if serious_warning {
+                    "error"
+                } else if message_lower.contains("фарм") {
+                    "farm"
+                } else {
+                    "event"
+                };
+                let title = badge_title.unwrap_or_else(|| match kind {
+                    "kick_reward" => "Награда Kick".to_string(),
+                    "error" => "Ошибка фарма".to_string(),
+                    "farm" if stopped => "Фарм остановлен".to_string(),
+                    "farm" => "Фарм".to_string(),
+                    _ => "Событие".to_string()
+                });
+                Some((json!({"kind":kind,"title":title,"message":message,"level":level,"points":0}), image_url, image_data_url))
+            } else {
+                None
+            }
+        };
+        if let Some((record, image_url, image_data_url)) = history_record {
+            if let Err(error) = history::append(record, &image_url, &image_data_url) {
+                logging::write("WARNING", format!("History write failed: {}", error));
             }
         }
         let _ = self.app.emit("twitch-event", json!({"level":level,"message":message,"time":stamp,"feed":feed}));
@@ -3103,6 +3169,10 @@ impl AppState {
             "time":stamp,
             "kind":"success"
         });
+        let history_record = json!({"kind":"reward","title":"Channel Points","channel":title,"message":description,"points":amount,"platform":"twitch","level":"SUCCESS"});
+        if let Err(error) = history::append(history_record, icon_url, &icon_data_url) {
+            logging::write("WARNING", format!("History reward write failed: {}", error));
+        }
         {
             let mut inner = self.inner.lock().await;
             inner.rewards.push(item.clone());
@@ -4533,7 +4603,38 @@ impl AppState {
             if let Some(profile) = category_profile.as_ref() {
                 if now.saturating_sub(category_watch_runtime.last_minute) >= 59 {
                     match self.send_minute_watched(profile, &mut category_watch_runtime).await {
-                        Ok(true) => self.log("SUCCESS", format!("WATCH_STATUS: категория {} · @{} · minute-watched принят Twitch.", profile.game_name, profile.login)).await,
+                        Ok(true) => {
+                            self.log("SUCCESS", format!("WATCH_STATUS: категория {} · @{} · minute-watched принят Twitch.", profile.game_name, profile.login)).await;
+                            let progress_updated = {
+                                let mut inner = self.inner.lock().await;
+                                let badge_id = inner.category_watch_slot.as_ref()
+                                    .and_then(|slot| slot.get("badge_id"))
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default()
+                                    .to_string();
+                                let required = inner.stream_database_badges.iter()
+                                    .find(|badge| badge.id == badge_id)
+                                    .map(|badge| badge.minutes_required)
+                                    .unwrap_or(0);
+                                if badge_id.is_empty() || required == 0 {
+                                    false
+                                } else {
+                                    let progress = inner.config.stream_database_progress_minutes.entry(badge_id).or_insert(0);
+                                    if *progress < required {
+                                        *progress = progress.saturating_add(1).min(required);
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                            };
+                            if progress_updated {
+                                if let Err(error) = self.persist().await {
+                                    logging::write("WARNING", format!("Stream Database progress save failed: {}", error));
+                                }
+                                self.emit_stream_database_badges().await;
+                            }
+                        },
                         Ok(false) => {},
                         Err(error) => self.log("WARNING", format!("WATCH_STATUS: категория {} · @{} · {}", profile.game_name, profile.login, error)).await
                     }
@@ -6162,6 +6263,8 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
             let owned = stream_database_badge_is_owned(badge, &inner.twitch_badges);
             let auto_farm_supported = stream_database_badge_is_simple_watch(badge);
             let farm_enabled = inner.config.stream_database_farm_enabled.iter().any(|id| id == &badge.id);
+            let minutes_watched = if owned { badge.minutes_required } else { inner.config.stream_database_progress_minutes.get(&badge.id).copied().unwrap_or(0).min(badge.minutes_required) };
+            let progress_percent = if badge.minutes_required > 0 { minutes_watched.saturating_mul(100).checked_div(badge.minutes_required).unwrap_or(0).min(100) } else { 0 };
             let farm_status = if owned {
                 "owned"
             } else if farm_enabled && !active_badge_id.is_empty() && active_badge_id == badge.id {
@@ -6199,6 +6302,8 @@ fn stream_database_badges_payload(inner: &Inner) -> Vec<Value> {
                 }).collect::<Vec<_>>(),
                 "target_any_live":badge.target_any_live,
                 "minutes_required":badge.minutes_required,
+                "minutes_watched":minutes_watched,
+                "progress_percent":progress_percent,
                 "starts_at":badge.starts_at,
                 "ends_at":badge.ends_at,
                 "availability_status":badge.availability_status,
@@ -8004,6 +8109,11 @@ async fn get_runtime_state(state: State<'_, AppState>) -> Result<Value, String> 
 }
 
 #[tauri::command]
+fn get_history_month(year: i32, month: u32) -> Result<Value, String> {
+    history::get_month(year, month)
+}
+
+#[tauri::command]
 async fn check_updates(state: State<'_, AppState>) -> Result<Value, String> {
     let release = latest_tauri_release(&state.http).await?;
     let tag = release.get("tag_name").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -9334,6 +9444,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("RewardDock").build())
         .setup(|app| {
             let app_handle = app.handle().clone();
             let app_state = AppState::new(app_handle).map_err(std::io::Error::other)?;
@@ -9405,6 +9517,7 @@ fn main() {
             initialize_startup,
             get_app_state,
             get_runtime_state,
+            get_history_month,
             check_updates,
             get_installation_info,
             uninstall_application,

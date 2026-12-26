@@ -27,6 +27,7 @@ drops: '<path d="M12 3.5c2.6 3.3 6.5 7.3 6.5 11.1a6.5 6.5 0 0 1-13 0C5.5 10.8 9.
 followers: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.5a3 3 0 0 1 0 5.8M17 14a4.5 4.5 0 0 1 3.5 4.4"/>',
 bets: '<path d="M4 19V5M4 19h16"/><path d="m6.5 15 4-4 3 2 5-6"/><path d="M15.5 7H19v3.5"/>',
 events: '<path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+history: '<rect x="3" y="4.5" width="18" height="17" rx="2"/><path d="M7 2.5v4M17 2.5v4M3 9h18M7 13h3M14 13h3M7 17h3"/>',
 about: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>',
 help: '<circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.3 2.3 0 1 1 3.8 1.7c-.9.7-1.6 1.1-1.6 2.6M12 17h.01"/>',
 list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>',
@@ -42,10 +43,10 @@ closeCircle: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'
 
 const I18N = {
 ru: {
-searchChannels:"Поиск каналов...",installationTitle:"УСТАНОВКА",installationInfoLoading:"Проверка типа установки...",installedBuildStatus:"Установленная версия RewardDock. Для удаления используется штатный деинсталлятор Windows.",portableBuildStatus:"Portable-версия: кнопка ниже удалит RewardDock и его данные, сохранив остальные файлы в папке.",portableUninstallConfirmText:"После закрытия RewardDock будут удалены RewardDock.exe, настройки, сессии Twitch и Kick, кэш, журналы и временные файлы обновления. Остальные файлы в этой папке сохранятся. Сама папка удалится только в том случае, если останется пустой.",installationInfoUnavailable:"Не удалось определить тип установки.",uninstallApp:"Удалить RewardDock",uninstallConfirmTitle:"Удалить RewardDock?",uninstallConfirmText:"Будет запущен стандартный мастер удаления Windows. Приложение закроется, после чего можно будет завершить удаление.",uninstallConfirmAction:"Удалить приложение",uninstallLaunching:"Запуск удаления...",navAccounts:"Аккаунты",accountsTitle:"Аккаунты",accountsSubtitle:"Управление подключёнными аккаунтами Twitch и Kick, их профилями и значками.",badgesTwitch:"БЕЙДЖИ TWITCH",badgesKick:"БЕЙДЖИ KICK",kickRewardsTitle:"НАГРАДЫ KICK",kickRewardsDescription:"Ежедневные, еженедельные и ивентовые кейсы Центра наград.",kickRewardsNotConnected:"Подключи аккаунт Kick, чтобы увидеть кейсы.",kickRewardsUnavailable:"Награды временно недоступны. Попробуй обновить список позже.",kickRewardsEmpty:"Активных кейсов сейчас нет.",kickRewardsLoading:"Загрузка наград Kick...",kickRewardDaily:"ЕЖЕДНЕВНЫЙ",kickRewardWeekly:"ЕЖЕНЕДЕЛЬНЫЙ",kickRewardEvent:"ИВЕНТОВЫЙ",kickRewardInProgress:"В ПРОЦЕССЕ",kickRewardClaimable:"Доступен к получению",kickRewardClaimed:"Получено",kickRewardReset:"Сброс через",kickRewardUnlock:"до разблокировки",kickRewardClaim:"Забрать",kickRewardClaiming:"Получение...",kickRewardMinutes:"мин",badgesTwitchDescription:"Значки, доступные вашему профилю Twitch.",badgesKickDescription:"Значки профиля подключённого аккаунта Kick.",badgesNotConnected:"Аккаунт не подключён.",badgesEmpty:"У этого аккаунта не найдено значков.",badgeProfileOpen:"Открыть профиль в браузере",navChannels:"Фарминг",navCategories:"Категории",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navSettings:"Настройки",navHelp:"Помощь",helpTitle:"Помощь",helpSubtitle:"Интерактивное руководство по слотам, Drops, фарму и прогнозам.",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",demoProfile:"Не подключён",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",categoriesTitle:"Категории",categoriesSubtitle:"Выбирай категории Twitch и Kick для целевого фарма. Категории занимают слот после закреплённых каналов.",categorySearchPlaceholder:"Поиск игр и категорий Twitch и Kick...",categorySearchHint:"Введи название игры для поиска.",categorySearching:"Поиск категорий...",categorySearchEmpty:"Категории не найдены.",categorySearchUnavailable:"Подключи Twitch или Kick, чтобы искать категории.",categorySearchError:"Ошибка поиска категорий.",selectedCategories:"Категории для фарма",noSelectedCategories:"Пока нет выбранных категорий.",addCategory:"Добавить / фармить",addedCategory:"Добавлено",removeCategory:"Удалить",enableCategory:"Включить",disableCategory:"Выключить",categoryViewers:"зрителей",categoryStreams:"стримов",categoryEnabled:"Включена",categoryDisabled:"Выключена",categoryFarmLocked:"Останови фарм, чтобы изменить категории.",channelsTitle:"Фарминг",channelsSubtitle:"Twitch и Kick: реальные эфиры, фарм и Drops через Rust-бэкенд.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",waitingForChannel:"Ожидание канала",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя изменять список каналов во время фарма. Сначала останови фарм.",farmSettingsBlocked:"Остановите фарм, чтобы изменить этот параметр.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"НЕ ПОДКЛЮЧЁН",kickApiError:"ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",priority:"Приоритет",priorityOnTitle:"Снять приоритет",priorityOffTitle:"Закрепить приоритет",priorityEnabled:"Канал закреплён в приоритете.",priorityDisabled:"Приоритет канала снят.",priorityFarmLocked:"Останови фарм, чтобы изменить приоритет.",priorityWaiting:"ОФЛАЙН · ОЖИДАНИЕ ЭФИРА",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Бесплатные глобальные бейджи Twitch из Stream Database.",streamDbTitle:"Бесплатные глобальные бейджи Twitch",streamDbRefresh:"Проверить базу",streamDbAutoCheck:"Автопроверка",streamDbAutoEnabled:"Автопроверка включена.",streamDbAutoDisabled:"Автопроверка выключена.",streamDbAutoTitleOn:"Фоновое обновление каждые 25 минут.",streamDbAutoTitleOff:"Включить фоновое обновление каждые 25 минут.",streamDbNewBadgesToast:"Новые бесплатные бейджи: {badges}",streamDbLoading:"Обновляю данные Stream Database…",streamDbLastUpdated:"Источник Stream Database · обновлено",streamDbNoBadges:"Нет бесплатных активных бейджей, которых ещё нет на аккаунте Twitch.",streamDbConnect:"Подключи Twitch, чтобы сверить уже полученные бейджи.",streamDbFarmQueued:"В очереди на фарм",streamDbFarmAvailable:"Доступен",streamDbFarmEnded:"Завершён",streamDbFarmOwned:"Получен",streamDbFarmUpcoming:"Скоро",streamDbFarmConditions:"Условия",streamDbFarmEnable:"Фармить",streamDbFarmDisable:"Отключить фарм",streamDbFarmActive:"Фармится",streamDbOpenBadge:"Открыть страницу бейджа",streamDbFarmPriorityBlocked:"Слоты заняты жёстким приоритетом",streamDbFarmWaiting:"Целевой слот · ожидание подходящего эфира",streamDbChannelTarget:"Канал",streamDbCategoryTarget:"Игра",streamDbAnyTarget:"Любой эфир",streamDbDuration:"Просмотр",streamDbEnds:"До",streamDbErrorTitle:"Не удалось получить или разобрать данные Stream Database",streamDbRetry:"Повторить проверку",streamDbNeedsPrerequisite:"Сначала получи: {badges}",streamDbUnsupported:"В условии нет измеримого времени просмотра — автоматический фарм недоступен.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Данные загружаются из инвентаря Twitch.",followersTitle:"Фолловеры",followersSubtitle:"Список подписок подключённых аккаунтов Twitch и Kick.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Подписки аккаунтов Twitch и Kick",settingsTitle:"Настройки",settingsSubtitle:"Параметры работы фарма и обслуживания приложения.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"АККАУНТ НЕ ПОДКЛЮЧЁН",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Подключи аккаунт Kick для профиля, подписок, фарма и Drops.",kickConnectedDemo:"KICK НЕ ПОДКЛЮЧЁН",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoKickRewards:"Автоматически забирать кейсы Kick",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",makePredictions:"Автоматически участвовать в прогнозах",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Информация о версии приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",autoStart:"Запускать фарм автоматически",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",openLogsFolder:"Открыть папку логов",aboutTitle:"О проекте",aboutSubtitle:"RewardDock — приложение для Twitch и Kick, фарма очков и Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Открыть репозиторий GitHub",aboutBackendStatus:"Авторизация, эфиры, Channel Points, Drops, подписки и прогнозы обрабатываются Rust backend.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В ОЧЕРЕДИ",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из списка фарма.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи Twitch-логины, ссылки twitch.tv, Kick-логины kick:slug или ссылки kick.com, по одному на строку.",channelInputHint:"Например: shroud\\nxqc\\nsummit1g",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй Twitch-каналы кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Программа автоматически выбирает до двух каналов в эфире и меняет слоты по приоритету списка.","На вкладке Drops отображаются кампании, награды и реальный прогресс инвентаря Twitch.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Нажми «Запустить фарм» на вкладке «Фарминг», чтобы начать просмотр."],toastFarmStarted:"Twitch-фарм запущен.",toastFarmStopped:"Twitch-фарм остановлен.",toastStreamBadgeFarmEnabled:"Фарм бейджа включён.",toastStreamBadgeFarmDisabled:"Фарм бейджа отключён.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Данные Twitch обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён и сохранён.",toastDemo:"Функция недоступна.",toastLogsCleared:"Журнал очищен.",claim:"Забрать",dropClaimed:"Награда получена.",noDrops:"Активных Twitch Drops нет.",connectForDrops:"Подключи Twitch для загрузки Drops.",noFollowers:"Подписок Twitch не найдено.",connectForFollowers:"Подключи Twitch для загрузки фолловеров.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Состояние Twitch обновлено."
+searchChannels:"Поиск каналов...",installationTitle:"УСТАНОВКА",installationInfoLoading:"Проверка типа установки...",installedBuildStatus:"Установленная версия RewardDock. Для удаления используется штатный деинсталлятор Windows.",portableBuildStatus:"Portable-версия: кнопка ниже удалит RewardDock и его данные, сохранив остальные файлы в папке.",portableUninstallConfirmText:"После закрытия RewardDock будут удалены RewardDock.exe, настройки, сессии Twitch и Kick, кэш, журналы и временные файлы обновления. Остальные файлы в этой папке сохранятся. Сама папка удалится только в том случае, если останется пустой.",installationInfoUnavailable:"Не удалось определить тип установки.",uninstallApp:"Удалить RewardDock",uninstallConfirmTitle:"Удалить RewardDock?",uninstallConfirmText:"Будет запущен стандартный мастер удаления Windows. Приложение закроется, после чего можно будет завершить удаление.",uninstallConfirmAction:"Удалить приложение",uninstallLaunching:"Запуск удаления...",navAccounts:"Аккаунты",accountsTitle:"Аккаунты",accountsSubtitle:"Управление подключёнными аккаунтами Twitch и Kick, их профилями и значками.",badgesTwitch:"БЕЙДЖИ TWITCH",badgesKick:"БЕЙДЖИ KICK",kickRewardsTitle:"НАГРАДЫ KICK",kickRewardsDescription:"Ежедневные, еженедельные и ивентовые кейсы Центра наград.",kickRewardsNotConnected:"Подключи аккаунт Kick, чтобы увидеть кейсы.",kickRewardsUnavailable:"Награды временно недоступны. Попробуй обновить список позже.",kickRewardsEmpty:"Активных кейсов сейчас нет.",kickRewardsLoading:"Загрузка наград Kick...",kickRewardDaily:"ЕЖЕДНЕВНЫЙ",kickRewardWeekly:"ЕЖЕНЕДЕЛЬНЫЙ",kickRewardEvent:"ИВЕНТОВЫЙ",kickRewardInProgress:"В ПРОЦЕССЕ",kickRewardClaimable:"Доступен к получению",kickRewardClaimed:"Получено",kickRewardReset:"Сброс через",kickRewardUnlock:"до разблокировки",kickRewardClaim:"Забрать",kickRewardClaiming:"Получение...",kickRewardMinutes:"мин",badgesTwitchDescription:"Значки, доступные вашему профилю Twitch.",badgesKickDescription:"Значки профиля подключённого аккаунта Kick.",badgesNotConnected:"Аккаунт не подключён.",badgesEmpty:"У этого аккаунта не найдено значков.",badgeProfileOpen:"Открыть профиль в браузере",navChannels:"Фарминг",navCategories:"Категории",navDrops:"Инвентарь Drops",navFollowers:"Фолловеры",navHistory:"История",navSettings:"Настройки",navHelp:"Помощь",helpTitle:"Помощь",helpSubtitle:"Интерактивное руководство по слотам, Drops, фарму и прогнозам.",navBets:"Настройки прогнозов",navLogs:"События и журнал",navAbout:"О проекте",historyTitle:"История",historySubtitle:"Календарь фарма, наград и важных событий.",historyMonthEvents:"Событий за месяц",historyMonthPoints:"Очков за месяц",historyActiveDays:"Активных дней",historyToday:"Сегодня",historyLoading:"Загружаю историю...",historyNoActivity:"В этот день событий нет.",historySelectDate:"Выбери дату в календаре.",historyDayEvents:"События дня",historyEmptyMonth:"В этом месяце пока нет истории.",historyLoadError:"Не удалось загрузить историю.",historyFarm:"Фарм",historyBadge:"Бейдж",historyReward:"Награда",historyKickReward:"Награда Kick",historyError:"Ошибка",historyEvent:"Событие",historyPoints:"очков",streamDbProgress:"Прогресс RewardDock",streamDbProgressHint:"Прогресс показывает минуты просмотра, засчитанные RewardDock при целевом фарме. Требуемое время и условия берутся из Stream Database.",notificationsTitle:"УВЕДОМЛЕНИЯ WINDOWS",hourAbbr:"ч.",notificationAppTitle:"RewardDock",notificationNewBadge:"Новый бейдж Stream Database",notificationReward:"Получены Channel Points",notificationKickReward:"Доступна награда Kick",notificationAuthError:"Проблема авторизации",notificationFarmError:"Проблема фарма",notificationFarmStopped:"Фарм остановлен",notificationBadgeEnding:"Скоро закончится бейдж",notificationPermissionDenied:"Windows не разрешила отправлять уведомления.",notificationUnavailable:"Системные уведомления недоступны.",demoProfile:"Не подключён",notStarted:"НЕ ЗАПУЩЕН",running:"РАБОТАЕТ",categoriesTitle:"Категории",categoriesSubtitle:"Выбирай категории Twitch и Kick для целевого фарма. Категории занимают слот после закреплённых каналов.",categorySearchPlaceholder:"Поиск игр и категорий Twitch и Kick...",categorySearchHint:"Введи название игры для поиска.",categorySearching:"Поиск категорий...",categorySearchEmpty:"Категории не найдены.",categorySearchUnavailable:"Подключи Twitch или Kick, чтобы искать категории.",categorySearchError:"Ошибка поиска категорий.",selectedCategories:"Категории для фарма",noSelectedCategories:"Пока нет выбранных категорий.",addCategory:"Добавить / фармить",addedCategory:"Добавлено",removeCategory:"Удалить",enableCategory:"Включить",disableCategory:"Выключить",categoryViewers:"зрителей",categoryStreams:"стримов",categoryEnabled:"Включена",categoryDisabled:"Выключена",categoryFarmLocked:"Останови фарм, чтобы изменить категории.",channelsTitle:"Фарминг",channelsSubtitle:"Twitch и Kick: реальные эфиры, фарм и Drops через Rust-бэкенд.",addChannel:"Добавить канал",startFarm:"Запустить фарм",stopFarm:"Остановить фарм",activeFarm:"АКТИВНЫЙ ФАРМ СЕЙЧАС",waitingForChannel:"Ожидание канала",channelList:"Список каналов",reorderHint:"Выбери две карточки по очереди, чтобы поменять их местами.",moveSelected:"Выбран @{login}. Теперь выбери вторую карточку.",moveCancelled:"Выбор отменён.",toastMoveBlocked:"Нельзя изменять список каналов во время фарма. Сначала останови фарм.",farmSettingsBlocked:"Остановите фарм, чтобы изменить этот параметр.",noRewards:"Пока нет наград.",noEvents:"Пока нет событий.",noChannelsFound:"По запросу ничего не найдено.",kickNotConnected:"НЕ ПОДКЛЮЧЁН",kickApiError:"ОШИБКА API",loadingChannel:"Загрузка...",slotLabel:"СЛОТ",watchingBadge:"СМОТРИМ",acceptedBadge:"ЗАСЧИТАНО",errorBadge:"ПРОБЛЕМА",queueTooltip:"Канал в эфире и ожидает свободного слота просмотра.",kickAuthTooltip:"Подключи аккаунт Kick в настройках, чтобы проверять эфиры.",openChannel:"Открыть канал",moveCard:"Переместить",priority:"Приоритет",priorityOnTitle:"Снять приоритет",priorityOffTitle:"Закрепить приоритет",priorityEnabled:"Канал закреплён в приоритете.",priorityDisabled:"Приоритет канала снят.",priorityFarmLocked:"Останови фарм, чтобы изменить приоритет.",priorityWaiting:"ОФЛАЙН · ОЖИДАНИЕ ЭФИРА",recentRewards:"Последние награды",recentEvents:"События",dropsTitle:"Инвентарь Drops",dropsSubtitle:"Бесплатные глобальные бейджи Twitch из Stream Database.",streamDbTitle:"Бесплатные глобальные бейджи Twitch",streamDbRefresh:"Проверить базу",streamDbAutoCheck:"Автопроверка",streamDbAutoEnabled:"Автопроверка включена.",streamDbAutoDisabled:"Автопроверка выключена.",streamDbAutoTitleOn:"Фоновое обновление каждые 25 минут.",streamDbAutoTitleOff:"Включить фоновое обновление каждые 25 минут.",streamDbNewBadgesToast:"Новые бесплатные бейджи: {badges}",streamDbLoading:"Обновляю данные Stream Database…",streamDbLastUpdated:"Источник Stream Database · обновлено",streamDbNoBadges:"Нет бесплатных активных бейджей, которых ещё нет на аккаунте Twitch.",streamDbConnect:"Подключи Twitch, чтобы сверить уже полученные бейджи.",streamDbFarmQueued:"В очереди на фарм",streamDbFarmAvailable:"Доступен",streamDbFarmEnded:"Завершён",streamDbFarmOwned:"Получен",streamDbFarmUpcoming:"Скоро",streamDbFarmConditions:"Условия",streamDbFarmEnable:"Фармить",streamDbFarmDisable:"Отключить фарм",streamDbFarmActive:"Фармится",streamDbOpenBadge:"Открыть страницу бейджа",streamDbFarmPriorityBlocked:"Слоты заняты жёстким приоритетом",streamDbFarmWaiting:"Целевой слот · ожидание подходящего эфира",streamDbChannelTarget:"Канал",streamDbCategoryTarget:"Игра",streamDbAnyTarget:"Любой эфир",streamDbDuration:"Просмотр",streamDbEnds:"До",streamDbProgressTracked:"засчитано RewardDock",streamDbErrorTitle:"Не удалось получить или разобрать данные Stream Database",streamDbRetry:"Повторить проверку",streamDbNeedsPrerequisite:"Сначала получи: {badges}",streamDbUnsupported:"В условии нет измеримого времени просмотра — автоматический фарм недоступен.",activeCampaigns:"АКТИВНЫЕ КАМПАНИИ",rewardsProgress:"НАГРАД В ПРОГРЕССЕ",lastUpdate:"ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",activeDrops:"Активные Drops",allCampaigns:"Все кампании",refreshCampaigns:"Обновить кампании",mockDropsStatus:"Данные загружаются из инвентаря Twitch.",followersTitle:"Фолловеры",followersSubtitle:"Список подписок подключённых аккаунтов Twitch и Kick.",refresh:"Обновить",followerPlaceholder:"Логин Twitch или Kick",add:"Добавить",followersDemo:"Подписки аккаунтов Twitch и Kick",settingsTitle:"Настройки",settingsSubtitle:"Параметры работы фарма и обслуживания приложения.",twitchAccount:"АККАУНТ TWITCH",accountConnect:"Подключение и сохранённая сессия.",connectedDemo:"АККАУНТ НЕ ПОДКЛЮЧЁН",twitchLogin:"Логин Twitch",connect:"Подключить",disconnect:"Отключить аккаунт",kickAccount:"АККАУНТ KICK",kickConnect:"Подключи аккаунт Kick для профиля, подписок, фарма и Drops.",kickConnectedDemo:"KICK НЕ ПОДКЛЮЧЁН",disconnectKick:"Отключить Kick",farmActions:"ДЕЙСТВИЯ ФАРМА",farmActionsDesc:"Включи только нужные автоматические действия.",autoDrops:"Автоматически собирать Drops",autoKickRewards:"Автоматически забирать кейсы Kick",autoMoments:"Собирать моменты",followRaids:"Переходить по рейдам",streaks:"Собирать серии просмотров",makePredictions:"Автоматически участвовать в прогнозах",updates:"ОБНОВЛЕНИЕ",updatesDesc:"Информация о версии приложения.",latestVersion:"Установлена последняя версия.",check:"Проверить",install:"Установить",appOptions:"ПРИЛОЖЕНИЕ",appOptionsDesc:"Поведение окна и локальные параметры интерфейса.",interfaceLanguage:"Язык интерфейса",autoStart:"Запускать фарм автоматически",autoStartWindows:"Автозапуск вместе с ПК",notificationsEnabled:"Включить уведомления Windows",notificationsDescription:"Уведомления Windows работают и при сворачивании RewardDock в трей.",notificationEvents:"Какие события уведомлять",notifyNewBadges:"Новые бейджи Stream Database",notifyRewards:"Начисление Channel Points",notifyKickRewards:"Доступные награды Kick",notifyAuthErrors:"Проблемы авторизации",notifyFarmErrors:"Ошибки фарма и соединения",notifyFarmStopped:"Остановка фарма",notifyDropsEnding:"Скорое окончание бейджей",avatarCache:"Кэш аватарок",currencyCache:"Кэш валют",refreshCurrency:"Обновить валюты",saveSettings:"Сохранить настройки",betsTitle:"Настройки прогнозов",betsSubtitle:"Автоматическое размещение ставок и фильтры участников.",presets:"ПРЕСЕТЫ",presetName:"Название пресета",save:"Сохранить",delete:"Удалить",strategyLimits:"СТРАТЕГИЯ И ЛИМИТЫ",betParams:"Основные параметры ставки.",strategy:"Стратегия",balancePercent:"Процент баланса",percentGap:"Разница процентов",maxPoints:"Максимум баллов",minPoints:"Минимум баллов",delay:"Задержка",delayMode:"Отсчёт задержки",stealthMode:"Скрытый режим",participantFilters:"ФИЛЬТР УЧАСТНИКОВ",participantFiltersDesc:"Ставка размещается только при совпадении условия.",enableFilter:"Включить фильтр",metric:"Показатель",condition:"Условие",value:"Значение",saveBets:"Сохранить параметры прогнозов",logsTitle:"События и журнал",logsSubtitle:"Важные события и технический журнал фарма.",filterText:"Фильтр по тексту...",clearLog:"Очистить журнал",openLogsFolder:"Открыть папку логов",aboutTitle:"О проекте",aboutSubtitle:"RewardDock — приложение для Twitch и Kick, фарма очков и Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Открыть репозиторий GitHub",aboutBackendStatus:"Авторизация, эфиры, Channel Points, Drops, подписки и прогнозы обрабатываются Rust backend.",tutorialLabel:"ИНТЕРАКТИВНОЕ ОБУЧЕНИЕ",tutorialTitleCard:"Знакомство с интерфейсом",tutorialDescriptionCard:"Шесть коротких шагов по основным разделам приложения.",startTutorial:"Пройти обучение",skip:"Пропустить",next:"Далее",finish:"Завершить",live:"В ЭФИРЕ",offline:"ОФЛАЙН",viewers:"зрителей",points:"очков",watchDrop:"WATCH DROP",received:"ПОЛУЧЕНО",progress:"В ПРОГРЕССЕ",queued:"В ОЧЕРЕДИ",slotWatching:"СМОТРИМ",slotEmpty:"СЛОТ СВОБОДЕН",added:"Добавлен",addToChannels:"В каналы",addedLabel:"Добавлен",allLevels:"Все уровни",important:"INFO / Важные",twitch:"TWITCH",kick:"KICK",confirmRemove:"Удалить канал?",removeText:"Канал будет удалён из списка фарма.",cancel:"Отмена",remove:"Удалить",editChannel:"Изменить канал",saveChanges:"Сохранить",channelName:"Название канала",addChannelsTitle:"Добавление каналов",addChannelsText:"Введи Twitch-логины, ссылки twitch.tv, Kick-логины kick:slug или ссылки kick.com, по одному на строку.",channelInputHint:"Например: shroud\\nxqc\\nsummit1g",addSelected:"Добавить выбранные",tutorialSteps:["Добавление каналов","Два активных слота и ротация","Целевой фарм Drops","Настройки автоматизации","Автоставки на прогнозах","Готово к запуску"],tutorialDescriptions:["Добавляй Twitch-каналы кнопкой «Добавить канал» или через список подписок на вкладке «Фолловеры».","Программа автоматически выбирает до двух каналов в эфире и меняет слоты по приоритету списка.","На вкладке Drops отображаются кампании, награды и реальный прогресс инвентаря Twitch.","На вкладке настроек собраны действия фарма и параметры поведения приложения.","В настройках прогнозов доступны стратегия, лимиты, задержка и фильтры участников.","Нажми «Запустить фарм» на вкладке «Фарминг», чтобы начать просмотр."],toastFarmStarted:"Twitch-фарм запущен.",toastFarmStopped:"Twitch-фарм остановлен.",toastStreamBadgeFarmEnabled:"Фарм бейджа включён.",toastStreamBadgeFarmDisabled:"Фарм бейджа отключён.",toastAdded:"Канал добавлен.",toastRemoved:"Канал удалён.",toastSaved:"Настройки сохранены.",toastUpdated:"Данные Twitch обновлены.",toastNoChannels:"Не найдено каналов для добавления.",toastTarget:"Кампания выбрана для целевого фарма.",toastMove:"Выбери вторую карточку, чтобы поменять каналы местами.",toastMoved:"Порядок каналов изменён и сохранён.",toastDemo:"Функция недоступна.",toastLogsCleared:"Журнал очищен.",claim:"Забрать",dropClaimed:"Награда получена.",noDrops:"Активных Twitch Drops нет.",connectForDrops:"Подключи Twitch для загрузки Drops.",noFollowers:"Подписок Twitch не найдено.",connectForFollowers:"Подключи Twitch для загрузки фолловеров.",platform:"ПЛАТФОРМА",dropFocus:"ФАРМИТЬ КАМПАНИЮ",focusOn:"Снять фокус",clearFocus:"Снять фокус",onAir:"ЭФИР",away:"ОФЛАЙН",refreshing:"Состояние Twitch обновлено."
 },
 en: {
-searchChannels:"Search channels...",installationTitle:"INSTALLATION",installationInfoLoading:"Checking installation type...",installedBuildStatus:"RewardDock is installed. Use the standard Windows uninstaller to remove it.",portableBuildStatus:"Portable version: the button below removes RewardDock and its data while keeping other files in the folder.",portableUninstallConfirmText:"After RewardDock closes, RewardDock.exe, settings, Twitch and Kick sessions, cache, logs and temporary update files will be removed. Other files in this folder will be kept. The folder itself is removed only if it becomes empty.",installationInfoUnavailable:"Could not determine the installation type.",uninstallApp:"Uninstall RewardDock",uninstallConfirmTitle:"Uninstall RewardDock?",uninstallConfirmText:"The standard Windows uninstall wizard will start. RewardDock will close, then you can complete the removal.",uninstallConfirmAction:"Uninstall application",uninstallLaunching:"Starting uninstaller...",navAccounts:"Accounts",accountsTitle:"Accounts",accountsSubtitle:"Manage connected Twitch and Kick accounts, profiles and badges.",badgesTwitch:"TWITCH BADGES",badgesKick:"KICK BADGES",kickRewardsTitle:"KICK REWARDS",kickRewardsDescription:"Daily, weekly and event cases from the Rewards Hub.",kickRewardsNotConnected:"Connect your Kick account to view cases.",kickRewardsUnavailable:"Rewards are temporarily unavailable. Try refreshing the list later.",kickRewardsEmpty:"There are no active cases right now.",kickRewardsLoading:"Loading Kick rewards...",kickRewardDaily:"DAILY",kickRewardWeekly:"WEEKLY",kickRewardEvent:"EVENT",kickRewardInProgress:"IN PROGRESS",kickRewardClaimable:"Available to claim",kickRewardClaimed:"Claimed",kickRewardReset:"Resets in",kickRewardUnlock:"until unlock",kickRewardClaim:"Claim",kickRewardClaiming:"Claiming...",kickRewardMinutes:"min",badgesTwitchDescription:"Badges available to your Twitch profile.",badgesKickDescription:"Badges on the connected Kick profile.",badgesNotConnected:"Account is not connected.",badgesEmpty:"No badges were found for this account.",badgeProfileOpen:"Open profile in browser",navChannels:"Farming",navCategories:"Categories",navDrops:"Drops inventory",navFollowers:"Followers",navSettings:"Settings",navHelp:"Help",helpTitle:"Help",helpSubtitle:"Interactive guide to slots, Drops, farming and predictions.",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",demoProfile:"Not connected",notStarted:"NOT STARTED",running:"RUNNING",categoriesTitle:"Categories",categoriesSubtitle:"Choose Twitch and Kick categories for targeted farming. Category slots follow pinned channels.",categorySearchPlaceholder:"Search Twitch and Kick games and categories...",categorySearchHint:"Enter a game name to search.",categorySearching:"Searching categories...",categorySearchEmpty:"No categories found.",categorySearchUnavailable:"Connect Twitch or Kick to search categories.",categorySearchError:"Category search failed.",selectedCategories:"Categories to farm",noSelectedCategories:"No categories selected yet.",addCategory:"Add / farm category",addedCategory:"Added",removeCategory:"Remove",enableCategory:"Enable",disableCategory:"Disable",categoryViewers:"viewers",categoryStreams:"streams",categoryEnabled:"Enabled",categoryDisabled:"Disabled",categoryFarmLocked:"Stop farming before changing categories.",channelsTitle:"Farming",channelsSubtitle:"Real Twitch and Kick streams, farming and Drops through the Rust backend.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",waitingForChannel:"Waiting for a channel",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"The channel list is locked while farming. Stop farming first.",farmSettingsBlocked:"Stop farming to change this setting.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"NOT CONNECTED",kickApiError:"API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",priority:"Priority",priorityOnTitle:"Remove priority",priorityOffTitle:"Pin as priority",priorityEnabled:"Channel pinned as priority.",priorityDisabled:"Channel priority removed.",priorityFarmLocked:"Stop farming to change channel priority.",priorityWaiting:"OFFLINE · WAITING FOR STREAM",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Free Twitch global badges from Stream Database.",streamDbTitle:"Free Twitch global badges",streamDbRefresh:"Check database",streamDbAutoCheck:"Auto-check",streamDbAutoEnabled:"Automatic checks enabled.",streamDbAutoDisabled:"Automatic checks disabled.",streamDbAutoTitleOn:"Background updates every 25 minutes.",streamDbAutoTitleOff:"Enable background updates every 25 minutes.",streamDbNewBadgesToast:"New free badges: {badges}",streamDbLoading:"Updating Stream Database…",streamDbLastUpdated:"Stream Database source · updated",streamDbNoBadges:"No free active badges remain to be earned on this Twitch account.",streamDbConnect:"Connect Twitch to compare badges already earned.",streamDbFarmQueued:"Queued for farming",streamDbFarmAvailable:"Available",streamDbFarmEnded:"Ended",streamDbFarmOwned:"Received",streamDbFarmUpcoming:"Upcoming",streamDbFarmConditions:"Conditions",streamDbFarmEnable:"Farm",streamDbFarmDisable:"Disable farming",streamDbFarmActive:"Farming",streamDbOpenBadge:"Open badge page",streamDbFarmPriorityBlocked:"Slots are held by hard priority channels",streamDbFarmWaiting:"Target slot · waiting for a matching live stream",streamDbChannelTarget:"Channel",streamDbCategoryTarget:"Game",streamDbAnyTarget:"Any live stream",streamDbDuration:"Watch time",streamDbEnds:"Ends",streamDbErrorTitle:"Could not retrieve or parse Stream Database data",streamDbRetry:"Retry check",streamDbNeedsPrerequisite:"Earn this first: {badges}",streamDbUnsupported:"This objective has no measurable watch time, so automatic farming is unavailable.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Campaign data is loaded from the Twitch inventory.",followersTitle:"Followers",followersSubtitle:"Follows for connected Twitch and Kick accounts.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Twitch and Kick follows",settingsTitle:"Settings",settingsSubtitle:"Farming behavior and application maintenance settings.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"NOT CONNECTED",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect Kick to load your profile, follows, farming status and Drops.",kickConnectedDemo:"KICK NOT CONNECTED",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoKickRewards:"Automatically claim Kick cases",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",makePredictions:"Automatically place prediction bets",updates:"UPDATES",updatesDesc:"Application version information.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",autoStart:"Start farming automatically",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",openLogsFolder:"Open logs folder",aboutTitle:"About",aboutSubtitle:"RewardDock supports Twitch and Kick point farming and Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Open GitHub repository",aboutBackendStatus:"Account connections, streams, points, Drops, follows and predictions are handled by the Rust backend.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"QUEUED",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the farming list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter Twitch logins, twitch.tv links, kick:slug values or kick.com links, one per line.",channelInputHint:"For example: shroud\\nxqc\\nsummit1g",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add Twitch channels with the Add channel button or from your follows on the Followers tab.","The app automatically selects up to two live channels for viewing slots and rotates through the priority list.","The Drops tab shows campaign rewards and real progress from your Twitch inventory.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Farming tab to begin."],toastFarmStarted:"Twitch farming started.",toastFarmStopped:"Twitch farming stopped.",toastStreamBadgeFarmEnabled:"Badge farming enabled.",toastStreamBadgeFarmDisabled:"Badge farming disabled.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Twitch data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This feature is unavailable.",toastLogsCleared:"Log cleared.",claim:"Claim",dropClaimed:"Reward claimed.",noDrops:"No active Twitch Drops.",connectForDrops:"Connect Twitch to load Drops.",noFollowers:"No Twitch follows found.",connectForFollowers:"Connect Twitch to load followers.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Twitch state refreshed."
+searchChannels:"Search channels...",installationTitle:"INSTALLATION",installationInfoLoading:"Checking installation type...",installedBuildStatus:"RewardDock is installed. Use the standard Windows uninstaller to remove it.",portableBuildStatus:"Portable version: the button below removes RewardDock and its data while keeping other files in the folder.",portableUninstallConfirmText:"After RewardDock closes, RewardDock.exe, settings, Twitch and Kick sessions, cache, logs and temporary update files will be removed. Other files in this folder will be kept. The folder itself is removed only if it becomes empty.",installationInfoUnavailable:"Could not determine the installation type.",uninstallApp:"Uninstall RewardDock",uninstallConfirmTitle:"Uninstall RewardDock?",uninstallConfirmText:"The standard Windows uninstall wizard will start. RewardDock will close, then you can complete the removal.",uninstallConfirmAction:"Uninstall application",uninstallLaunching:"Starting uninstaller...",navAccounts:"Accounts",accountsTitle:"Accounts",accountsSubtitle:"Manage connected Twitch and Kick accounts, profiles and badges.",badgesTwitch:"TWITCH BADGES",badgesKick:"KICK BADGES",kickRewardsTitle:"KICK REWARDS",kickRewardsDescription:"Daily, weekly and event cases from the Rewards Hub.",kickRewardsNotConnected:"Connect your Kick account to view cases.",kickRewardsUnavailable:"Rewards are temporarily unavailable. Try refreshing the list later.",kickRewardsEmpty:"There are no active cases right now.",kickRewardsLoading:"Loading Kick rewards...",kickRewardDaily:"DAILY",kickRewardWeekly:"WEEKLY",kickRewardEvent:"EVENT",kickRewardInProgress:"IN PROGRESS",kickRewardClaimable:"Available to claim",kickRewardClaimed:"Claimed",kickRewardReset:"Resets in",kickRewardUnlock:"until unlock",kickRewardClaim:"Claim",kickRewardClaiming:"Claiming...",kickRewardMinutes:"min",badgesTwitchDescription:"Badges available to your Twitch profile.",badgesKickDescription:"Badges on the connected Kick profile.",badgesNotConnected:"Account is not connected.",badgesEmpty:"No badges were found for this account.",badgeProfileOpen:"Open profile in browser",navChannels:"Farming",navCategories:"Categories",navDrops:"Drops inventory",navFollowers:"Followers",navHistory:"History",navSettings:"Settings",navHelp:"Help",helpTitle:"Help",helpSubtitle:"Interactive guide to slots, Drops, farming and predictions.",navBets:"Predictions settings",navLogs:"Events and log",navAbout:"About",historyTitle:"History",historySubtitle:"A calendar of farming sessions, rewards and important events.",historyMonthEvents:"Events this month",historyMonthPoints:"Points this month",historyActiveDays:"Active days",historyToday:"Today",historyLoading:"Loading history...",historyNoActivity:"No events on this day.",historySelectDate:"Select a date in the calendar.",historyDayEvents:"Daily events",historyEmptyMonth:"No history recorded this month.",historyLoadError:"Could not load history.",historyFarm:"Farming",historyBadge:"Badge",historyReward:"Reward",historyKickReward:"Kick reward",historyError:"Error",historyEvent:"Event",historyPoints:"points",streamDbProgress:"RewardDock progress",streamDbProgressHint:"Progress counts viewing minutes accepted by RewardDock during targeted farming. Requirements and conditions come from Stream Database.",notificationsTitle:"WINDOWS NOTIFICATIONS",hourAbbr:"h",notificationAppTitle:"RewardDock",notificationNewBadge:"New Stream Database badge",notificationReward:"Channel Points received",notificationKickReward:"Kick reward available",notificationAuthError:"Authorization issue",notificationFarmError:"Farming issue",notificationFarmStopped:"Farming stopped",notificationBadgeEnding:"Badge ending soon",notificationPermissionDenied:"Windows did not grant notification permission.",notificationUnavailable:"System notifications are unavailable.",demoProfile:"Not connected",notStarted:"NOT STARTED",running:"RUNNING",categoriesTitle:"Categories",categoriesSubtitle:"Choose Twitch and Kick categories for targeted farming. Category slots follow pinned channels.",categorySearchPlaceholder:"Search Twitch and Kick games and categories...",categorySearchHint:"Enter a game name to search.",categorySearching:"Searching categories...",categorySearchEmpty:"No categories found.",categorySearchUnavailable:"Connect Twitch or Kick to search categories.",categorySearchError:"Category search failed.",selectedCategories:"Categories to farm",noSelectedCategories:"No categories selected yet.",addCategory:"Add / farm category",addedCategory:"Added",removeCategory:"Remove",enableCategory:"Enable",disableCategory:"Disable",categoryViewers:"viewers",categoryStreams:"streams",categoryEnabled:"Enabled",categoryDisabled:"Disabled",categoryFarmLocked:"Stop farming before changing categories.",channelsTitle:"Farming",channelsSubtitle:"Real Twitch and Kick streams, farming and Drops through the Rust backend.",addChannel:"Add channel",startFarm:"Start farming",stopFarm:"Stop farming",activeFarm:"ACTIVE FARMING NOW",waitingForChannel:"Waiting for a channel",channelList:"Channel list",reorderHint:"Select two cards in order to swap them.",moveSelected:"Selected @{login}. Choose the second card.",moveCancelled:"Selection cancelled.",toastMoveBlocked:"The channel list is locked while farming. Stop farming first.",farmSettingsBlocked:"Stop farming to change this setting.",noRewards:"No rewards yet.",noEvents:"No events yet.",noChannelsFound:"No channels match this search.",kickNotConnected:"NOT CONNECTED",kickApiError:"API ERROR",loadingChannel:"Loading...",slotLabel:"SLOT",watchingBadge:"WATCHING",acceptedBadge:"CREDITED",errorBadge:"ISSUE",queueTooltip:"The live channel is waiting for an available viewing slot.",kickAuthTooltip:"Connect your Kick account in Settings to check live status.",openChannel:"Open channel",moveCard:"Move",priority:"Priority",priorityOnTitle:"Remove priority",priorityOffTitle:"Pin as priority",priorityEnabled:"Channel pinned as priority.",priorityDisabled:"Channel priority removed.",priorityFarmLocked:"Stop farming to change channel priority.",priorityWaiting:"OFFLINE · WAITING FOR STREAM",recentRewards:"Recent rewards",recentEvents:"Events",dropsTitle:"Drops inventory",dropsSubtitle:"Free Twitch global badges from Stream Database.",streamDbTitle:"Free Twitch global badges",streamDbRefresh:"Check database",streamDbAutoCheck:"Auto-check",streamDbAutoEnabled:"Automatic checks enabled.",streamDbAutoDisabled:"Automatic checks disabled.",streamDbAutoTitleOn:"Background updates every 25 minutes.",streamDbAutoTitleOff:"Enable background updates every 25 minutes.",streamDbNewBadgesToast:"New free badges: {badges}",streamDbLoading:"Updating Stream Database…",streamDbLastUpdated:"Stream Database source · updated",streamDbNoBadges:"No free active badges remain to be earned on this Twitch account.",streamDbConnect:"Connect Twitch to compare badges already earned.",streamDbFarmQueued:"Queued for farming",streamDbFarmAvailable:"Available",streamDbFarmEnded:"Ended",streamDbFarmOwned:"Received",streamDbFarmUpcoming:"Upcoming",streamDbFarmConditions:"Conditions",streamDbFarmEnable:"Farm",streamDbFarmDisable:"Disable farming",streamDbFarmActive:"Farming",streamDbOpenBadge:"Open badge page",streamDbFarmPriorityBlocked:"Slots are held by hard priority channels",streamDbFarmWaiting:"Target slot · waiting for a matching live stream",streamDbChannelTarget:"Channel",streamDbCategoryTarget:"Game",streamDbAnyTarget:"Any live stream",streamDbDuration:"Watch time",streamDbEnds:"Ends",streamDbProgressTracked:"tracked by RewardDock",streamDbErrorTitle:"Could not retrieve or parse Stream Database data",streamDbRetry:"Retry check",streamDbNeedsPrerequisite:"Earn this first: {badges}",streamDbUnsupported:"This objective has no measurable watch time, so automatic farming is unavailable.",activeCampaigns:"ACTIVE CAMPAIGNS",rewardsProgress:"REWARDS IN PROGRESS",lastUpdate:"LAST UPDATED",activeDrops:"Active Drops",allCampaigns:"All campaigns",refreshCampaigns:"Refresh campaigns",mockDropsStatus:"Campaign data is loaded from the Twitch inventory.",followersTitle:"Followers",followersSubtitle:"Follows for connected Twitch and Kick accounts.",refresh:"Refresh",followerPlaceholder:"Twitch or Kick login",add:"Add",followersDemo:"Twitch and Kick follows",settingsTitle:"Settings",settingsSubtitle:"Farming behavior and application maintenance settings.",twitchAccount:"TWITCH ACCOUNT",accountConnect:"Connection and saved session.",connectedDemo:"NOT CONNECTED",twitchLogin:"Twitch login",connect:"Connect",disconnect:"Disconnect account",kickAccount:"KICK ACCOUNT",kickConnect:"Connect Kick to load your profile, follows, farming status and Drops.",kickConnectedDemo:"KICK NOT CONNECTED",disconnectKick:"Disconnect Kick",farmActions:"FARMING ACTIONS",farmActionsDesc:"Enable only the automated actions you need.",autoDrops:"Automatically collect Drops",autoKickRewards:"Automatically claim Kick cases",autoMoments:"Collect Moments",followRaids:"Follow raids",streaks:"Collect watch streaks",makePredictions:"Automatically place prediction bets",updates:"UPDATES",updatesDesc:"Application version information.",latestVersion:"The latest version is installed.",check:"Check",install:"Install",appOptions:"APPLICATION",appOptionsDesc:"Window behavior and local interface preferences.",interfaceLanguage:"Interface language",autoStart:"Start farming automatically",autoStartWindows:"Start RewardDock with Windows",notificationsEnabled:"Enable Windows notifications",notificationsDescription:"Windows notifications also work while RewardDock is minimized to the system tray.",notificationEvents:"Choose which events trigger notifications",notifyNewBadges:"New Stream Database badges",notifyRewards:"Channel Points earned",notifyKickRewards:"Kick rewards available",notifyAuthErrors:"Authorization issues",notifyFarmErrors:"Farming and connection errors",notifyFarmStopped:"Farming stopped",notifyDropsEnding:"Badges ending soon",avatarCache:"Avatar cache",currencyCache:"Currency cache",refreshCurrency:"Refresh currencies",saveSettings:"Save settings",betsTitle:"Predictions settings",betsSubtitle:"Automatic bets and participant filters.",presets:"PRESETS",presetName:"Preset name",save:"Save",delete:"Delete",strategyLimits:"STRATEGY AND LIMITS",betParams:"Main betting parameters.",strategy:"Strategy",balancePercent:"Balance percentage",percentGap:"Percentage gap",maxPoints:"Maximum points",minPoints:"Minimum points",delay:"Delay",delayMode:"Delay timing",stealthMode:"Stealth mode",participantFilters:"PARTICIPANT FILTERS",participantFiltersDesc:"A bet is placed only when the condition matches.",enableFilter:"Enable filter",metric:"Metric",condition:"Condition",value:"Value",saveBets:"Save prediction settings",logsTitle:"Events and log",logsSubtitle:"Important events and technical farming log.",filterText:"Filter text...",clearLog:"Clear log",openLogsFolder:"Open logs folder",aboutTitle:"About",aboutSubtitle:"RewardDock supports Twitch and Kick point farming and Drops.",aboutRuntime:"Rust + Tauri v2 · Twitch + Kick",openRepository:"Open GitHub repository",aboutBackendStatus:"Account connections, streams, points, Drops, follows and predictions are handled by the Rust backend.",tutorialLabel:"INTERACTIVE TUTORIAL",tutorialTitleCard:"Explore the interface",tutorialDescriptionCard:"Six short steps covering the main application sections.",startTutorial:"Start tutorial",skip:"Skip",next:"Next",finish:"Finish",live:"LIVE",offline:"OFFLINE",viewers:"viewers",points:"points",watchDrop:"WATCH DROP",received:"RECEIVED",progress:"IN PROGRESS",queued:"QUEUED",slotWatching:"WATCHING",slotEmpty:"SLOT AVAILABLE",added:"Added",addToChannels:"Add to channels",addedLabel:"Added",allLevels:"All levels",important:"INFO / Important",twitch:"TWITCH",kick:"KICK",confirmRemove:"Remove channel?",removeText:"The channel will be removed from the farming list.",cancel:"Cancel",remove:"Remove",editChannel:"Edit channel",saveChanges:"Save",channelName:"Channel name",addChannelsTitle:"Add channels",addChannelsText:"Enter Twitch logins, twitch.tv links, kick:slug values or kick.com links, one per line.",channelInputHint:"For example: shroud\\nxqc\\nsummit1g",addSelected:"Add selected",tutorialSteps:["Add channels","Two active slots and rotation","Target Drops farming","Automation settings","Prediction auto-bets","Ready to start"],tutorialDescriptions:["Add Twitch channels with the Add channel button or from your follows on the Followers tab.","The app automatically selects up to two live channels for viewing slots and rotates through the priority list.","The Drops tab shows campaign rewards and real progress from your Twitch inventory.","The Settings tab contains farming actions and application behavior.","Prediction settings include a strategy, limits, delay and participant filters.","You now know the main sections. Press Start farming on the Farming tab to begin."],toastFarmStarted:"Twitch farming started.",toastFarmStopped:"Twitch farming stopped.",toastStreamBadgeFarmEnabled:"Badge farming enabled.",toastStreamBadgeFarmDisabled:"Badge farming disabled.",toastAdded:"Channel added.",toastRemoved:"Channel removed.",toastSaved:"Settings saved.",toastUpdated:"Twitch data refreshed.",toastNoChannels:"No channels to add.",toastTarget:"Campaign selected for target farming.",toastMove:"Select a second card to swap channel order.",toastMoved:"Channel order updated.",toastDemo:"This feature is unavailable.",toastLogsCleared:"Log cleared.",claim:"Claim",dropClaimed:"Reward claimed.",noDrops:"No active Twitch Drops.",connectForDrops:"Connect Twitch to load Drops.",noFollowers:"No Twitch follows found.",connectForFollowers:"Connect Twitch to load followers.",platform:"PLATFORM",dropFocus:"FARM CAMPAIGN",focusOn:"Clear focus",clearFocus:"Clear focus",onAir:"LIVE",away:"OFFLINE",refreshing:"Twitch state refreshed."
 }
 };
 
@@ -58,7 +59,8 @@ language:localStorage.getItem("tf-language") || "ru",
 twitchBadges:[],kickBadges:[],
 watchRotation:{online_count:0,can_rotate:false,all_online_in_slots:false,deadline_unix:0},
 priorityChannels:[],
-streamDatabaseBadges:[],streamDatabaseError:"",streamDatabaseUpdatedAt:0,streamDatabaseRefreshing:false,streamDatabaseNextCheckAt:0,streamDatabaseLastUpdatedSeen:-1,streamDatabaseLastRefreshing:false,streamDatabaseTimerId:null,
+streamDatabaseBadges:[],streamDatabaseError:"",streamDatabaseUpdatedAt:0,streamDatabaseRefreshing:false,streamDatabaseNextCheckAt:0,streamDatabaseLastUpdatedSeen:-1,streamDatabaseLastRefreshing:false,streamDatabaseTimerId:null,notificationEndTimerId:null,notificationDropsNotified:{},
+history:{year:0,month:0,selectedDate:"",events:[],days:{},images:{},loading:false,totalEvents:0,totalPoints:0,requestId:0},
 statusText:"",
 renderCache:{channels:"",followers:"",drops:"",slots:"",feeds:"",logs:"",categories:""},dataSignatures:{followers:"",logs:""},followersRevision:0,sortedFollowersRevision:-1,sortedFollowers:[],followersVisibleCount:60,followerQueryKey:null,logsRevision:0,logsVisibleCount:200,logsFilterKey:null,lockNoticeAt:0,lastRuntimeChannelSignature:"",
 channels:[],followers:[],categories:[],categoryWatchSlot:null,kickCategoryWatchSlot:null,categorySearchResults:[],categorySearchLoading:false,categorySearchError:"",categorySearchTimer:null,categorySearchSequence:0,slots:[null,null],kickSlots:[null,null],watchSlots:[],
@@ -199,16 +201,116 @@ grid.querySelectorAll("img").forEach(image => image.addEventListener("error",() 
 });
 }
 
+async function requestWindowsNotificationPermission() {
+const api = window.__TAURI__ && window.__TAURI__.notification;
+if (!api || !api.isPermissionGranted || !api.requestPermission) return false;
+try {
+let granted = await api.isPermissionGranted();
+if (!granted) granted = (await api.requestPermission()) === "granted";
+return Boolean(granted);
+} catch (error) {
+return false;
+}
+}
+
+async function sendWindowsNotification(title,body) {
+const api = window.__TAURI__ && window.__TAURI__.notification;
+if (!api || !api.sendNotification || !state.appSettings.notifications_enabled) return false;
+try {
+if (!(await api.isPermissionGranted())) return false;
+api.sendNotification({title:String(title || "RewardDock"),body:String(body || "")});
+return true;
+} catch (error) {
+return false;
+}
+}
+
+function handleWindowsEventNotification(item) {
+if (!state.appSettings.notifications_enabled) return;
+const message = String(item && item.message || "");
+const lower = message.toLowerCase();
+const level = String(item && item.level || "INFO").toUpperCase();
+const stopped = lower.includes("остановка twitch-") || lower.includes("фарм остановлен") || lower.includes("farming stopped");
+const authProblem = /401|403|авторизац|токен|unauthorized|authentication|auth failed/.test(lower);
+const farmProblem = level === "ERROR" || (level === "WARNING" && /ошибка|не удалось|failed|watch_status|connection|соединен|ограничен|timeout/.test(lower));
+if (authProblem && state.appSettings.notify_auth_errors !== false) {
+sendWindowsNotification(T("notificationAppTitle"),T("notificationAuthError") + ": " + message);
+} else if (stopped && state.appSettings.notify_farm_stopped !== false) {
+sendWindowsNotification(T("notificationAppTitle"),T("notificationFarmStopped") + ": " + message);
+} else if (farmProblem && state.appSettings.notify_farm_errors !== false) {
+sendWindowsNotification(T("notificationAppTitle"),T("notificationFarmError") + ": " + message);
+}
+}
+
+function checkBadgeEndingNotifications() {
+if (!state.appSettings.notifications_enabled || state.appSettings.notify_drops_ending === false) return;
+const now = Math.floor(Date.now() / 1000);
+(state.streamDatabaseBadges || []).forEach(badge => {
+const id = String(badge.id || "");
+const endsAt = Number(badge.ends_at || 0);
+if (!id || !endsAt || endsAt <= now || endsAt - now > 86400 || state.notificationDropsNotified[id]) return;
+state.notificationDropsNotified[id] = true;
+const title = String(badge.title || "Twitch badge");
+const remainingHours = Math.max(1,Math.ceil((endsAt - now) / 3600));
+sendWindowsNotification(T("notificationAppTitle"),T("notificationBadgeEnding") + ": " + title + " · " + remainingHours + " " + T("hourAbbr"));
+});
+}
+
+async function syncWindowsAutostart() {
+const api = window.__TAURI__ && window.__TAURI__.autostart;
+if (!api || !api.isEnabled || !api.enable || !api.disable) return;
+try {
+const desired = Boolean(state.appSettings.auto_start_with_windows);
+const enabled = await api.isEnabled();
+if (enabled !== desired) {
+if (desired) await api.enable();
+else await api.disable();
+}
+} catch (error) {
+showToast(String(error));
+}
+}
+
+function renderNotificationSettings() {
+const master = document.getElementById("settingNotificationsEnabled");
+const panel = document.getElementById("notificationOptions");
+if (!master || !panel) return;
+const settings = state.appSettings || {};
+if (!isControlInteracting(master)) master.checked = Boolean(settings.notifications_enabled);
+panel.hidden = !master.checked;
+const ids = {
+notify_new_badges:"notifyNewBadges",
+notify_rewards:"notifyRewards",
+notify_kick_rewards:"notifyKickRewards",
+notify_auth_errors:"notifyAuthErrors",
+notify_farm_errors:"notifyFarmErrors",
+notify_farm_stopped:"notifyFarmStopped",
+notify_drops_ending:"notifyDropsEnding"
+};
+Object.entries(ids).forEach(([key,id]) => {
+const input = document.getElementById(id);
+if (input && !isControlInteracting(input)) input.checked = settings[key] !== false;
+});
+const autostart = document.getElementById("settingAutoStartWindows");
+if (autostart && !isControlInteracting(autostart)) autostart.checked = Boolean(settings.auto_start_with_windows);
+}
+
 function setKickRewardsState(payload) {
 const data = payload || {};
 const challenges = Array.isArray(data.challenges) ? data.challenges : [];
 const updatedAt = Number(data.updated_at || 0);
+const previousClaimable = new Set(state.kickRewards.filter(item => String(item.status || item.claim_status || "").toLowerCase() === "claimable").map(item => String(item.id || "")));
+const hadPreviousRewards = state.kickRewardsUpdatedAt > 0 || state.kickRewards.length > 0;
 const sameChallenges = JSON.stringify(state.kickRewards) === JSON.stringify(challenges);
 const synchronizeTimers = !data.error && (!sameChallenges || updatedAt !== state.kickRewardsUpdatedAt);
 state.kickRewards = challenges;
 state.kickRewardsAvailable = Boolean(data.available);
 state.kickRewardsError = String(data.error || "");
 state.kickRewardsUpdatedAt = updatedAt;
+const newClaimable = challenges.filter(item => String(item.status || item.claim_status || "").toLowerCase() === "claimable" && !previousClaimable.has(String(item.id || "")));
+if (hadPreviousRewards && newClaimable.length && state.appSettings.notifications_enabled && state.appSettings.notify_kick_rewards !== false) {
+sendWindowsNotification(T("notificationAppTitle"),T("notificationKickReward") + ": " + newClaimable.map(item => String(item.name || item.title || "Kick Rewards")).slice(0,3).join(", "));
+}
 if (synchronizeTimers) {
 const now = Date.now();
 state.kickRewardTimers = {};
@@ -650,8 +752,9 @@ const settingLanguage = document.getElementById("settingsLanguage");
 if (settingLanguage && !state.settingsSavePending && !isControlInteracting(settingLanguage)) settingLanguage.value = state.language;
 const optionIds = {claim_drops:"optionClaimDrops",claim_moments:"optionClaimMoments",follow_raid:"optionFollowRaids",watch_streak:"optionWatchStreaks",make_predictions:"optionMakePredictions"};
 Object.entries(optionIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = state.options[key] !== false;});
-const appIds = {auto_start_farm:"settingAutoStart",auto_claim_kick_rewards:"settingAutoClaimKickRewards"};
-Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = Boolean(state.appSettings[key]);});
+const appIds = {auto_start_farm:"settingAutoStart",auto_claim_kick_rewards:"settingAutoClaimKickRewards",auto_start_with_windows:"settingAutoStartWindows",notifications_enabled:"settingNotificationsEnabled",notify_new_badges:"notifyNewBadges",notify_rewards:"notifyRewards",notify_kick_rewards:"notifyKickRewards",notify_auth_errors:"notifyAuthErrors",notify_farm_errors:"notifyFarmErrors",notify_farm_stopped:"notifyFarmStopped",notify_drops_ending:"notifyDropsEnding"};
+Object.entries(appIds).forEach(([key,id]) => {const element = document.getElementById(id); if (element && !state.settingsSavePending && !isControlInteracting(element)) element.checked = key.startsWith("notify_") ? state.appSettings[key] !== false : Boolean(state.appSettings[key]);});
+renderNotificationSettings();
 const pointsTotal = document.getElementById("pointsTotal");
 if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
 if (document.getElementById("page-bets").classList.contains("active")) renderBetSettings();
@@ -735,6 +838,7 @@ if (delta.custom_presets) state.customPresets = delta.custom_presets;
 if (delta.selected_preset) state.selectedPreset = delta.selected_preset;
 if (delta.language && !isControlInteracting(document.getElementById("settingsLanguage")) && !isControlInteracting(document.getElementById("languageSelect"))) state.language = delta.language;
 }
+renderNotificationSettings();
 const pointsTotal = document.getElementById("pointsTotal");
 if (pointsTotal) pointsTotal.textContent = state.language === "ru" ? "+" + money(state.gainedTotal) + " очков" : "+" + money(state.gainedTotal) + " points";
 const profile = state.accountProfile || {};
@@ -968,6 +1072,9 @@ await window.__TAURI__.event.listen("stream-database-new-badges",event => {
 const payload = event.payload || {};
 const badges = Array.isArray(payload.badges) ? payload.badges.filter(Boolean) : [];
 if (badges.length) showToast(T("streamDbNewBadgesToast").replace("{badges}",badges.join(", ")));
+if (payload.initialized && badges.length && state.appSettings.notifications_enabled && state.appSettings.notify_new_badges !== false) {
+sendWindowsNotification(T("notificationAppTitle"),T("notificationNewBadge") + ": " + badges.slice(0,4).join(", "));
+}
 });
 await window.__TAURI__.event.listen("avatar-cache-updated",event => {
 const images = Array.isArray(event.payload) ? event.payload : [];
@@ -1011,6 +1118,7 @@ if (images.length) {state.renderCache.feeds = "";renderFeeds();}
 
 await window.__TAURI__.event.listen("twitch-event",event => {
 const item = event.payload || {};
+handleWindowsEventNotification(item);
 const log = {time:item.time || new Date().toLocaleTimeString("en-GB",{hour12:false}),level:item.level || "INFO",message:String(item.message || "")};
 state.logs = [...state.logs.slice(-499),log];
 state.logsRevision += 1;
@@ -1024,10 +1132,14 @@ await window.__TAURI__.event.listen("twitch-reward",event => {
 const item = event.payload;
 if (!item) return;
 state.rewards = [...state.rewards.slice(-99),item];
+if (state.appSettings.notifications_enabled && state.appSettings.notify_rewards !== false) sendWindowsNotification(T("notificationAppTitle"),T("notificationReward") + ": " + String(item.description || item.title || ""));
 renderFeeds();
 });
 }
 await pullBackendState();
+await syncWindowsAutostart();
+checkBadgeEndingNotifications();
+if (!state.notificationEndTimerId) state.notificationEndTimerId = window.setInterval(checkBadgeEndingNotifications,900000);
 state.statePollId = window.setInterval(pullRuntimeState,15000);
 }
 function applyIcons() {
@@ -1063,6 +1175,8 @@ renderFeeds();
 renderCategories();
 renderHelp();
 renderKickRewards();
+if (document.getElementById("page-history").classList.contains("active")) renderHistory();
+renderNotificationSettings();
 }
 
 function setLanguage(language) {
@@ -1443,6 +1557,9 @@ const target = channels.length
 const prerequisiteTitles = Array.isArray(badge.prerequisite_titles) ? badge.prerequisite_titles : [];
 const minutes = Number(badge.minutes_required || 0);
 const duration = minutes ? minutes + " мин." : "—";
+const watched = Number(badge.owned ? minutes : badge.minutes_watched || 0);
+const percent = minutes ? Math.max(0,Math.min(100,Number(badge.progress_percent ?? Math.round(watched / minutes * 100)))) : 0;
+const progress = minutes ? '<div class="stream-badge-progress"><div class="stream-badge-progress-heading"><span>' + escapeHTML(T("streamDbProgress")) + '</span><strong>' + escapeHTML(Math.min(watched,minutes)) + ' / ' + escapeHTML(minutes) + ' мин. · ' + percent + '%</strong></div><div class="stream-badge-progress-track"><span style="width:' + percent + '%"></span></div></div>' : "";
 const ends = Number(badge.ends_at || 0) > 0
 ? new Date(Number(badge.ends_at) * 1000).toLocaleString(state.language === "ru" ? "ru-RU" : "en-US")
 : "—";
@@ -1476,7 +1593,7 @@ const farmButton = canFarm
 : "";
 const openButton = '<button class="stream-badge-open-button" data-stream-badge-open data-badge-url="' + escapeHTML(badge.detail_url || "") + '" aria-label="' + escapeHTML(T("streamDbOpenBadge")) + '" title="' + escapeHTML(T("streamDbOpenBadge")) + '"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2h5v5M14 2 7 9M12 9v4a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 const prerequisiteMeta = prerequisiteTitles.length ? '<span>' + escapeHTML(T("streamDbNeedsPrerequisite").replace("{badges}",prerequisiteTitles.join(", "))) + '</span>' : "";
-return '<article class="stream-badge-card"><div class="stream-badge-art">' + image + '</div><div class="stream-badge-content"><div class="stream-badge-top"><strong>' + escapeHTML(badge.title || "") + '</strong><span class="stream-badge-status ' + statusClass + '">' + escapeHTML(statusText) + '</span></div><p>' + escapeHTML(badge.objective || badge.description || "") + '</p><div class="stream-badge-meta"><span>' + escapeHTML(target) + '</span><span>' + T("streamDbDuration") + ': ' + escapeHTML(duration) + '</span><span>' + T("streamDbEnds") + ': ' + escapeHTML(ends) + '</span>' + prerequisiteMeta + '</div><div class="stream-badge-actions">' + farmButton + openButton + '</div></div></article>';
+return '<article class="stream-badge-card"><div class="stream-badge-art">' + image + '</div><div class="stream-badge-content"><div class="stream-badge-top"><strong>' + escapeHTML(badge.title || "") + '</strong><span class="stream-badge-status ' + statusClass + '">' + escapeHTML(statusText) + '</span></div><p>' + escapeHTML(badge.objective || badge.description || "") + '</p><div class="stream-badge-meta"><span>' + escapeHTML(target) + '</span><span>' + T("streamDbDuration") + ': ' + escapeHTML(duration) + '</span><span>' + T("streamDbEnds") + ': ' + escapeHTML(ends) + '</span>' + prerequisiteMeta + '</div>' + progress + '<div class="stream-badge-actions">' + farmButton + openButton + '</div></div></article>';
 }).join("");
 if (!badges.length) grid.innerHTML = '<div class="empty-state">' + T(state.authenticated ? "streamDbNoBadges" : "streamDbConnect") + '</div>';
 grid.querySelectorAll("img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
@@ -1600,6 +1717,126 @@ renderFollowers();
 });
 pagination.appendChild(button);
 }
+}
+
+function historyDateKey(date) {
+return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+}
+
+function historyDateFromKey(value) {
+return new Date(String(value || "") + "T00:00:00");
+}
+
+async function loadHistoryMonth(year,month,selectedDate = "") {
+const normalized = new Date(Number(year),Number(month) - 1,1);
+const targetYear = normalized.getFullYear();
+const targetMonth = normalized.getMonth() + 1;
+const requestId = ++state.history.requestId;
+state.history.year = targetYear;
+state.history.month = targetMonth;
+state.history.loading = true;
+state.history.events = [];
+state.history.days = {};
+state.history.images = {};
+renderHistory();
+try {
+const data = await invokeBackend("get_history_month",{year:targetYear,month:targetMonth});
+if (requestId !== state.history.requestId) return;
+state.history.events = Array.isArray(data.events) ? data.events : [];
+state.history.days = data.days && typeof data.days === "object" ? data.days : {};
+state.history.images = data.images && typeof data.images === "object" ? data.images : {};
+state.history.totalEvents = Number(data.total_events || state.history.events.length);
+state.history.totalPoints = Number(data.total_points || 0);
+const prefix = targetYear + "-" + String(targetMonth).padStart(2,"0") + "-";
+let chosen = String(selectedDate || "");
+if (!chosen.startsWith(prefix)) {
+const today = new Date();
+if (today.getFullYear() === targetYear && today.getMonth() + 1 === targetMonth) chosen = historyDateKey(today);
+else chosen = Object.keys(state.history.days).sort()[0] || prefix + "01";
+}
+state.history.selectedDate = chosen;
+state.history.loading = false;
+renderHistory();
+} catch (error) {
+if (requestId !== state.history.requestId) return;
+state.history.loading = false;
+state.history.events = [];
+state.history.days = {};
+state.history.images = {};
+renderHistory();
+showToast(T("historyLoadError") + " " + String(error));
+}
+}
+
+function renderHistory() {
+const page = document.getElementById("page-history");
+if (!page || !page.classList.contains("active")) return;
+const history = state.history;
+const year = history.year || new Date().getFullYear();
+const month = history.month || new Date().getMonth() + 1;
+const locale = state.language === "ru" ? "ru-RU" : "en-US";
+const monthLabel = document.getElementById("historyMonthLabel");
+if (monthLabel) monthLabel.textContent = new Date(year,month - 1,1).toLocaleDateString(locale,{month:"long",year:"numeric"});
+const totalEvents = document.getElementById("historyMonthEvents");
+const totalPoints = document.getElementById("historyMonthPoints");
+const activeDays = document.getElementById("historyActiveDays");
+if (totalEvents) totalEvents.textContent = money(history.totalEvents || 0);
+if (totalPoints) totalPoints.textContent = money(history.totalPoints || 0);
+if (activeDays) activeDays.textContent = money(Object.keys(history.days || {}).length);
+const weekdays = state.language === "ru" ? ["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"] : ["MON","TUE","WED","THU","FRI","SAT","SUN"];
+document.getElementById("historyWeekdays").innerHTML = weekdays.map(day => '<span>' + day + '</span>').join("");
+const grid = document.getElementById("historyCalendarGrid");
+const firstOffset = (new Date(year,month - 1,1).getDay() + 6) % 7;
+const daysInMonth = new Date(year,month,0).getDate();
+const cells = [];
+for (let index = 0; index < firstOffset; index++) cells.push('<span class="history-calendar-blank"></span>');
+const todayKey = historyDateKey(new Date());
+for (let day = 1; day <= daysInMonth; day++) {
+const key = year + "-" + String(month).padStart(2,"0") + "-" + String(day).padStart(2,"0");
+const summary = history.days[key] || {};
+const count = Number(summary.count || 0);
+const points = Number(summary.points || 0);
+const classes = ["history-day"];
+if (count) classes.push("has-activity");
+if (key === history.selectedDate) classes.push("selected");
+if (key === todayKey) classes.push("is-today");
+const detail = count ? (points ? "+" + money(points) : money(count) + " ·") : "";
+cells.push('<button type="button" class="' + classes.join(" ") + '" data-history-day="' + key + '" aria-label="' + key + ', ' + money(count) + '"><span class="history-day-number">' + day + '</span><span class="history-day-meta">' + escapeHTML(detail) + '</span></button>');
+}
+while (cells.length % 7) cells.push('<span class="history-calendar-blank"></span>');
+grid.innerHTML = cells.join("");
+const selected = history.selectedDate || year + "-" + String(month).padStart(2,"0") + "-01";
+const selectedHeading = document.getElementById("historySelectedDate");
+if (selectedHeading) selectedHeading.textContent = historyDateFromKey(selected).toLocaleDateString(locale,{day:"numeric",month:"long",year:"numeric"});
+const selectedEvents = history.events.filter(item => item.date === selected).slice().sort((a,b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+const dayCount = document.getElementById("historyDayCount");
+if (dayCount) dayCount.textContent = money(selectedEvents.length);
+const output = document.getElementById("historyEventsList");
+if (history.loading) {
+output.innerHTML = '<div class="history-empty">' + escapeHTML(T("historyLoading")) + '</div>';
+return;
+}
+if (!selectedEvents.length) {
+output.innerHTML = '<div class="history-empty">' + escapeHTML(Object.keys(history.days).length ? T("historyNoActivity") : T("historyEmptyMonth")) + '</div>';
+return;
+}
+output.innerHTML = selectedEvents.map(item => {
+const kind = String(item.kind || "event").replace(/[^a-z_-]/gi,"");
+const imageUrl = history.images[String(item.image_key || "")] || item.image_url || "";
+const image = imageUrl ? '<img src="' + escapeHTML(imageUrl) + '" alt="" loading="lazy">' : '<span>' + escapeHTML(kind === "badge" ? "✦" : kind === "reward" ? "◈" : kind === "error" ? "!" : "•") + '</span>';
+const title = String(item.title || T(kind === "badge" ? "historyBadge" : kind === "reward" ? "historyReward" : kind === "kick_reward" ? "historyKickReward" : kind === "farm" ? "historyFarm" : kind === "error" ? "historyError" : "historyEvent"));
+const message = String(item.message || "");
+const time = String(item.time || (Number(item.timestamp || 0) ? new Date(Number(item.timestamp) * 1000).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit",second:"2-digit"}) : ""));
+const points = Number(item.points || 0);
+const meta = [time,points ? "+" + money(points) + " " + T("historyPoints") : "",item.channel ? String(item.channel) : ""].filter(Boolean).join(" · ");
+return '<article class="history-event-card ' + kind + '"><div class="history-event-image">' + image + '</div><div class="history-event-copy"><strong>' + escapeHTML(title) + '</strong><span class="history-event-meta">' + escapeHTML(meta) + '</span><p>' + escapeHTML(message) + '</p></div></article>';
+}).join("");
+output.querySelectorAll("img").forEach(image => image.addEventListener("error",() => {image.style.display = "none";},{once:true}));
+}
+
+function shiftHistoryMonth(offset) {
+const date = new Date(state.history.year || new Date().getFullYear(),(state.history.month || new Date().getMonth() + 1) - 1 + offset,1);
+loadHistoryMonth(date.getFullYear(),date.getMonth() + 1,"");
 }
 
 function renderLogs() {
@@ -1763,6 +2000,10 @@ document.querySelectorAll(".nav-button").forEach(button => button.classList.togg
 if (page === "channels") {renderChannels();renderSlots();renderFeeds();}
 if (page === "drops") renderDrops();
 if (page === "followers") renderFollowers();
+if (page === "history") {
+const now = new Date();
+loadHistoryMonth(state.history.year || now.getFullYear(),state.history.month || now.getMonth() + 1,state.history.selectedDate || historyDateKey(now));
+}
 if (page === "categories") renderCategories();
 if (page === "accounts") {renderAccountAvatars();renderAccountBadges();renderKickRewards();refreshKickRewards();}
 if (page === "logs") renderLogs();
@@ -1950,8 +2191,17 @@ make_predictions:document.getElementById("optionMakePredictions").checked
 };
 const appSettings = {
 auto_start_farm:document.getElementById("settingAutoStart").checked,
+auto_start_with_windows:document.getElementById("settingAutoStartWindows").checked,
 auto_claim_kick_rewards:document.getElementById("settingAutoClaimKickRewards").checked,
-auto_check_stream_database:Boolean(state.appSettings.auto_check_stream_database)
+auto_check_stream_database:Boolean(state.appSettings.auto_check_stream_database),
+notifications_enabled:document.getElementById("settingNotificationsEnabled").checked,
+notify_new_badges:document.getElementById("notifyNewBadges").checked,
+notify_rewards:document.getElementById("notifyRewards").checked,
+notify_kick_rewards:document.getElementById("notifyKickRewards").checked,
+notify_auth_errors:document.getElementById("notifyAuthErrors").checked,
+notify_farm_errors:document.getElementById("notifyFarmErrors").checked,
+notify_farm_stopped:document.getElementById("notifyFarmStopped").checked,
+notify_drops_ending:document.getElementById("notifyDropsEnding").checked
 };
 const input = {
 options,
@@ -2115,6 +2365,15 @@ window.addEventListener("resize",updateChannelGridColumns);
 }
 updateChannelGridColumns();
 document.querySelectorAll(".nav-button").forEach(button => button.addEventListener("click",() => showPage(button.dataset.page)));
+document.getElementById("historyPrevMonth").addEventListener("click",() => shiftHistoryMonth(-1));
+document.getElementById("historyNextMonth").addEventListener("click",() => shiftHistoryMonth(1));
+document.getElementById("historyToday").addEventListener("click",() => {const now = new Date();loadHistoryMonth(now.getFullYear(),now.getMonth() + 1,historyDateKey(now));});
+document.getElementById("historyCalendarGrid").addEventListener("click",event => {
+const button = event.target.closest("[data-history-day]");
+if (!button) return;
+state.history.selectedDate = button.dataset.historyDay;
+renderHistory();
+});
 const helpContent = document.getElementById("helpContent");
 helpContent.addEventListener("click",event => {
 const topicButton = event.target.closest("[data-help-filter]");
@@ -2184,8 +2443,40 @@ document.getElementById("startTutorial").addEventListener("click",tutorialStart)
 document.getElementById("nextTutorial").addEventListener("click",advanceTutorial);
 document.getElementById("skipTutorial").addEventListener("click",endTutorial);
 document.querySelectorAll("#page-settings .switch-row input").forEach(input => input.addEventListener("change",() => {
+if (input.id === "settingAutoStartWindows" || input.id === "settingNotificationsEnabled") return;
 scheduleSettingsSave(false);
 }));
+document.getElementById("settingNotificationsEnabled").addEventListener("change",async event => {
+const input = event.currentTarget;
+const enabled = input.checked;
+if (enabled && !(await requestWindowsNotificationPermission())) {
+input.checked = false;
+state.appSettings = {...state.appSettings,notifications_enabled:false};
+renderNotificationSettings();
+showToast(T("notificationPermissionDenied"));
+return;
+}
+state.appSettings = {...state.appSettings,notifications_enabled:enabled};
+renderNotificationSettings();
+scheduleSettingsSave(false);
+});
+document.querySelectorAll("#notificationOptions input").forEach(input => input.addEventListener("change",() => scheduleSettingsSave(false)));
+document.getElementById("settingAutoStartWindows").addEventListener("change",async event => {
+const input = event.currentTarget;
+const enabled = input.checked;
+const api = window.__TAURI__ && window.__TAURI__.autostart;
+try {
+if (!api) throw new Error(T("notificationUnavailable"));
+if (enabled) await api.enable();
+else await api.disable();
+state.appSettings = {...state.appSettings,auto_start_with_windows:enabled};
+scheduleSettingsSave(false);
+} catch (error) {
+input.checked = !enabled;
+state.appSettings = {...state.appSettings,auto_start_with_windows:!enabled};
+showToast(String(error));
+}
+});
 const runStreamDatabaseRefresh = async () => {
 if (state.appSettings && state.appSettings.auto_check_stream_database) return;
 const buttons = ["refreshStreamDatabase","retryStreamDatabase"].map(id => document.getElementById(id)).filter(Boolean);

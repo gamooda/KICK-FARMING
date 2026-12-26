@@ -50,6 +50,9 @@ jobs:
           if ($html.IndexOf('data-page="accounts"') -lt 0 -or $html.IndexOf('data-page="accounts"') -gt $html.IndexOf('data-page="channels"')) { throw "Accounts tab must be the first navigation entry." }
           if ($html -notmatch '<section class="page active" id="page-channels"') { throw "Channels must remain the initial active page." }
           if ($html -notmatch 'id="twitchBadgesGrid"' -or $html -notmatch 'id="kickBadgesGrid"') { throw "Account badge containers are missing." }
+          if ($html -notmatch 'data-page="history"' -or $html -notmatch 'id="historyCalendarGrid"' -or $html -notmatch 'id="historyEventsList"') { throw "Interactive history calendar is missing." }
+          if ($html -notmatch 'id="settingNotificationsEnabled"' -or $html -notmatch 'id="notifyNewBadges"' -or $html -notmatch 'id="settingAutoStartWindows"') { throw "Notification or Windows autostart settings are missing." }
+          if ($html -match 'testNotification|notificationTest') { throw "A test notification control must not be present." }
           $settingsStart = $html.IndexOf('id="page-settings"')
           $settingsEnd = $html.IndexOf('id="page-bets"')
           if ($settingsStart -lt 0 -or $settingsEnd -le $settingsStart) { throw "Settings page boundaries are invalid." }
@@ -59,7 +62,7 @@ jobs:
           $app = Get-Content tauri/src-tauri/src/main.rs -Raw
           if ($app -notmatch 'start_portable_uninstaller' -or $app -notmatch 'mode.*portable') { throw "Portable uninstall command is missing." }
           $uninstaller = Get-Content tauri/src-tauri/scripts/portable-uninstall.ps1 -Raw
-          foreach ($ownedPath in @('RewardDock.exe','config.json','kick.session','.RewardDock.update.zip','.RewardDock.update.exe','cookies','cache','logs')) {
+          foreach ($ownedPath in @('RewardDock.exe','config.json','kick.session','.RewardDock.update.zip','.RewardDock.update.exe','cookies','cache','logs','history')) {
             if (-not $uninstaller.Contains($ownedPath)) { throw "Portable uninstaller does not remove $ownedPath." }
           }
           if ($uninstaller -match 'Remove-Item\s+-LiteralPath\s+\$InstallDir\s+-Recurse') { throw "Portable uninstaller must not recursively delete the entire application folder." }
