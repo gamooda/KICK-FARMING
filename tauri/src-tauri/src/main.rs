@@ -2214,6 +2214,13 @@ impl AppState {
         } else {
             format!("Kick Rewards Hub: получен кейс «{}» ({}){}.", name, case_type, reward_text)
         };
+        if let Err(error) = history::append(
+            json!({"kind":"kick_reward","reward_event":true,"title":name.clone(),"message":format!("Получена награда Kick: {}{}",name,reward_text),"platform":"kick","level":"SUCCESS"}),
+            "",
+            ""
+        ) {
+            logging::write("WARNING", format!("Kick reward history write failed: {}", error));
+        }
         self.log("SUCCESS", message.clone()).await;
         let _ = self.app.emit("app-toast", message);
         Ok(json!({"ok":true,"challenge_id":id,"winner":winner_value}))
@@ -2334,6 +2341,13 @@ impl AppState {
                         }
                     }
                 }
+            }
+            if let Err(error) = history::append(
+                json!({"kind":"kick_reward","reward_event":true,"title":name.clone(),"message":format!("Получена награда Kick: {}{}",name,reward_text),"platform":"kick","level":"SUCCESS"}),
+                "",
+                ""
+            ) {
+                logging::write("WARNING", format!("Kick auto-claim history write failed: {}", error));
             }
             self.emit_kick_rewards().await;
             self.log("SUCCESS", message.clone()).await;
@@ -3083,8 +3097,7 @@ impl AppState {
         logging::write(level, &message);
         let stamp = chrono::Local::now().format("%H:%M:%S").to_string();
         let feed = is_farming_event(&message);
-        let message_lower = message.to_lowercase();
-        let history_record = {
+        {
             let mut inner = self.inner.lock().await;
             inner.logs.push(json!({"time":stamp,"level":level,"message":message}));
             if feed {
@@ -3097,56 +3110,6 @@ impl AppState {
             if inner.events.len() > 100 {
                 let remove = inner.events.len() - 100;
                 inner.events.drain(0..remove);
-            }
-            let serious_warning = level.eq_ignore_ascii_case("ERROR")
-                || (level.eq_ignore_ascii_case("WARNING")
-                    && ["ошибка", "не удалось", "failed", "watch_status", "401", "403", "429", "авторизац", "токен"]
-                        .iter()
-                        .any(|needle| message_lower.contains(needle)));
-            let stopped = message_lower.contains("остановка twitch-") || message_lower.contains("фарм остановлен");
-            let archive_feed = feed && !message_lower.contains("minute-watched") && !message_lower.contains("watch_status");
-            if archive_feed || serious_warning || stopped {
-                let badge = inner.stream_database_badges.iter()
-                    .find(|badge| !badge.title.is_empty() && message_lower.contains(&badge.title.to_lowercase()))
-                    .or_else(|| {
-                        if message_lower.contains("minute-watched") || message_lower.contains("watch_status") {
-                            inner.category_watch_slot.as_ref()
-                                .and_then(|slot| slot.get("badge_id"))
-                                .and_then(Value::as_str)
-                                .and_then(|id| inner.stream_database_badges.iter().find(|badge| badge.id == id))
-                        } else {
-                            None
-                        }
-                    });
-                let badge_title = badge.map(|value| value.title.clone());
-                let image_url = badge.map(|value| value.image_url.clone()).unwrap_or_default();
-                let image_data_url = if image_url.is_empty() { String::new() } else { inner.avatar_cache.get(&image_url).cloned().unwrap_or_default() };
-                let kind = if badge_title.is_some() {
-                    "badge"
-                } else if message_lower.contains("kick rewards hub") || message_lower.contains("награда kick") {
-                    "kick_reward"
-                } else if serious_warning {
-                    "error"
-                } else if message_lower.contains("фарм") {
-                    "farm"
-                } else {
-                    "event"
-                };
-                let title = badge_title.unwrap_or_else(|| match kind {
-                    "kick_reward" => "Награда Kick".to_string(),
-                    "error" => "Ошибка фарма".to_string(),
-                    "farm" if stopped => "Фарм остановлен".to_string(),
-                    "farm" => "Фарм".to_string(),
-                    _ => "Событие".to_string()
-                });
-                Some((json!({"kind":kind,"title":title,"message":message,"level":level,"points":0}), image_url, image_data_url))
-            } else {
-                None
-            }
-        };
-        if let Some((record, image_url, image_data_url)) = history_record {
-            if let Err(error) = history::append(record, &image_url, &image_data_url) {
-                logging::write("WARNING", format!("History write failed: {}", error));
             }
         }
         let _ = self.app.emit("twitch-event", json!({"level":level,"message":message,"time":stamp,"feed":feed}));
@@ -3170,7 +3133,7 @@ impl AppState {
             "time":stamp,
             "kind":"success"
         });
-        let history_record = json!({"kind":"reward","title":"Channel Points","channel":title,"message":description,"points":amount,"platform":"twitch","level":"SUCCESS"});
+        let history_record = json!({"kind":"reward","reward_event":true,"title":"Channel Points","channel":title,"message":description,"points":amount,"points_delta":amount as i64,"platform":"twitch","level":"SUCCESS"});
         if let Err(error) = history::append(history_record, icon_url, &icon_data_url) {
             logging::write("WARNING", format!("History reward write failed: {}", error));
         }
@@ -3908,7 +3871,7 @@ impl AppState {
             let token = inner.token.clone();
             let progress = inner.drops.iter().find_map(|campaign| {
                 campaign.rewards.iter().find(|reward| reward.drop_instance_id == instance_id).map(|reward| {
-                    (reward.minutes_required, reward.minutes_watched, reward.received, reward.name.clone(), campaign.title.clone())
+                    (reward.minutes_required, reward.minutes_watched, reward.received, reward.name.clone(), campaign.title.clone(), reward.image_url.clone())
                 })
             });
             (token, progress)
@@ -3916,7 +3879,7 @@ impl AppState {
         if token.is_empty() {
             return Err("Аккаунт Twitch не подключён.".to_string());
         }
-        let Some((required, watched, received, reward_name, campaign_title)) = progress_state else {
+        let Some((required, watched, received, reward_name, campaign_title, image_url)) = progress_state else {
             return Err("Награда Drops не найдена в актуальном инвентаре.".to_string());
         };
         if received {
@@ -3954,6 +3917,13 @@ impl AppState {
             newly_received
         };
         if newly_received {
+            if let Err(error) = history::append(
+                json!({"kind":"drop","reward_event":true,"title":reward_name.clone(),"message":format!("Получена награда Twitch Drops · {}", campaign_title),"platform":"twitch","level":"SUCCESS"}),
+                &image_url,
+                ""
+            ) {
+                logging::write("WARNING", format!("Drop reward history write failed: {}", error));
+            }
             self.log("SUCCESS", format!("Twitch Drops: claim подтверждён · {} · {}", campaign_title, reward_name)).await;
         }
         let _ = self.persist().await;
@@ -4652,7 +4622,7 @@ impl AppState {
                             }
                             if let Some((title, image_url, image_data_url)) = completed_badge {
                                 if let Err(error) = history::append(
-                                    json!({"kind":"badge","title":title.clone(),"message":format!("Бейдж Stream Database получен: {}", title),"level":"SUCCESS"}),
+                                    json!({"kind":"badge","reward_event":true,"title":title.clone(),"message":format!("Бейдж Stream Database получен: {}", title),"level":"SUCCESS"}),
                                     &image_url,
                                     &image_data_url
                                 ) {
@@ -5804,15 +5774,21 @@ impl AppState {
                 self.log("SUCCESS", format!("Twitch подтвердил ставку прогноза @{} · {}.", login, event_id)).await;
             }
         } else if kind == "prediction-result" {
-            let (login, title, amount, confirmed, result_handled) = {
+            let (login, title, amount, confirmed, result_handled, avatar_url, avatar_data_url) = {
                 let inner = self.inner.lock().await;
-                inner.predictions.get(&event_id).map(|prediction| (
-                    prediction.login.clone(),
-                    prediction.title.clone(),
-                    prediction.decision_amount,
-                    prediction.bet_confirmed,
-                    prediction.result_handled
-                )).unwrap_or_default()
+                inner.predictions.get(&event_id).map(|prediction| {
+                    let avatar_url = inner.profiles.get(&prediction.login).map(|profile| profile.avatar_url.clone()).unwrap_or_default();
+                    let avatar_data_url = inner.avatar_cache.get(&avatar_url).cloned().unwrap_or_default();
+                    (
+                        prediction.login.clone(),
+                        prediction.title.clone(),
+                        prediction.decision_amount,
+                        prediction.bet_confirmed,
+                        prediction.result_handled,
+                        avatar_url,
+                        avatar_data_url
+                    )
+                }).unwrap_or_default()
             };
             if !confirmed || result_handled {
                 return;
@@ -5830,6 +5806,20 @@ impl AppState {
             }
             let sign = if gained >= 0 { "+" } else { "" };
             let level = if result_type == "WIN" { "SUCCESS" } else if result_type == "LOSE" { "WARNING" } else { "INFO" };
+            let outcome_title = match result_type {
+                "WIN" => "Прогноз выигран",
+                "LOSE" => "Прогноз проигран",
+                "REFUND" => "Прогноз возвращён",
+                _ => "Прогноз завершён"
+            };
+            let prediction_message = format!("{} · ставка {} · выплата {} · чистый результат {}{} Channel Points", title, amount, points_won, sign, gained);
+            if let Err(error) = history::append(
+                json!({"kind":"prediction","reward_event":true,"title":outcome_title,"channel":format!("@{}",login),"message":prediction_message,"points":gained.max(0) as u64,"points_delta":gained,"stake":amount,"payout":points_won,"platform":"twitch","result_type":result_type,"level":level}),
+                &avatar_url,
+                &avatar_data_url
+            ) {
+                logging::write("WARNING", format!("Prediction history write failed: {}", error));
+            }
             self.log(level, format!("Прогноз @{} завершён: {} · {} · результат {}{} Channel Points · {}.", login, title, result_type, sign, gained, points_won)).await;
             self.reward(&format!("@{}", login), &format!("Прогноз {} · {}{} очков", result_type, sign, gained), "").await;
         }

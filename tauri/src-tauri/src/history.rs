@@ -108,6 +108,17 @@ pub fn cache_image_if_referenced(url: &str, data_url: &str) -> Result<(), String
     Ok(())
 }
 
+fn is_reward_event(event: &Value) -> bool {
+    if event.get("reward_event").and_then(Value::as_bool) == Some(true) {
+        return true;
+    }
+    match event.get("kind").and_then(Value::as_str).unwrap_or_default() {
+        "reward" | "prediction" | "drop" => true,
+        "badge" => event.get("message").and_then(Value::as_str).map(|message| message.starts_with("Бейдж Stream Database получен:") || message.starts_with("Stream Database badge received:")).unwrap_or(false),
+        _ => false
+    }
+}
+
 pub fn get_month(year: i32, month: u32) -> Result<Value, String> {
     if !(1970..=9998).contains(&year) || !(1..=12).contains(&month) {
         return Err("Некорректный месяц истории.".to_string());
@@ -123,7 +134,7 @@ pub fn get_month(year: i32, month: u32) -> Result<Value, String> {
     let mut events = Vec::new();
     let mut days = Map::new();
     let mut images = Map::new();
-    let mut total_points = 0u64;
+    let mut total_points = 0i64;
     for day in 1..=days_in_month {
         let date = NaiveDate::from_ymd_opt(year, month, day as u32).ok_or("Некорректная дата истории.")?;
         let date_text = date.format("%Y-%m-%d").to_string();
@@ -143,13 +154,18 @@ pub fn get_month(year: i32, month: u32) -> Result<Value, String> {
             let Ok(event) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
-            let points = event.get("points").and_then(Value::as_u64).unwrap_or(0);
+            if !is_reward_event(&event) {
+                continue;
+            }
+            let points = event.get("points_delta").and_then(Value::as_i64)
+                .or_else(|| event.get("points").and_then(Value::as_i64))
+                .unwrap_or(0);
             total_points = total_points.saturating_add(points);
             let summary = days.entry(date_text.clone()).or_insert_with(|| json!({"count":0,"points":0}));
             if let Some(summary) = summary.as_object_mut() {
                 let count = summary.get("count").and_then(Value::as_u64).unwrap_or(0);
                 summary.insert("count".to_string(), json!(count.saturating_add(1)));
-                let day_points = summary.get("points").and_then(Value::as_u64).unwrap_or(0);
+                let day_points = summary.get("points").and_then(Value::as_i64).unwrap_or(0);
                 summary.insert("points".to_string(), json!(day_points.saturating_add(points)));
             }
             if let Some(key) = event.get("image_key").and_then(Value::as_str) {
