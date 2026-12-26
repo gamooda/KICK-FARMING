@@ -3104,7 +3104,8 @@ impl AppState {
                         .iter()
                         .any(|needle| message_lower.contains(needle)));
             let stopped = message_lower.contains("остановка twitch-") || message_lower.contains("фарм остановлен");
-            if feed || serious_warning || stopped {
+            let archive_feed = feed && !message_lower.contains("minute-watched") && !message_lower.contains("watch_status");
+            if archive_feed || serious_warning || stopped {
                 let badge = inner.stream_database_badges.iter()
                     .find(|badge| !badge.title.is_empty() && message_lower.contains(&badge.title.to_lowercase()))
                     .or_else(|| {
@@ -4605,27 +4606,42 @@ impl AppState {
                     match self.send_minute_watched(profile, &mut category_watch_runtime).await {
                         Ok(true) => {
                             self.log("SUCCESS", format!("WATCH_STATUS: категория {} · @{} · minute-watched принят Twitch.", profile.game_name, profile.login)).await;
-                            let progress_updated = {
+                            let (progress_updated, completed_badge) = {
                                 let mut inner = self.inner.lock().await;
                                 let badge_id = inner.category_watch_slot.as_ref()
                                     .and_then(|slot| slot.get("badge_id"))
                                     .and_then(Value::as_str)
                                     .unwrap_or_default()
                                     .to_string();
-                                let required = inner.stream_database_badges.iter()
+                                let badge_info = inner.stream_database_badges.iter()
                                     .find(|badge| badge.id == badge_id)
-                                    .map(|badge| badge.minutes_required)
-                                    .unwrap_or(0);
-                                if badge_id.is_empty() || required == 0 {
-                                    false
-                                } else {
-                                    let progress = inner.config.stream_database_progress_minutes.entry(badge_id).or_insert(0);
-                                    if *progress < required {
-                                        *progress = progress.saturating_add(1).min(required);
-                                        true
+                                    .map(|badge| (
+                                        badge.minutes_required,
+                                        badge.title.clone(),
+                                        badge.image_url.clone(),
+                                        inner.avatar_cache.get(&badge.image_url).cloned().unwrap_or_default()
+                                    ));
+                                if badge_id.is_empty() {
+                                    (false, None)
+                                } else if let Some((required, title, image_url, image_data_url)) = badge_info {
+                                    if required == 0 {
+                                        (false, None)
                                     } else {
-                                        false
+                                        let progress = inner.config.stream_database_progress_minutes.entry(badge_id).or_insert(0);
+                                        if *progress < required {
+                                            *progress = progress.saturating_add(1).min(required);
+                                            let completed = if *progress >= required {
+                                                Some((title, image_url, image_data_url))
+                                            } else {
+                                                None
+                                            };
+                                            (true, completed)
+                                        } else {
+                                            (false, None)
+                                        }
                                     }
+                                } else {
+                                    (false, None)
                                 }
                             };
                             if progress_updated {
@@ -4633,6 +4649,15 @@ impl AppState {
                                     logging::write("WARNING", format!("Stream Database progress save failed: {}", error));
                                 }
                                 self.emit_stream_database_badges().await;
+                            }
+                            if let Some((title, image_url, image_data_url)) = completed_badge {
+                                if let Err(error) = history::append(
+                                    json!({"kind":"badge","title":title.clone(),"message":format!("Бейдж Stream Database получен: {}", title),"level":"SUCCESS"}),
+                                    &image_url,
+                                    &image_data_url
+                                ) {
+                                    logging::write("WARNING", format!("Completed badge history write failed: {}", error));
+                                }
                             }
                         },
                         Ok(false) => {},
