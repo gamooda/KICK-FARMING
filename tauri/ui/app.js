@@ -272,6 +272,10 @@ showToast(String(error));
 }
 
 function renderNotificationSettings() {
+const page = document.getElementById("page-settings");
+const settingsBody = page && page.querySelector(".page-body");
+const preserveScroll = Boolean(settingsBody && page.classList.contains("active"));
+const scrollTop = preserveScroll ? settingsBody.scrollTop : 0;
 const master = document.getElementById("settingNotificationsEnabled");
 const panel = document.getElementById("notificationOptions");
 if (!master || !panel) return;
@@ -293,6 +297,12 @@ if (input && !isControlInteracting(input)) input.checked = settings[key] !== fal
 });
 const autostart = document.getElementById("settingAutoStartWindows");
 if (autostart && !isControlInteracting(autostart)) autostart.checked = Boolean(settings.auto_start_with_windows);
+if (preserveScroll) {
+settingsBody.scrollTop = scrollTop;
+requestAnimationFrame(() => {
+if (page.classList.contains("active")) settingsBody.scrollTop = scrollTop;
+});
+}
 }
 
 function setKickRewardsState(payload) {
